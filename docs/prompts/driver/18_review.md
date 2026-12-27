@@ -9,7 +9,7 @@ Record findings in the [residual audit](../../reports/residual_software_audit.md
 
 ## Evidence
 
-Use the stage 01 decisions, current diff and history, stage reports,
+Use the [stage 01 decisions](../../reports/residual_software_audit.md#01), current diff and history, stage reports,
 retained raw traces and the [verification guide](../../verification.md). Compare
 [P6](25_homing_io.md) and [P8](26_handoff.md) with the
 [P7 allocation](../../reports/P7.md#inventory-at-30b976e4). Reconcile the
@@ -36,7 +36,8 @@ revision. A new compile cannot update an old physical observation.
    Recheck [the preparation cases](../../reports/residual_software_audit.md#preparation-checks)
    on the combined revision. Include a reconnect with indistinguishable
    identities, two EMCYs before promotion, overwritten trace output and
-   a restart request before the earlier trial has settled. Match each
+   a restart request before the earlier trial has settled. Check that
+   an idle reply after a missing end cannot establish a reset. Match each
    stack claim to the actual build capacity and entry points measured.
 3. Reproduce each proposed defect on the candidate. Correct confirmed
    in-scope defects with focused regression tests and rerun the affected

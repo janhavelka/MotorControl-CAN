@@ -13,7 +13,10 @@ Read the [audit](../../reports/residual_software_audit.md),
 [run 033](../../bench/20261208-attended/README.md) and [P1](../../reports/P1.md).
 For S41 the two short-timeout runs reported 9 and 14 local ends with
 zero `QUEUE_EXPIRED`. An earlier pending TX is a hypothesis.
-S33 and S45 have a 10 ms SYNC run and a complete 2 Mbaud capture.
+For S33 and S45 the 10 ms SYNC watch at 2 Mbaud was complete through
+`PDOW_END`. The [raw tail](../../bench/20261208-attended/sync-033.zip)
+ends partway through a later `TIMING pass` line. Compare `partial_line_hex`
+in the [summary](../../bench/20261208-attended/runs.zip) before attributing loss.
 S54 still needs comparable pass timing on the intended images.
 
 ## Work

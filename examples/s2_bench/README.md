@@ -158,9 +158,9 @@ The `N`, `P`, `R`, `W`, `E` and `J` lines (`PdoCommand.h`) end with a line feed 
 - **Watch** (`PdoWatch.h`): the TWAI tap copies every frame the adapter delivers into a 32-frame ring, without taking it from the owner, so the watch runs beside any record, NMT request or soak. SDO frames are only counted. Per ID it keeps count, gaps, mean and deviation, data changes and the last payload, and prints each frame as `PDOW_F` while the console has room. A frame's `hi` is the ISR clock sample at enqueue, an upper bound and never a bus timestamp, so gaps include ISR and service latency. `tapDropped` or `unprinted` above 0 qualifies the output. A watched frame is not a qualified PDO sample.
 - **NMT** (`N`): the owner admits one request at a time, with a 250 ms queue budget and a 5 s deadline; release its `NMT request` result with `r` before the next. TX completion is local evidence; the drive's state comes only from its heartbeat or from frames that follow. NMT Stop is not a motor stop, and in Stopped the owner refuses SDO until Pre-operational or Start.
 - **NMT resets** (`N<node>,r` and `N<node>,c`, PONG `pdo=5`, 2026-11-13): Reset Node and Reset Communication, admitted exactly as the other `N` commands and sent by no other path. They are attended fault-recovery experiments: a boot-up that follows invalidates every fact about the node (its route epoch, sessions, reservations and evidence), as an unsolicited boot-up does. The boot-up also leaves the node's SDO route unresolved until `y` or `z`: a bench route on that node is refused `reason=unresolved` until then, and one whose session stayed open across the boot-up is refused `reason=reservation` until `x`. `scripts/s2_pdo.py` refuses one unless a `P` watch was started before it in the plan and not ended, so that the boot-up frame (`0x700` + node, one byte `00`) is in the record if one follows; `analyze` reports it under `nmt_resets`. What either reset does to a drive alarm, its parameters or its CiA402 state is not documented for this drive and has not been measured.
-- **PDO record and write** (`R`, `W`): raw evidence experiments with one-use grants that follow the fixed experiments' grants on the same slot. Run `h`/`j` and `m` before them in a boot, or they refuse. `W` stays an isolated raw experiment; the supported event-timer change is `E`. A write changes only bit 31 of `:01`, or sets `:02` to 0..240, 254 or 255, or `:03`/`:05` to 0..65535. Each needs its PDO record read first, because an exact read of a different width would be aborted by the client and leave the node's route unresolved until an MCU restart. A write qualifies no sample and establishes no unit, persistence or drive effect.
+- **PDO record and write** (`R`, `W`): raw evidence experiments with one-use grants above the retained history on that slot. Earlier grants alone do not impose an order on `h`/`j`, `m`, `R` and `W`. `W` stays an isolated raw experiment; the supported event-timer change is `E`. A write changes only bit 31 of `:01`, or sets `:02` to 0..240, 254 or 255, or `:03`/`:05` to 0..65535. Each needs its PDO record read first, because an exact read of a different width would be aborted by the client and leave the node's route unresolved until an MCU restart. A write qualifies no sample and establishes no unit, persistence or drive effect.
 
-- **TPDO1 event timer** (`E`), host-tested and replayed once on node 2 in both directions (2026-11-06, [packet 7](../../docs/reports/bench_closure_18_33/packet_7.md#bench-replay-2026-11-06)): the profile's supported production transition, run by `PdoExperiment` through `prepareTpdo1Configuration` with an `EVENT_TIMER` request, `nextPdoConfiguration`, `notePdoConfigurationTransmission`, `advancePdoConfiguration` and `getTpdo1Configuration`. It writes only `1800:05`, from raw 100 to raw 0 or from raw 0 to raw 100, in qualified Pre-operational. It waits for a node heartbeat after its reservation, then makes nine exact baseline reads (`1800:01/02/03/05`, `1A00:00..04`), one acknowledged download (`2B 00 18 05 64 00 00 00` for 100, `2B 00 18 05 00 00 00 00` for 0) and the same nine reads again. The profile refuses before the write unless the drive is a CL86-C and the baseline is COB-ID `0x180+node` valid and standard, type 255, inhibit raw 100, count 3, `60410010 60610008 60640020 0` and the other literal; any other line value (200, 10 and so on) is refused by the parser. Scope is `FIXTURE_QUALIFIED` for these two specimens. Deadline 8 s; an admitted line sets the node's evidence age policy to 3 s for the rest of the boot, as `m` does, and a refused line leaves it as it was. It can repeat after `r`. Its nineteen grants come from the `R`/`W` sequence on that slot (above 10000), and grants on a slot only increase, so after any `R`, `W` or `E` on a node these fixed-grant commands fail at their first grant on that node until the next MCU boot, with nothing sent (an `AUTHORIZATION` record, or an interrupted typed read for `1`/`2`): `1`/`2` (typed identity, grants from 1), `3`/`4` (1000), `h`/`j` (2000), `m` (3000, node 1) and `v`/`b` (4000). Run them first. A failure ends the record with the confirmed, first-effect and failed step and any uncertainty; nothing is rolled back or retried, and a restoration is a separate `E` line after a known outcome. An unresolved route is refused at the next reservation. The node's own TPDO1 route, if one is installed, is withdrawn before the write and again after the epoch advance, and the readback starts after that boundary, so the confirmed readback can be installed later. The values are raw: on these specimens raw 100 gave periods of about 101 ms on the S2's clock while Operational, and raw 0 sent no periodic frame while stationary; no unit, zero meaning or persistence is claimed. A confirmed change qualifies no PDO sample.
+- **TPDO1 event timer** (`E`), host-tested and replayed once on node 2 in both directions (2026-11-06, [packet 7](../../docs/reports/bench_closure_18_33/packet_7.md#bench-replay-2026-11-06)): the profile's supported production transition, run by `PdoExperiment` through `prepareTpdo1Configuration` with an `EVENT_TIMER` request, `nextPdoConfiguration`, `notePdoConfigurationTransmission`, `advancePdoConfiguration` and `getTpdo1Configuration`. It writes only `1800:05`, from raw 100 to raw 0 or from raw 0 to raw 100, in qualified Pre-operational. It waits for a node heartbeat after its reservation, then makes nine exact baseline reads (`1800:01/02/03/05`, `1A00:00..04`), one acknowledged download (`2B 00 18 05 64 00 00 00` for 100, `2B 00 18 05 00 00 00 00` for 0) and the same nine reads again. The profile refuses before the write unless the drive is a CL86-C and the baseline is COB-ID `0x180+node` valid and standard, type 255, inhibit raw 100, count 3, `60410010 60610008 60640020 0` and the other literal; any other line value (200, 10 and so on) is refused by the parser. Scope is `FIXTURE_QUALIFIED` for these two specimens. Deadline 8 s; an admitted line sets the node's evidence age policy to 3 s for the rest of the boot, as `m` does, and a refused line leaves it as it was. It can repeat after `r`. Its nineteen grants use the increasing `R`/`W` sequence on that slot. A failure ends the record with the confirmed, first-effect and failed step and any uncertainty; nothing is rolled back or retried, and a restoration is a separate `E` line after a known outcome. An unresolved route is refused at the next reservation. The node's own TPDO1 route, if one is installed, is withdrawn before the write and again after the epoch advance, and the readback starts after that boundary, so the confirmed readback can be installed later. The values are raw: on these specimens raw 100 gave periods of about 101 ms on the S2's clock while Operational, and raw 0 sent no periodic frame while stationary; no unit, zero meaning or persistence is claimed. A confirmed change qualifies no PDO sample.
 
   The expected form of the output, not a retained capture:
 
@@ -171,7 +171,7 @@ The `N`, `P`, `R`, `W`, `E` and `J` lines (`PdoCommand.h`) end with a line feed 
   RESULT ... (19 lines, the tenth the 1800:05 download), TRAFFIC ..., END PDO; map readback and sample qualification are separate; r=release
   ```
 
-  `PDO_CONFIG refused; no work` names no reason: an active record, dump, network listing or NMT result, an exhausted identity or grant, or an invalid plan. The `PDO` header carries `node`, `transition` (1 map, 2 event timer, 3 transmission type), `raw` (the requested timer/type literal) and `lastStep`, `effectStep`, `failedStep` (step 1 is the first write, 0 none). Protocol 2 introduced `E`; the current image reports `pdo=7`. The runner refuses `E` on protocol 1 and refuses `J` on protocols 1–5 before sending the line.
+  `PDO_CONFIG refused; no work` names no reason: an active record, dump, network listing or NMT result, an exhausted identity or grant, or an invalid plan. The `PDO` header carries `node`, `transition` (1 map, 2 event timer, 3 transmission type), `raw` (the requested timer/type literal) and `lastStep`, `effectStep`, `failedStep` (step 1 is the first write, 0 none). Protocol 2 introduced `E`; the current source reports `pdo=8`. The runner refuses `E` on protocol 1 and refuses `J` on protocols 1–5 before sending the line.
 
 - **TPDO1 transmission type** (`J`): `J1,1`, `J2,1` and the explicit reverse requests
   `J1,255`, `J2,255` use `Tpdo1Transition::TRANSMISSION_TYPE` with
@@ -429,9 +429,17 @@ scan after any `N` line provides, and `reason=transition` while an `N` line's tr
 time 0 lasts its whole 5 s window. `K` and `H` refuse `reason=reserved` while an open route session keeps the axis's
 reservation, until `x` closes it, and `reason=grant` if their identities are not above the channel's last grant, from
 which the image continues them. The three records are 5784, 9712 and 10168 bytes
-on S2 (pinned compiler, `sizeof`) and live in the shared record arena of the heap plan below. After `K` or `H` on a node the
-fixed-grant commands (`1`/`2`, `3`/`4`, `h`/`j`, `m`, `v`/`b`) fail on that node until the next MCU boot, as after `R`, `W`
-and `E`. Lines, refusal reasons, runner checks and plans are in
+on S2 (pinned compiler, `sizeof`) and live in the shared record arena of the heap plan below.
+
+[Raw admission](main/main.cpp) uses [`reserveRawExperimentIds`](PdoExperiment.cpp)
+to raise the starting identifiers for `3`/`4`, `h`/`j` and `v`/`b` above
+the channel history. Node 1's one-shot `m` needs space for 24 consecutive
+grants and both operation IDs. A high grant from `K`, `H`, `R`, `W` or `E`
+alone does not require rebooting. Exhaustion, held records, failed prerequisites
+and unresolved routes can still prevent an experiment. Typed identity
+`1`/`2` does not consume these raw grants. Same-boot map changes and
+restoration still need [live evidence](../../docs/reports/residual_software_audit.md#bench-grants).
+Lines, refusal reasons, runner checks and plans are in
 [hardware_bench.md](../../docs/hardware_bench.md#discovery-communication-reads-and-heartbeat-commissioning).
 
 ### Heap plan
@@ -643,6 +651,14 @@ bytes) is still kept for the boot, because it holds the boot's TX-gate latch and
 only compiled. None of the three has run on the bench yet.
 
 ## Communication soak
+
+**Known limitations in the current source.** Keep a trial with missing
+`SOAK_END` incomplete. `PONG soak=0` reports inactivity only. The runner
+can misclassify that reply as `board_reset` and start another trial.
+A new `S` can replace an unsettled result. Preserve the earlier evidence
+and verify settlement before reuse. When a trace dump is overwritten
+during output it can include a later index and overcount losses.
+See the [host reproductions](../../docs/reports/residual_software_audit.md#01).
 
 `S` followed by `TRIAL,DURATION_S,INTERVAL_MS,SUMMARY_S,READS` and a line end starts one
 finite soak. Prompt 55 adds an optional tail, `,RESPONSE_US,NODES,MARKER_MS` (all three or none;
@@ -1153,7 +1169,10 @@ and velocity changes name the original operation ID; see the
 [CLI contract](../../docs/cli_contract.md) and the explicit experiment gate below. `cancel` never withdraws a running velocity (below).
 
 - **Age.** Each node has independent arming, move and velocity age settings.
-  These default to off. Two single armings may run before either move begins.
+  These default to off. The current console also uses the move cap when
+  copying limit observations for velocity. A tighter move cap can therefore
+  cause a [false velocity refusal](../../docs/reports/residual_software_audit.md#01).
+  Two single armings may run before either move begins.
   `Ta` and `Te` also acquire both nodes. Use `timing arming-age MICROSECONDS`
   to impose a limit from the first state field's acquisition. Selection and
   printing an arming record do not refresh it. On a fixture with no qualified

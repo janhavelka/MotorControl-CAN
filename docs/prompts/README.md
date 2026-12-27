@@ -2,8 +2,8 @@
 
 Use **[docs/prompts/driver](driver/README.md)** for all CL86-C host work
 and driver qualification. [Select one step](START_HERE.md#select-one-step)
-from the [manifest](driver/SEQUENCE.json). Start a fresh pass with
-[01 · Reconcile the audit](driver/01_claims.md). To resume, check
+from the [manifest](driver/SEQUENCE.json). Read the
+[initial reconciliation](../reports/residual_software_audit.md#01). To resume, check
 [next ready](driver/PROGRESS.md#next-ready) and the [earlier paths](driver/README.md#earlier-paths) for that step.
 
 The goal is a portable driver and CAN adapter with repeatable examples

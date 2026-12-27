@@ -6,8 +6,8 @@ events and retained records only. Leave travel tests to the attended parent.
 
 ## Evidence
 
-Check [P7](../../reports/P7_io.md), the P6 manuals on PDF pp. 13–18,
-the EDS for `2100`, `2101`, `2200`, `2202`, `607C` and `607D`, and
+Check [P7](../../reports/P7_io.md), the P6 manuals on PDF pp. 13–19,
+the EDS for `2100`, `2101`, `2200`, `2202`, `2400:01–08`, `607C` and `607D`, and
 [Q04, Q05, Q14 and Q21](../../device_conflicts.md). Compare the
 home-relative definition cited in P6 with the actual drive evidence.
 The [selector trials](../../reports/P7_io.md#settings-and-physical-effects)

@@ -1,7 +1,7 @@
 # MotorControl-CAN audit findings
 
-The [27 December residual software review](reports/residual_software_audit.md)
-tracks the follow-up fixes, independent findings, bench captures and open checks.
+The [step 01 reconciliation](reports/residual_software_audit.md#01)
+tracks current software findings, earlier fixes, bench captures and open checks.
 
 Original review on 26 December 2026 against [7dd59092](https://github.com/janhavelka/MotorControl-CAN/commit/7dd590923eb4dbcec178229db965bab4fa8fa60c).
 The [individual review](audit/2026-12-26_finding_review.md) gives a verdict
@@ -42,9 +42,11 @@ a direction check alone could accept a shift in the selected direction.
 
 [Preparation](../src/Axis.cpp) now requires the exact native reference for
 this case. The [axis regression](../test/axis_test.cpp) checks both signs,
-both polarities and all three paths. Of 48 binary32 cases, 24 preserve
-the reference and 24 return `AMBIGUOUS` without changing the output. All
-48 integer controls preserve it. This establishes the [axis contract](axis_contract.md)
+both polarities and all three paths. In the original 48 binary32 cases
+around 2²⁵, 24 preserve the reference and 24 return `AMBIGUOUS` without
+changing the output. Including the cases at 2⁵³ and its next integer,
+the totals are 36 exact and 36 refused. All 72 integer controls preserve
+the reference. This establishes the [axis contract](axis_contract.md)
 on the host. The test sends no command and measures no shaft travel.
 
 ## Documentary and firmware questions
@@ -148,9 +150,9 @@ Run numbers below refer to that campaign unless another source is linked.
 | --- | --- | --- |
 | S50, S51 | The [7 December replug](bench/20261207-attended/README.md) left a node Degraded. On image N, 330 showed Degraded and 331 showed Offline. On image O, run 348 reached Online after explicit `reuse accept`. | [The reuse query](reports/residual_software_audit.md#route-recovery) now shows marker exhaustion. Decide when policy should stop probing. [Automatic recovery and sustained operation](reports/prompt_74.md) remain unproven. |
 | S31, S32, S74 | Startup now reports waits. The [5 December image A stall](reports/prompt_66.md) and lane 0 failure in 727 lack a cause. The latter did not recur in 735. The tested watchdog configuration could not demonstrate a panic reset. | Isolate the stalls. Decide reset classification and automatic writes at startup, and verify any configured watchdog path on the selected image. See [prompt 70](reports/prompt_70.md). |
-| S35, S59 | Release checks and controller episode handling changed. [5 December runs 080 and 115](reports/prompt_66.md) recorded MCU restarts. The restart in 115 was unexpected. Runs 592 and 594 saw renewed silence. | Retain reset, bus and connector observations. The captures do not identify a cable fault. |
+| S35, S59 | [5 December runs 080 and 115](bench/20261205-p66/runs.zip) both requested start with `reset=false` and captured a power-on diagnostic. Runs 592 and 594 saw renewed silence. | [Step 02](prompts/driver/02_startup.md) separates controller and restart evidence. Neither restart has an established cause. The captures do not identify a cable fault. |
 | S61 | Host fix for the [console refusal](audit/2026-12-26_finding_review.md#host-probes). Only [local record discard](cli_contract.md#measured-records-prompt-58) allows a changed node generation on the same unique axis and route. Other holds still block disarm. | Confirm cleanup in the attended pause005 recovery scenario. |
-| S62 | Stale limits correctly block motion. | [Step 03](prompts/driver/03_recovery.md) checks explicit refresh after resync before a new move. Refresh after TPDO setup alone covers a different case. |
+| S62 | Stale limits correctly block motion. A separate [host reproduction](reports/residual_software_audit.md#01) shows a stricter move age can also reject a velocity with valid observations. | [Step 03](prompts/driver/03_recovery.md) corrects the age selection and checks explicit refresh after resync and separately after TPDO setup. |
 
 ### Runners, timing and memory
 
@@ -161,10 +163,10 @@ cover refusal and timing. A live shared-image boot remains separate from the S2 
 
 | IDs | Observation | Remaining work |
 | --- | --- | --- |
-| S13, S29 | Unexpected PDOs count as anomalies. [Prompt 66](reports/prompt_66.md) spanned two configurations. Separate phases do not establish an uninterrupted eight-hour mixed run. [Host probes](reports/residual_software_audit.md#preparation-checks) exposed dump overcount and premature trial reuse. | [Step 13](prompts/driver/13_soak.md) checks expected traffic and frozen dump bounds. [Step 14](prompts/driver/14_settlement.md) covers settlement and shared storage. Keep live workload qualification separate. |
+| S13, S29 | Unexpected PDOs count as anomalies. [Prompt 66](reports/prompt_66.md) spanned two configurations. Separate phases do not establish an uninterrupted eight-hour mixed run. [Host probes](reports/residual_software_audit.md#01) exposed dump overcount, premature trial reuse and a false `board_reset` after losing only `SOAK_END`. | [Step 13](prompts/driver/13_soak.md) checks expected traffic and frozen dump bounds. [Step 14](prompts/driver/14_settlement.md) covers settlement, shared storage and runner restart evidence. Keep live workload qualification separate. |
 | S15 | [Bench grant ordering](reports/residual_software_audit.md#bench-grants) now covers `m` after earlier high grants. Typed identity reads do not consume those grants. | Live mapping and restoration on the same boot remain unmeasured. |
-| S33, S41, S54 | A complete 10 ms capture did not explain increased work per pass or local ends before SDK handoff at a 1 ms response budget. | Compare queue state and pass cost at equal loads, including a position trial. Measure the shared S2 image before adopting the bench cache setting. See [timing](reports/prompt_56.md) and [repair](reports/prompt_55.md). |
-| S45 | The [updated bridge at 2 Mbaud](bench/20261208-attended/README.md) captured the full run without gaps. Earlier losses occurred after UART FIFO acceptance. | Keep gap detection. The exact drop path, long host stalls and 3 Mbaud on the updated firmware remain unverified. [The earlier comparison](reports/bench_closure_18_33/packet_5.md) did not isolate the component. |
+| S33, S41, S54 | The 10 ms watch completed. The separate 1 ms response trials recorded 9 and 14 local ends. Their counters do not isolate the SDK or prove queue occupancy. | [Step 17](prompts/driver/17_timing.md) compares queue state and pass cost at equal loads, including a position trial. Measure the shared S2 image before adopting the bench cache setting. See [timing](reports/prompt_56.md) and [repair](reports/prompt_55.md). |
+| S45 | The [updated bridge at 2 Mbaud](bench/20261208-attended/README.md) captured the watch through `PDOW_END` without gaps. The [raw tail](bench/20261208-attended/sync-033.zip) ends within a later timing line. | Keep gap detection. The exact drop path, long host stalls and 3 Mbaud on the updated firmware remain unverified. [The earlier comparison](reports/bench_closure_18_33/packet_5.md) did not isolate the component. |
 | B04, B05, B06, S65 | Two stationary witnesses fit after a buffer change, with 1784 bytes free in the [17 December test](bench/20261217-clocked/README.md). Checked startup still attached only one axis. | [Step 15](prompts/driver/15_memory.md) must match stack checks to the actual build capacity. [Step 16](prompts/driver/16_storage.md) tests placement. [Storage measurements](reports/residual_software_audit.md#storage) give no verified heap savings. Measure contiguous heap, stack and service gaps under load. |
 | T02, T04 | [Verification](verification.md) distinguishes native gates, S2/S3 IDF builds and the pinned S2 Arduino limitation. | Report toolchains per run. Qualify new boards, PSRAM, ESP32-P4 firmware and controller retirement separately. |
 | T05 | [P1](reports/P1.md) records the planning validator optimization. Windows elapsed times still vary. | Compare representative CI timings before changing the 240 s limit. A timeout alone cannot establish a test result. |

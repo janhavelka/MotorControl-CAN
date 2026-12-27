@@ -8,7 +8,7 @@ No live enable, homing, mode change or reset belongs to this stage.
 
 Read [homing](../../homing.md), [P7](../../reports/P7_io.md#homing-workflow)
 and [Q11, Q14 and Q21](../../device_conflicts.md). Reopen both P6 manuals
-on PDF pp. 13–17 and the EDS for `6040`, `6041`, `6060`, `6061`,
+on PDF pp. 13–18 and the EDS for `6040`, `6041`, `6060`, `6061`,
 `607C`, `6098–609A`, `2100`, `2101` and `2200`. Compare the prerequisites
 and refusals in stages [05](05_inputs.md) and [06](06_limits.md) with the
 actual public calls.

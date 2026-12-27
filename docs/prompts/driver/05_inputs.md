@@ -7,7 +7,7 @@ O1–O3 checks. Do not connect to a controller or change a drive.
 ## Evidence
 
 Read O1–O3 and H05 in the [claim review](../../audit/2026-12-26_finding_review.md)
-and check [stage 01](01_claims.md) for subsequent corrections.
+and check the [corrections](../../reports/residual_software_audit.md#01) from [stage 01](01_claims.md).
 Reopen the P6 manuals on PDF pp. 7–8 and 17–19 and the EDS for `2400:00–08`,
 `2101` and `60FD`. Check the [input inventory](../../reports/P7_io.md),
 [prompt 77](../../reports/prompt_77.md#deferred-to-owner-return) and

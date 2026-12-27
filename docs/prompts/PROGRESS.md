@@ -4,7 +4,7 @@ Use [Next ready](driver/PROGRESS.md#next-ready) in the [driver plan](driver/READ
 to resume work. The same progress file tracks [host steps 01–19](driver/PROGRESS.md#host-work)
 and [qualification steps 20–26](driver/PROGRESS.md#driver-qualification).
 
-A fresh pass starts with [01 · Reconcile the audit](driver/01_claims.md).
-The [audit](../reports/residual_software_audit.md) collects the evidence
+The [step 01 review](../reports/residual_software_audit.md#01) records
+the initial reconciliation. The [audit](../reports/residual_software_audit.md) collects the evidence
 and remaining questions. The [version 2 archive](archive/v2/README.md)
 retains the earlier verdicts.

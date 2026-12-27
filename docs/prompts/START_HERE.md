@@ -2,10 +2,10 @@
 
 ## Select one step
 
-Use **`docs/prompts/driver`** for both phases. Start with **[01 · Reconcile
-the audit](driver/01_claims.md)**. The [manifest](driver/SEQUENCE.json)
-sets the order. [Progress](driver/PROGRESS.md#next-ready) gives the next
-assignment and its evidence. Follow the [shared rules](driver/README.md#select-one-stage)
+Use **`docs/prompts/driver`** for both phases. Start at
+**[Next ready](driver/PROGRESS.md#next-ready)**. The [manifest](driver/SEQUENCE.json)
+sets the order. Reuse the [step 01 review](../reports/residual_software_audit.md#01)
+where its evidence still applies. Follow the [shared rules](driver/README.md#select-one-stage)
 on every work and review turn.
 
 - **01–19** cover [host work](driver/PROGRESS.md#host-work). Step 18
@@ -21,11 +21,11 @@ on every work and review turn.
   for previous work. Start a fresh selection after migration. Do not
   resume a saved selection of the former paths.
 
-For one direct host session use this assignment, replacing 01 with the
+For one direct host session use this assignment, replacing 02 with the
 chosen step on later turns.
 
 ```text
-Execute only step 01 from docs/prompts/driver/SEQUENCE.json.
+Execute only step 02 from docs/prompts/driver/SEQUENCE.json.
 Follow AGENTS.md, docs/prompts/COMMON.md and docs/prompts/driver/README.md.
 Verify prior work, implement the named host scope, check it independently,
 update its report and progress, and sync verified changes on main.
@@ -78,8 +78,8 @@ the lead handles the return to normal verification and checks the final revision
 2. Select **AgentCore: Run Prompts** and **docs/prompts/driver**. Confirm
    the manifest is present and the picker shows 01–19 and 21–26.
    Without a manifest the loader can discover every numbered file.
-   Use **Only the next prompt** for 01 on a fresh checkout. Verify the
-   actual path before starting. **Choose prompts** initially checks every
+   Use **Only the next prompt** when the path matches **Next ready**.
+   Verify the path before starting. **Choose prompts** initially checks every
    open item. Clear all but the assigned file. Avoid **All remaining**
    because it includes blocked packages and crosses the host boundary.
 3. Check required inputs before each procedure. Use **Choose prompts**

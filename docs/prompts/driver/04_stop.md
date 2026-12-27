@@ -1,7 +1,7 @@
 # 04 Verify wired stop and watchdog behavior
 
 Follow the [queue](README.md) and [common rules](../COMMON.md). Use the
-[stage 01 dispositions](01_claims.md).
+[dispositions](../../reports/residual_software_audit.md#01) from [stage 01](01_claims.md).
 Review the existing application protections on host fakes
 and compile fixtures only.
 
@@ -28,9 +28,11 @@ An external watchdog circuit and physical stop latency need separate evidence.
    Verify an explicit new release succeeds only with current health,
    qualified pulse edges and permit where fitted. Verify the zero-gap
    service timestamp and expiry at equality with a configured gap.
-3. Check failed clock handling with the last known time, withheld WDI,
-   a latched STOP and independent per-axis stop results. Distinguish
-   local output failure from each drive's outcome. Reject conflicting
+3. Check a latched clock failure with the last known time, withheld WDI
+   and a local STOP attempt. The ESP loop skips console service without
+   a valid clock. Never infer group dispatch or a drive stop from that
+   attempt. Separately trip the line with service running and check
+   independent per-axis outcomes even on a failed GPIO write. Reject conflicting
    pins and wrong targets. Preserve the inactive board defaults.
 
 ## Exit

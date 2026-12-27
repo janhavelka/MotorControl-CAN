@@ -7,7 +7,7 @@ filter, current, loop or gain changes belong to this stage.
 ## Evidence
 
 Read D03, D08 and H03 in the [claim review](../../audit/2026-12-26_finding_review.md)
-and check [stage 01](01_claims.md) for subsequent corrections.
+and check the [corrections](../../reports/residual_software_audit.md#01) from [stage 01](01_claims.md).
 Use the [P7 inventory](../../reports/P7_io.md), [I/O decisions](../../io_settings.md#per-field-decisions-for-do-filters-and-output-commands)
 and [tuning guide](../../tuning.md). Reopen both P6 manuals on PDF
 pp. 3, 7–8 and 17–20 and the EDS for `2102`, `2400:09–10`, `2401–2407`,

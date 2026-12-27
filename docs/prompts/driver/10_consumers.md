@@ -7,7 +7,7 @@ flashing, live CAN and the two-axis motion path for their own assignments.
 
 ## Evidence
 
-Check the [stage 01 findings](01_claims.md) and these differences
+Check the [findings](../../reports/residual_software_audit.md#01) from [stage 01](01_claims.md) and these differences
 in the current tree before adding code.
 
 - [owner_preview](../../../examples/owner_preview/CMakeLists.txt) can

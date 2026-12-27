@@ -790,14 +790,18 @@ The group succeeds only when every member's own stopped observation qualifies;
 an acknowledged command alone does not qualify. See [multi-axis](multi_axis.md).
 With a wired stop line attached (prompt 62), `stop all` writes the line to stop
 first, even when the group or console storage then refuses, and its accepted
-reply adds `cause`, `line`, `line_cause` and `line_status`. A line trip the
-application did not request (gap, health, readback, pulse, time) starts the same
-fast group with request `id` 0 and `cause` `line-trip`, in the form of the last
-`stopline` command. While an earlier group still holds the group slot (until its
+reply adds `cause`, `line`, `line_cause` and `line_status`. With console service
+running, a line trip the application did not request (gap, health, readback,
+pulse, time) starts the same fast group with request `id` 0 and `cause`
+`line-trip`, in the form of the last `stopline` command. While an earlier
+group still holds the group slot (until its
 `release ID`) the trip waits: one `stop_line_trip` record with `pending` true says
 so, nothing is sent, and the group starts once the slot frees. A refusal by the
 group itself emits one `stop_line_trip` record with `pending` false and is not
-retried. A line write is no axis evidence.
+retried. On a latched platform clock failure, the ESP loop attempts a
+local STOP using the last known line time and withholds WDI. It cannot
+service the console without a valid sample. The local action alone
+establishes neither group dispatch nor a drive stop.
 
 For a parsed `stop all` the wired STOP still applies if the ID is held,
 the arguments are invalid, or the board refuses dispatch. An invalid

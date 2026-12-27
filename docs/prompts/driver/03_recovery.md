@@ -1,7 +1,7 @@
 # 03 Recover a route and refresh motion evidence
 
 Follow the [queue](README.md) and [common rules](../COMMON.md). Use the
-[stage 01 dispositions](01_claims.md).
+[dispositions](../../reports/residual_software_audit.md#01) from [stage 01](01_claims.md).
 Exercise the consumer's explicit recovery path with host
 fakes and retained evidence only.
 
@@ -9,7 +9,8 @@ fakes and retained evidence only.
 
 Read the [audit](../../reports/residual_software_audit.md),
 [route recovery](../../reports/residual_software_audit.md#route-recovery),
-[P5 work 4](23_faults.md#work) and [runs 330, 331, 348 and pause005](../../bench/20261210-attended/README.md).
+[P5 work 4](23_faults.md#work), [runs 330, 331 and 348](../../bench/20261210-attended/runs.zip)
+and [pause005 and the S62 sequences](../../bench/20261210-attended/soak.zip).
 For S50 and S51, node 2 was Degraded in 330 and Offline in 331.
 Explicit recovery worked on image O in 348. Marker exhaustion
 can occur with `reuse_stopped=false`. S61 local record discard has a
@@ -48,11 +49,14 @@ campaign evidence. Use the tracked [bench runner](../../../scripts/s2_bench.py).
    and submitting a distinct simulated move.
 3. Distinguish generation invalidation from elapsed age. Check disabled
    caps and two unequal nonzero move and velocity caps at equality and
-   one microsecond beyond. `arm` currently passes `moveAgeUs` on both
-   paths and ignores the setter result. Test an otherwise valid velocity
-   request with observation age between the caps in both orders. Trace
-   any refusal to the actual guard before changing policy. Prove that a
-   failed copy cannot silently authorize new motion with obsolete data.
+   one microsecond beyond. Reproduce the [velocity refusal](../../reports/residual_software_audit.md#01)
+   with a 1 s move cap, a 15 s velocity cap and a snapshot about 2 s
+   old. Compare the reversed caps and equal or disabled controls.
+   `arm` passes `moveAgeUs` on both paths and ignores the setter
+   result. Apply the operation's age limit when transferring the
+   observations. Keep invalidation and the final admission guard.
+   Check the setter result and the emitted frames. A failed transfer
+   must never let a previous observation authorize a new request.
 4. Prove missing, stale, wrong-axis and interrupted refreshes leave the
    guarded move unsent. With other prerequisites satisfied, only a new
    explicit simulated request may proceed. Preserve unread operations

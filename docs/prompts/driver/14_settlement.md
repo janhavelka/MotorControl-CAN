@@ -33,6 +33,8 @@ unblocks first. The command and marker cases below still need proof.
    [parser](../../../scripts/s2_evidence.py). Separately require console
    queue acceptance of the final line and settlement of owned work before
    reuse. Queue acceptance alone cannot establish host receipt.
+   Match the `active()` and `settled()` comments to the actual idle,
+   formatting, queue acceptance and resource boundaries.
 3. Exercise the [bench admission path](../../../examples/s2_bench/main/main.cpp)
    on the host. Share production decisions with the test. For S29,
    `prepareArena` and [`BenchArena::acquire`](../../../examples/s2_bench/BenchHeap.h)
@@ -44,6 +46,15 @@ unblocks first. The command and marker cases below still need proof.
    Preserve [local queries and independent stops](../../../examples/s2_bench/BenchConsole.cpp).
    After release and session closure prove sequential use and rejection
    of earlier trial IDs even after rebuilding the soak.
+4. Reproduce the [false reset classification](../../reports/residual_software_audit.md#01)
+   in the [offline runner tests](../../../scripts/s2_soak_test.py).
+   Drop only `SOAK_END` on the same boot. Also simulate an early idle
+   reply with time left, a delayed end and a real boot diagnostic.
+   [The runner](../../../scripts/s2_soak.py) must keep a missing end
+   incomplete. `PONG soak=0` alone cannot prove a reset, settlement or
+   permission to start another trial. Preserve the captured bytes and
+   identity. Check the reason, event log and every command sent. Retain
+   bounded handling of an evidenced reboot and separate port loss.
 
 ## Exit
 

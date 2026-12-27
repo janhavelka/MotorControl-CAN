@@ -4,7 +4,7 @@
 
 ## Next ready
 
-Start with **[01 · Reconcile the audit](01_claims.md)** on `main` tracking
+Continue with **[02 · Diagnose startup waits and resets](02_startup.md)** on `main` tracking
 `origin/main`. Select [one step](../START_HERE.md#select-one-step) by
 filename. Check its inputs and the latest review for that path. After a
 blocker, choose the next independent step with adequate evidence.
@@ -19,9 +19,9 @@ leaves the package's physical and CI requirements open.
 
 | Step | Assignment | State | Next check or evidence |
 | --- | --- | --- | --- |
-| 01 | [Reconcile the audit against this revision](01_claims.md) | Pending | Classify each claim and assign only verified gaps. |
+| 01 | [Reconcile the audit against this revision](01_claims.md) | COMPLETE | [Review, counterexamples and owners](../../reports/residual_software_audit.md#01) at `f715fc90`. Host reconciliation only. |
 | 02 | [Diagnose startup waits and resets](02_startup.md) | Pending | S31, S32, S35, S59, S74. Reproduce distinct waits and check what survives a reset. |
-| 03 | [Recover a route and refresh motion evidence](03_recovery.md) | Pending | S50, S51, S61, S62. Check re-entry after resync against P5 and P6. |
+| 03 | [Recover a route and refresh motion evidence](03_recovery.md) | Pending | S50, S51, S61, S62. Correct velocity age selection and check explicit refresh after resync and PDO changes. |
 | 04 | [Verify wired stop and watchdog behavior](04_stop.md) | Pending | M15, S55. Test integration under pressure and failed health checks. |
 | 05 | [Check digital input edits and restoration](05_inputs.md) | Pending | P6 work 1. Compare complete input candidates with their baseline. |
 | 06 | [Check soft limits and retreat admission](06_limits.md) | Pending | P6 work 2 and 4. Exercise both orders and the reference time boundary. |
@@ -32,7 +32,7 @@ leaves the package's physical and CI requirements open.
 | 11 | [Guard the installed consumer against missed faults](11_guard.md) | Pending | I02. Reproduce the two-EMCY case and verify both download guards. |
 | 12 | [Exercise explicit two-axis operation and loss](12_integration.md) | Pending | P8 work 1–3. Apply the checked guards and enforce motion record and recovery requirements. |
 | 13 | [Verify workload and trace accounting](13_soak.md) | Pending | S13, S15. Test the frozen dump range, loss counts and workload boundaries. |
-| 14 | [Preserve soak results until settlement](14_settlement.md) | Pending | S29. Refuse premature reuse, preserve the end record and drain outstanding work. |
+| 14 | [Preserve soak results until settlement](14_settlement.md) | Pending | S29. Refuse premature reuse, drain outstanding work and distinguish a lost end record from a reset. |
 | 15 | [Measure capacity and retained storage](15_memory.md) | Pending | B04–B06, S65. Match the size and stack checks to each image's channel and route counts. |
 | 16 | [Check axis placement and retained data](16_storage.md) | Pending | B04–B06, S65. Compare allocation failures and explicit transfers at equal capacity. |
 | 17 | [Measure service gaps and queue pressure](17_timing.md) | Pending | S33, S41, S54, S45, T05. Separate queue, wire, capture and CI timing. |

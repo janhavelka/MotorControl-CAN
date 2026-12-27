@@ -24,10 +24,222 @@ the current behavior. The historical audits did not demonstrate those
 sequences. The [bench captures](#two-drive-bench) are the only live tests
 from this pass.
 
+## 01
+
+### Review scope and result
+
+On 27 December 2026 the input was clean `main` at `f715fc90`, synchronized
+with `origin/main`. I compared the [original claim review](../audit/2026-12-26_finding_review.md),
+[backlog](../backlog.md) and [package evidence](../prompts/driver/PROGRESS.md#driver-qualification)
+with the checkout. The [implementation sequence](#verification-and-handoff)
+is intact. `4729c452` changed the S2 parsers, `4da0d763` extended the
+installed consumer, and `9a6b31c9` integrated the stop, grant, startup
+and recovery changes. The five subsequent commits changed instructions,
+reports and planning checks. No motor, consumer, runner, fixture or
+firmware build input at issue changed after `9a6b31c9`.
+
+**Step 01 is complete.** The six confirmed software problems below have
+existing owners. This pass changed the evidence and assignments only.
+[02](../prompts/driver/02_startup.md) is next. Earlier measurements and
+the P1 host handoff stand. P7 remains inventory evidence only.
+
+- **Independent review A** followed admission through the owner, startup,
+  fault handling, stop and explicit recovery. It separated the reproduced
+  velocity refusal from the expected stale S62 refusal and traced the
+  clock failure boundary in the ESP loop.
+- **Independent review B** followed the runners, example consumers, build
+  inputs, storage and timing. It challenged the reset inference and the
+  scope of the UART capture. The lead reproduced the false reset and
+  checked the raw tail. The lead also repeated A's age comparison.
+- A third reviewer checked P6 against the ledger, EDS, operation map and
+  captures. The lead integrated the reviews, checked the cited pages and
+  ran host checks. These reviews ran in parallel with the lead, using
+  the inherited model and effort. A final independent review caught
+  obsolete reboot-order and `pdo=7` guidance in the [S2 guide](../../examples/s2_bench/README.md).
+  The lead checked the raw reservation path and `pdo=8` output in
+  `main.cpp` and corrected the guide. Reviewers made no checkout edits.
+
+### Confirmed defects and acceptance checks
+
+| ID and owner | Reproduction on the current code | Required result |
+| --- | --- | --- |
+| S62 follow-up · [03](../prompts/driver/03_recovery.md) | [BenchConsole::arm](../../examples/s2_bench/BenchConsole.cpp) lines 1122–1124 passes `moveAgeUs` even for velocity and ignores failure. [ProbeMotion](../../examples/common/ProbeMotion.cpp) lines 270–283 rejects the copy. Its velocity path at 870–882 then lacks input evidence. See the controlled comparison below. | Apply the operation's age limit. Test equality, one microsecond beyond, failed transfer and previously retained data. Keep the final guard. |
+| I02 · [11](../prompts/driver/11_guard.md) | Repeated the [paired-event probe](#preparation-checks) against freshly relocated exports. At the same evaluation time, the nonzero EMCY alone blocked with zero enqueues, attempts or sends. Adding the zero one microsecond later gave count 2, code 0, no block, one enqueue, one SDK attempt and one simulated send. `Motion.cpp` failed the expected terminal check. | [HostBus](../../test/bus_consumer/HostBus.h) lines 131–141 uses only the last code. Track unhandled events per binding and generation. Check both preflight and deferred promotion, saturation, a peer event and a single verified zero. The session consumes the application's decision. A deferred permit test alone misses this case. |
+| S13 · [13](../prompts/driver/13_soak.md) | [Soak::formatDump](../../examples/s2_bench/Soak.cpp) lines 1398–1425 checks the end before advancing to the oldest surviving entry. With two and three channels the [same stimuli](#preparation-checks) gave 96 printed and 0 lost, then 61 and 35. With 202 injected frames the indices were 905–907 **and 1075**, loss 167, one end. | Freeze 905–1000. Require only 905–907, 93 losses and one end. Cover exhaustion, abandonment and parsed indices. |
+| S29 · [14](../prompts/driver/14_settlement.md) | In both builds [Soak::begin](../../examples/s2_bench/Soak.cpp) accepted trial 6 while 5 was inactive but unsettled after 20,000 blocked turns. After 2,000 unblocked turns there were zero `SOAK_END` lines. [The registered control](../../test/soak_test.cpp) unblocks first. | Refuse reuse until owned work and output settle. Preserve 5 through its single end, then allow an explicit new trial. Verify the command path separately. |
+| S29 runner · [14](../prompts/driver/14_settlement.md) | [s2_soak.py](../../scripts/s2_soak.py) lines 280–285, 429–432 and 501–506 turn `PONG soak=0` before an end into `board_reset`. The fake board reported zero resets when only the end line was dropped. An early idle reply could start a second trial. | Preserve incomplete evidence. Never infer a reboot or restart solely from inactivity. Check delayed end, actual boot and port loss separately. |
+| B04–B06, S65 · [15](../prompts/driver/15_memory.md) | The retained S2 and S3 `compile_commands.json` files for `CanBusOwner.cpp` and `SdoClient.cpp` specify 3/8 and 2/8 SDO/PDO respectively, both ending in `-std=gnu++2b`. [compile_flags](../../scripts/check_stack.py) supplies neither capacity define to `compile_unit` or `context_sizes`. The comparison strips defines. The default 2/8 misses S2. | Carry actual per-image capacities through both paths and reject mismatches. Recheck stack and sizes at equal capacity. This establishes a checker defect. No overflow was observed in this comparison. |
+
+**Velocity controls.** In a disposable copy of
+[testArmingAfterRouteWorkRelease](../../test/bench_console_test.cpp) use
+`velocityRig`, set the two timing caps by console, run and release the
+node 1 `i1` snapshot, wait 2,000 turns of 1,000 µs, then use `route.begin`
+for `velocityArming`. The ordinary rig helper would prime the inputs again.
+After two turns declare all seven inputs unconnected in the fake and issue
+`@3 velocity 6 rpm native 12000 configured normal` for 30,000 turns.
+All armings passed. DI and soft observations were 2,107,000 and 2,057,000 µs
+old before the request. A second build logged the setter result at arming,
+2,000 µs earlier, with the same outcomes.
+
+| Move / velocity cap, seconds | Setter | Velocity outcome | Requests / downloads / admissions |
+| --- | --- | --- | --- |
+| off / off and 15 / 15 | Accepted | `OBSERVED` | 47 / 7 / 2 each |
+| 1 / 15 | Stale | `INVALID_CONFIG` detail 3, missing DI facts | 0 / 0 / 0 |
+| 15 / 1 | Accepted | `INVALID_CONFIG` detail 5, stale for velocity | 0 / 0 / 0 |
+
+Only the 1 / 15 case contradicts the [independent caps](../../examples/s2_bench/README.md).
+The experiment shows a false refusal. It provides no evidence of an unsafe send.
+
+**Reset controls.** Use [the runner fake](../../scripts/s2_soak_test.py)
+with `Base.run_soak("--summary-s", "5", duration="100")`. The unmodified
+case finished by duration. Suppress only the `SOAK_END ` line in
+`Board.text`. The board stayed active, the run exited 1 and logged
+`board_reset`. Separately set only `soaking=False` in `tick` six seconds
+into trial 1. The runner logged the same event and opened trial 2 with
+zero simulated resets. The explicit boot control produced one reset.
+The [S2 ping](../../examples/s2_bench/main/main.cpp) reports `active()`
+for the soak. [Finishing](../../examples/s2_bench/Soak.cpp) can enter
+idle with the end still pending. No claim about physical serial loss or
+a real restart follows from the fake.
+
+### Earlier fixes and remaining checks
+
+The [correction report](audit_corrections.md) records the original
+failures. The following verdicts apply to the inspected host paths.
+Retain these controls for [18](../prompts/driver/18_review.md).
+
+| ID | Verdict and current evidence | Next check or limit |
+| --- | --- | --- |
+| S03 | **Fixed.** [preparePosition](../../src/Axis.cpp) checks the equal wrapped endpoint against the integer witness. [equalWrappedOrientation](../../test/axis_test.cpp) covers 72 combinations including ±2⁵³ and the adjacent integers. All integer controls were exact. Binary32 gave 36 exact and 36 atomic `AMBIGUOUS` refusals. | The original 24/24 counts described only the 48 cases near 2²⁵. Preserve both polarities and all paths. This checks preparation only. |
+| R-09 | **Fixed.** [Position comparisons](../../test/position_parameters_test.cpp) set the intent explicitly and check the different endpoints from +7. The RS vector contract passed. | Preserve explicit absolute and relative intent. Zero origin alone hides the default difference. |
+| C-10 | **Fixed.** [ProbeApp](../../examples/common/ProbeApp.cpp) retains the refused step and reason. [Owner tests](../../test/probe_app_test.cpp), console, discovery, smoke and offline evidence tests cover terminal reporting and replay. `RESULTS_FULL` waits within the deadline. | Preserve earlier replies as history. No synthetic owner terminal, retry or miss for a refused field. |
+| S61 | **Fixed.** [Local discard](../../examples/common/ProbeConsoleRecords.cpp) tolerates a stale node generation only on the unique matching route. Record, multi-axis and bench tests cover duplicate selection and disarm holds. | [03](../prompts/driver/03_recovery.md) keeps both COB-IDs, binding and owner checks. Confirm pause005 cleanup separately on a matching fixture. |
+| S2 startup parsers | **Fixed.** [Smoke](../../scripts/s2_smoke.py) and [console](../../scripts/s2_console.py) handle the [single diagnostic](#shared-image-startup). Their tests and console accounting reject lateness, wrong identity, extra output and duplicate diagnostics. | [02](../prompts/driver/02_startup.md) preserves the deadline and quiet interval. Actual boot on the selected shared image remains unmeasured. |
+| S31, S74 | **Unmeasured cause.** [StartupChecks](../../examples/common/StartupChecks.cpp) waits for storage before starting the lane budget. A retained discovery explains the synthetic 138 s wait only. In [727](../bench/20261210-attended/runs.zip) `322-p1-show` records reservation refusal. In 735 a held read appears separately. | 02 must identify the owner, worker progress, wait start, last handoff and retained identity. Releasing a fake result cannot establish why image A stalled. |
+| S74 notification loss | **Fixed.** `StartupChecks::begin` refuses unread loss, return, reboot and peer-stop masks. [Startup tests](../../test/startup_checks_test.cpp) cover preservation and consumption. | 02 checks expiry, a busy peer and exactly one peer-stop request. |
+| S32 | **Unmeasured.** [espCanResetTest](../../examples/common/EspCanRuntime.cpp) checks panic configuration and subscription. The [compile fixture](../../examples/probe_idf/sdkconfig.stopline_compile) and unavailable-path tests cannot show reset behavior. | 02 separates the host guards from a later attended panic, boot classification and no-replay observation. |
+| S35, S59 | **Narrowed.** [080 and 115](../bench/20261205-p66/runs.zip) both have `reset=false` and `power_on raw=1`. [592 and 594](../bench/20261210-attended/runs.zip) record renewed silence, with an intervening episode. [CanRuntimeMotion::idle](../../examples/common/CanRuntimeMotion.cpp) checks `restartOwed` and 593 closed the console. A cable cause is unsupported. | 02 keeps the reset and controller cases separate. Correlate supply, connector, reset and bus observations at the next occurrence. |
+| M15, S55 | **Fixed** in the [individual stop paths](#wired-stop). [Console dispatch](../../examples/common/ProbeConsoleRuntime.cpp), `StopLine` and watchdog tests cover invalidation, failed writes, permit and age. **Missing test** for the combination under pressure. | [04](../prompts/driver/04_stop.md) must interleave a deferred release with a later trip. [ESP service](../../examples/common/EspProbeMain.cpp) skips console service on a latched clock failure. Check local STOP and withheld WDI separately from live-service group outcomes. Measure polarity, WDO, DI response, loaded latency and rearm independently. |
+| S15 | **Fixed.** [The one-shot map](../../examples/s2_bench/main/main.cpp) uses the [bounded reservation](#bench-grants). `pdo_experiment` admits at 10010 after 10009, refuses 23 slots, and `device_evidence` preserves 12000 through typed identity reads. | 13 preserves these tests. [24](../prompts/driver/24_sync.md) retains any same-boot live mapping and restoration proof. |
+
+### Recovery and the S62 workload
+
+- **S50, S51 — narrowed.** [Runs 330, 331 and 348](../bench/20261210-attended/runs.zip)
+  support the [corrected replug sequence](#route-recovery).
+  [NodeSupervisor](../../examples/common/NodeSupervisor.cpp) and its
+  [tests](../../test/node_supervisor_test.cpp) distinguish a frozen
+  `notObserved` display from stale presence on resumption. The stale resumption is
+  fixed. An eligible probe time cannot guarantee a usable pair. 03 checks
+  peer service, strict recovery boundaries, boot and exhausted choices.
+  Probe limits and automatic acceptance remain application policy.
+- **P5 — narrowed.** [CanRuntimeMotion](../../examples/common/CanRuntimeMotion.cpp)
+  refuses a conflicting current emergency during reset in
+  [supervisor_recovery](../../test/supervisor_recovery_test.cpp).
+  [23](../prompts/driver/23_faults.md) owns invalidation, post-loss
+  identity, fault and reference evidence and uncertainty. This result
+  cannot establish a multi-event guard in the separate I02 fixture.
+- **S62 — expected refusal, missing refresh test.** In
+  [soak.zip](../bench/20261210-attended/soak.zip), `soak4h-20261211b`
+  logged two resyncs in c003. In c004, 0362 and 0379 armed but refused
+  moves 911722 and 911953 for missing fresh DI facts. After pause005,
+  resume005's 0526 and 0527 first failed for memory. Snapshots 0539 and
+  0541 each completed 38 terminals and were released. In c006 the new
+  requests 912494 and 912726 reported `OBSERVED`. This sequence does
+  not prove which intervention alone restored admission.
+- **Separate PDO case.** On image R, snapshots 0010 and 0012 preceded
+  TPDO setup 0016 and `c001/0064` refused a later move. The archived
+  `soak4h/soak4h.py` lines 2715–2729 moved snapshots after setup but
+  still skips a per-boot flag. A boot flag cannot establish freshness
+  across another generation change. Keep that script as evidence.
+- **03 acceptance.** Use [the tracked runner](../../scripts/s2_bench.py)
+  and [BenchRoute](../../examples/s2_bench/BenchRoute.cpp) through
+  `limits-snapshot`, `checkLimitsSnapshot`, `rememberLimits` and
+  `copyLimits`. Verify release, current target, epoch, ages, assignments,
+  soft limits and effective levels through `arm` and `limitPolicy`.
+  Exercise both invalidations without the rig's automatic priming.
+  Inspect frames for the explicit new request. For Q20, 03 and 12 must
+  check application permission for `2400` and `607D` uploads.
+  [Reads](../../src/profiles/lichuan_c/Reads.cpp) does not impose that
+  review on every confirmed driver read. Never replay an earlier move.
+
+### Allocation, exports and measurements
+
+The [P7 ranges](P7.md#inventory-at-30b976e4) expand to **51 indexes,
+73 EDS entries and 22 manual keys** for P6. The [ledger](../reference/lichuan_objects.json)
+and [P7 I/O comparison](P7_io.md) agree on 69 host-tested reads and
+four reserved exclusions at `2400:09/0A/0B/10`. Ten settings have
+host-tested writers (`2202`, `2400:01–08`, `2500`). Seven manual keys
+have conditional homing workflows. These facets overlap. The five setup
+downloads in homing do not confer independent write support.
+The two [16 December](../bench/20261216-targets/runs.zip) sets
+840–842 plus 852 and 939 plus 941–943 agree for the 69 reads.
+No hardware count changed.
+
+| IDs | Verdict and evidence | Owner and outstanding proof |
+| --- | --- | --- |
+| O1–O3, H05, D13 | **Narrowed.** [2 December](../bench/20261202-prompt-audit/records.zip) retained 38 matching replies per node before and after restoration. DI3 inversion affected `2101` while `60FD` remained zero. [Settings tests](../../test/settings_owner_test.cpp) check masks and explicit repair. | [05](../prompts/driver/05_inputs.md) checks the entire O2 path, preserved fields, baseline eligibility, readback contradictions and uncertain restoration. [25](../prompts/driver/25_homing_io.md) needs physical input and polarity evidence. |
+| O2, O4, Q04/Q05/Q14/Q21 | **Missing test.** B4 lacked travel qualification. [Limit tests](../../test/motion_limits_test.cpp) use 90 against 100 µs. | [06](../prompts/driver/06_limits.md) checks 99/100/101 µs, both selector orders and retreat with real or missing witnesses. 25 needs sign, travel and enforcement measurements. Stop inputs are listed in EN86 p. 18 and ZH86 p. 19. |
+| O4, Q11/Q14/Q21 | **Narrowed.** [Route tests](../../test/bench_route_test.cpp) reach the gates for methods 17, 18, 24 and 29 with 29 uploads and zero downloads. The 2 December switch refusals concern a different gate. | [07](../prompts/driver/07_homing.md) separates enable, route and owner admission. Verify interruption, lost trigger and reference validity, then identify a first witnessed method or its blocker. `2100`, `2101` and `2200` appear on ZH86 p. 18. |
+| D03, D08, D16, H03, Q06–Q09 | **Unsupported** output commands remain closed. [Console tests](../../test/probe_settings_app_test.cpp) show zero transfers. The two-byte count does not resolve output mapping. | [08](../prompts/driver/08_outputs.md) checks typed reads, restricted writes and the `2500`-only change. 25 needs electrical response, polarity and filter measurements. 23 owns the separate LED observation during fault history. [09](../prompts/driver/09_review.md) reconciles all assigned keys and refusals. |
+| I02 exports | **Narrowed.** [Core](../../CMakeLists.txt) and [bus](../../packaging/bus/install.cmake) export the core, stack, CANopenNode, owner and TWAI targets. [Package tests](../../test/package_test.py) run the installed preview inside a larger build. [The IDF gate](../../scripts/check_bus_firmware.py) injects test pins, capacity and an opt-in read. | [10](../prompts/driver/10_consumers.md) must demonstrate a standalone native consumer and link an unmodified passive IDF image separately. Exercise startup with no send. |
+| I02 integration, D12, D16, Q20 | **Missing test.** [Motion.cpp](../../test/bus_consumer/Motion.cpp) fabricates requested widths. [BenchRoute](../../examples/s2_bench/BenchRoute.cpp) selects observed widths. Neither the [two tuples](P7.md#identity-and-fixture) nor a route alone proves physical identity. | [12](../prompts/driver/12_integration.md) checks permission, width mismatch, substitution, both guard points, peer service, unread results and lost replies. [19](../prompts/driver/19_candidate.md) verifies a local guide and exclusions after 18. [26](../prompts/driver/26_handoff.md) owns two-drive operation, loss, restoration and exact-commit CI. |
+| S13, S29 workload | **Narrowed.** [Soak tests](../../test/soak_test.cpp) count unexpected traffic. [Prompt 66](prompt_66.md) spans distinct configurations. A continuous mixed run is unmeasured. | 13 compares declared, unexpected and ambiguous traffic. Check retained owner data and pretrial `FAILED_UNSENT` attribution. 14 exercises same-arena reuse, explicit and absent-node markers, ticket release and budget restoration. These cases are inspection leads, separate from the reproduced defects. |
+| B04, B05 | **Unsupported** savings claim. [Retained completions](../../test/can_bus_health_test.cpp) survive slot reuse. [Provenance tests](../../test/drive_state_test.cpp) reject stale fields. Removing one route changes the [nested size](#storage) by 856 bytes. | 15 measures identical capacity. [16](../prompts/driver/16_storage.md) must preserve ownership and lifetime under any change. |
+| B06, S65 | **Narrowed.** [17 December](../bench/20261217-clocked/runs.zip) 1064/1071 attached one axis. In 1069 two stationary witnesses left 1,784 bytes free, largest block 1,152. | 16 checks partial allocation, failed replacement after detachment, `startupPlaced_` and idle transfer guards. Measure loaded heap, stack and gaps per image. No board maximum follows. |
+| S33, S45 | **Narrowed.** [033](../bench/20261208-attended/sync-033.zip) ended its watch with 363,598 frames printed and none dropped at the tap. The [summary](../bench/20261208-attended/runs.zip) has 180,000 local completions at 10 ms and a partial line after `PDOW_END` and `STATS`. | [17](../prompts/driver/17_timing.md) compares damaged and intact captures. The 2 Mbaud watch cannot establish drive effect, attribution of earlier losses or 3 Mbaud behavior. |
+| S41, S54 | **Unmeasured cause.** [5 December](../bench/20261205-p66/runs.zip) `f05-item-a` and `220-g16-item-a` gave 1,886 + 9 and 1,873 + 14 reply/local timeouts with zero queue expiries. `Soak::recordStep` splits them by `transmissionPossible`. | 17 correlates admission, handoff, SDK promotion and replies. Check equal-load position timing and shared-image cache behavior before changing policy. |
+| T05 | **Unmeasured CI duration.** The [planning test](../../test/CMakeLists.txt) retains 240 seconds. | 17 compares representative durations and machine load. A local pass cannot establish CI performance. |
+
+P1–P5 keep their [existing measurements and exclusions](../prompts/driver/PROGRESS.md#driver-qualification).
+In particular, keep the P2 velocity record closed, P4 shared quick stop
+excluded and P5 uncertain writes unresolved until explicit reconciliation.
+No application policy or optional platform work moved into the core.
+
+### Source comparison and verification
+
+- MotorControl-RS `c2fe491`, clean at entry. Later example and test edits
+  left the files below unchanged. `src/Axis.cpp`, `preparePosition`
+  checks generation and origin. `include/MotorControlRS/Axis.h` defaults
+  `PositionRequest` to relative. Keep the explicit R-09 comparison.
+  `examples/common/RtuBusOwner.cpp`, `BusOwner::admit` reserves urgent
+  capacity. `examples/probe_cli/DiscoveryApp.h`, `discoverySettle` respects
+  outstanding ownership. Keep both boundaries without copying retry policy.
+- FieldCore-node `5c824ef2`, clean at entry. Later planning edits left
+  the owner unchanged since the numbered handoff at `f715fc90`.
+  Keep `startMotor` and `takeMotorResult` in
+  `src/devices/rs485_motor/Rs485MotorModule.cpp` as the reference for
+  unread results and copy before release.
+- The configured GCC 15.1 Release build was current after
+  `cmake --build BUILD --parallel 4`. With `ctest --test-dir BUILD
+  --no-tests=error --output-on-failure -j 4 -R '^(...)$'`, 99/99 passed.
+  The selection used the 77 distinct registered test names in host exits
+  other than `planning_validator_contract`, plus the 22 below. Substitute
+  the configured build directory and join the names with `|`.
+
+```text
+alarm_clear axis bench_campaign_adversarial bench_console_adversarial
+bench_session communication_bench console_protocol counter_clear discovery
+driver_settings driver_settings_preview nmt_services position_parameters
+probe_app probe_app_local probe_console prompt70_settings records
+reference_action release_action reviewed_records rs_move_vectors_contract
+```
+
+- `python test/package_test.py --compiler g++ --work-dir NEW` passed
+  using the resolved compiler path, Ninja and a new directory. Separate
+  temporary probes used the fresh exports and the registered native
+  compile and link inputs. The expected failures above are outside the
+  passing suites.
+- `python scripts/check_promptset.py`, `python scripts/check_promptset_test.py`
+  and `git diff --check` passed, including all 58 validator tests. Repository,
+  generated objects and operation checks passed. Read-only AgentCore
+  0.8.1 and 0.9.0 checks skipped only 01 among the selectable paths and
+  returned `02_startup.md` next. No live activity, firmware build, release,
+  CI dispatch or subsequent assignment was performed.
+
 ## Numbered plan handoff
 
 The [single plan](../prompts/driver/PROGRESS.md#next-ready) replaces the
-two selections at `bc60d1a9`. Start with [01](../prompts/driver/01_claims.md).
+two selections at `bc60d1a9`. [01](../prompts/driver/01_claims.md) was the first assignment.
 Steps 01–19 carry forward the host assignments in order. Steps 20–26
 retain P1, P2, P3, P5, P4, P6 and P8. P7 stays complete as an inventory.
 [Earlier filenames and checkpoints](../prompts/driver/README.md#earlier-paths)
@@ -88,8 +300,8 @@ or queue stage was run as an assignment.
   closed and [P4 shared quick stop](P4.md#stops-and-m16) excluded.
 - [03](../prompts/driver/03_recovery.md) distinguishes
   generation changes from optional age limits. The console passes the
-  move age to the limit setter on both paths. A false velocity refusal
-  under unequal ages still needs reproduction. [12](../prompts/driver/12_integration.md)
+  move age to the limit setter on both paths. The [step 01 reproduction](#01) now confirms
+  a false velocity refusal with unequal ages. [12](../prompts/driver/12_integration.md)
   checks the separate application permissions and physical binding.
   The [two identity tuples](P7.md#identity-and-fixture) cannot distinguish
   exchanged drives.
@@ -447,7 +659,8 @@ The [verification guide](../verification.md) gives the commands.
   compilation databases at `-Os` and `-Og`. The largest measured frame
   was 2,016 bytes and the largest reported chain was 7,328 bytes,
   below 2,048 and 8,192 respectively. Indirect calls and SDK-only files
-  leave incomplete chains. These are lower bounds.
+  leave incomplete chains. These lower bounds describe the checker layout.
+  The [capacity comparison](#01) rules out crediting them to the S2 image.
 - `git diff --check` and the staged prompt and reference check passed
   with 340 hashed artifacts. The bench ZIP passed its CRC check.
   Its SHA-256 is `11c8644cd40a7247ed7f1b7f6075ce75ed2d0c377d468d87127f39ab4dfef600`.

@@ -1,7 +1,7 @@
 # 02 Diagnose startup waits and resets
 
 Follow the [queue](README.md) and [common rules](../COMMON.md). Use the
-[stage 01 dispositions](01_claims.md).
+[dispositions](../../reports/residual_software_audit.md#01) from [stage 01](01_claims.md).
 Work offline on startup diagnostics and their tests only.
 
 ## Evidence
@@ -11,8 +11,10 @@ Read the [audit](../../reports/residual_software_audit.md), especially
 [prompt 66](../../reports/prompt_66.md) and [runs 592–594, 727 and 735](../../bench/20261210-attended/README.md).
 S31 and S74 leave two historical failures unexplained. A retained discovery
 can explain a synthetic 138 s wait. The old capture does not identify that
-cause. S35's unexplained restart and S59's renewed silence leave the
-physical cause open. S32 has a panic compile check and an unavailable
+cause. For S35 compare both [080 and 115](../../bench/20261205-p66/runs.zip).
+Both start requests had `reset=false` and both captures contain a power-on
+diagnostic. These and S59's renewed silence leave the physical cause open.
+S32 has a panic compile check and an unavailable
 path, with no reset observation on that image.
 
 ## Work
