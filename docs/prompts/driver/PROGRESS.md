@@ -4,7 +4,7 @@
 
 ## Next ready
 
-Continue with **[05 · Check digital input edits and restoration](05_inputs.md)** on `main` tracking
+Continue with **[06 · Check soft limits and retreat admission](06_limits.md)** on `main` tracking
 `origin/main`. Select [one step](../START_HERE.md#select-one-step) by
 filename. Check its inputs and the latest review for that path. After a
 blocker, choose the next independent step with adequate evidence.
@@ -23,7 +23,7 @@ leaves the package's physical and CI requirements open.
 | 02 | [Diagnose startup waits and resets](02_startup.md) | COMPLETE | [Host checks and attended evidence still needed](../../reports/residual_software_audit.md#02) at `07adf9a1` and `8e6a0f48`. Historical causes remain open. |
 | 03 | [Recover a route and refresh motion evidence](03_recovery.md) | COMPLETE | [Recovery, discard and explicit refresh](../../reports/residual_software_audit.md#03) at `032bb312` and `fe9668a6`. Replug and pause005 checks remain open. |
 | 04 | [Verify wired stop and watchdog behavior](04_stop.md) | COMPLETE | [Blocked output, health, clock and pin checks](../../reports/residual_software_audit.md#04) at `744a11f5`. Electrical response and rearm remain unmeasured. |
-| 05 | [Check digital input edits and restoration](05_inputs.md) | Pending | P6 work 1. Compare complete input candidates with their baseline. |
+| 05 | [Check digital input edits and restoration](05_inputs.md) | COMPLETE | [Protected edits, single-bit trials and explicit restoration](../../reports/P6.md#05) at `b18cfeaf`. O1–O3 and H05 remain open on the bench. |
 | 06 | [Check soft limits and retreat admission](06_limits.md) | Pending | P6 work 2 and 4. Exercise both orders and the reference time boundary. |
 | 07 | [Establish the first homing observation path](07_homing.md) | Pending | P6 work 3. Account for all four methods without assuming prior success. |
 | 08 | [Review output, filter and tuning restrictions](08_outputs.md) | Pending | P6 work 5. Verify the supported subset and every dependent refusal. |
@@ -54,7 +54,7 @@ per procedure. P7 below records the completed inventory only.
 | 22 | [P3 · Configuration](22_configuration.md) | Blocked | [P3 report](../../reports/P3.md) records the host checks and field comparison. [Node 5 heartbeat](../../bench/20261210-attended/runs.zip) left identity unconfirmed. Check isolated recovery, 125/250 kbit/s and restoration before saved-address trials. Two saves in one session still need a budgeted cold comparison. |
 | 23 | [P5 · Faults](23_faults.md) | Blocked | [P5 review](../../reports/P5.md#resumed-review) covers the original 11 tests, the conflicting EMCY regression, I04 and the [reset inventory](../../reports/prompt_50_fault_evidence.json). Recheck both driver settings cases at the next exit. [Recovery](../../bench/20261210-attended/runs.zip) required explicit action. [03](../../reports/residual_software_audit.md#03) checked the host path. [Local checks passed](../../reports/P5.md#verification-follow-up). Verify a natural fault, shaft and reference effects, post-loss identity and independent CAN ordering. Remote CI deferred. |
 | 24 | [P4 · PDO and synchronization](24_sync.md) | Blocked | [P4 report](../../reports/P4.md) covers all 89 keys, identifier changes, delayed samples, pulse inhibition and per-axis stops. [Both Shutdown experiments restored](../../bench/20261217-clocked/README.md#second-restoration). Verify the ID change and timers on isolated hardware, remote buffering and withdrawal, sample timing and moving stop skew. Shared quick stop excluded. |
-| 25 | [P6 · Homing and I/O](25_homing_io.md) | Partial | [Input baseline and host tests](../../reports/prompt_77.md). [04](../../reports/residual_software_audit.md#04) covers wired stop software. Check both soft-limit orders and establish a first homing procedure. Switch, output and tuning evidence remains open. |
+| 25 | [P6 · Homing and I/O](25_homing_io.md) | Partial | [Input baseline](../../reports/prompt_77.md), [wired stop software](../../reports/residual_software_audit.md#04) and [05 host checks](../../reports/P6.md#05). O2 needs a reviewed application path and attended observations. Check both soft-limit orders and establish a first homing procedure. Switch, output and tuning evidence remains open. |
 | 26 | [P8 · Handoff](26_handoff.md) | Partial | [Installed host tests](../../reports/residual_software_audit.md#installed-consumer--i02) cover owner handoff, deferred TWAI submission, result retention and peer service. The [minimal mode read](../../../examples/minimal_idf/README.md) builds. Exercise the isolated consumer on both drives and publish the supported subset and exclusions. |
 | P7 | [Coverage](../../reports/P7.md#inventory-at-30b976e4) | COMPLETE | [P7 report](../../reports/P7.md) accounts for 202 entries and 53 manual keys. [Node 1](../../bench/20261103T0118Z-identity1/rx.txt) and [node 2](../../bench/20261103T0118Z-identity2-b/rx.txt) returned one-byte versions and count 5. P1 and P5 subsequently added three standalone reads. See [I04](../../backlog.md#identity-and-read-coverage). |
 

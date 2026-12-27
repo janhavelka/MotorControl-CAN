@@ -21,11 +21,11 @@ on every work and review turn.
   for previous work. Start a fresh selection after migration. Do not
   resume a saved selection of the former paths.
 
-For one direct host session use this assignment, replacing 05 with the
+For one direct host session use this assignment, replacing 06 with the
 chosen step on later turns.
 
 ```text
-Execute only step 05 from docs/prompts/driver/SEQUENCE.json.
+Execute only step 06 from docs/prompts/driver/SEQUENCE.json.
 Follow AGENTS.md, docs/prompts/COMMON.md and docs/prompts/driver/README.md.
 Verify prior work, implement the named host scope, check it independently,
 update its report and progress, and sync verified changes on main.
