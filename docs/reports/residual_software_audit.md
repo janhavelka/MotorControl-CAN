@@ -57,3 +57,35 @@ The two trials recorded maximum service gaps of 6,694 and 6,721 µs,
 No drive write, enable, reset, NMT change, SYNC, fault injection, save or
 flash was performed. No shaft motion, holding torque, LED or electrical
 response was independently observed. No drive setting required restoration.
+
+## Installed consumer · I02
+
+The original relocated owner consumer checked an unsupported enable
+request. Its TWAI companion checked startup and shutdown. Those checks
+passed but could not establish the motion handoff. The
+[new regression](../../test/bus_consumer/Motion.cpp) runs as part of the
+TWAI executable against the relocated exports. It uses synthetic
+prerequisites, one simulated moving axis, one peer and one receiver.
+
+- Match the binding and verify ownership of the exact sequence and
+  transfer before session preflight. Wrong binding, sequence or bytes,
+  stale evidence and a pending emergency each prevent the download.
+  A successful absolute move reaches rearm through the same path.
+- After a deferred SDK attempt, withdrawing the board interlock yields
+  an unsent result. No later submission occurs. The peer remains
+  serviceable. Heartbeats, PDOs and emergency events continue through
+  ordinary dispatch during a pending SDO.
+- After a possible trigger and a lost reply, keep motion uncertainty
+  across a stop, reboot and fresh read. A timely best-effort stop sends
+  `000B` and remains unconfirmed. A deliberate service gap instead
+  exhausts the queue budget without sending that stop. Both cases
+  retain separate results under unread-result pressure.
+- An old `582` response cannot settle a new `583` transfer. Identical
+  replies on a reused route remain ambiguous. The simulation explicitly
+  assumes ordered servers, local retirement and a reviewed marker
+  before reopening the route.
+
+The package check and seven [P8 native tests](../prompts/driver/P8_handoff.md#exit)
+passed. The isolated build did not import the probe, board or checkout.
+Live two-drive motion on an installed consumer, its loss case, the
+integration guide and final candidate CI remain P8 work.

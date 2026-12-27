@@ -99,6 +99,7 @@ It does not fetch remote pages.
 | Python console and pure evidence | `bench_console_contract`, `bench_console_adversarial`, `bench_probe_cli`, `bench_evidence`, `bench_console_native` | Quick/full; hostile split streams, offline serial-free CLI, fake live transport and the real native C++ console producer; no port opened |
 | Finite Python campaigns/sessions | `bench_campaign_plans`, `bench_campaign_adversarial`, `bench_session` | Quick/full; all named plans, bounded repeat, byte-stream campaigns, interrupted/lost/late evidence, exclusive files and deterministic ZIP manifests; host only |
 | Source, relocated install, exported README example/links and package consumers; missing dependency rejection | `test/package_test.py` / `package_contract` | Full; isolated paths, C++11 and C++17/no RTTI |
+| [Installed TWAI consumer](reports/residual_software_audit.md#installed-consumer--i02) | [Motion.cpp](../test/bus_consumer/Motion.cpp) under `package_contract` | Synthetic two-axis dispatch, transfer ownership, deadline and interlock refusals, lost replies and retained results |
 | Doxygen output, API inventory and deliberate documentation failures | `doxygen Doxyfile`, verifier API check, `test/documentation_test.py` | Full; exact Doxygen 1.13.2 |
 | ASan/UBSan | `scripts/verify.py --mode full --sanitize` | Explicit full option; required in supported CI job |
 | GCC/Clang comparison | Full runs with `--compiler gcc` and `--compiler clang` | Supported toolchains checked separately |

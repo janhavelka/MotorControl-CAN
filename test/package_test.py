@@ -287,7 +287,8 @@ def check_package(args, work, summary):
     run(cmake, "--build", str(work / "idf build"))
     print("PASS: exported source/Markdown links, README workflow, independent headers, "
           "C++11/C++17/no-RTTI, relocated install, "
-          "bus component installs, isolated native applications, capacity mismatch, missing dependency, IDF CMake boundary")
+          "bus component installs, isolated two-axis motion consumer, native applications, "
+          "capacity mismatch, missing dependency, IDF CMake boundary")
 
 
 def main():

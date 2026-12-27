@@ -2,6 +2,7 @@
 #include <TwaiAdapter.h>
 
 bool capacitiesMatch();
+void checkMotionConsumer();
 int main() {
     using namespace MotorControlCANExample;
     MotorControlCAN::CANOPEN::SdoClient services;
@@ -25,5 +26,8 @@ int main() {
     config.rxQueueDepth = 2;
     if (!capacitiesMatch() || !adapter.start(config, 7) || starts != 1 || adapter.startedEpoch() != 7)
         return 1;
-    return adapter.shutdown() && adapter.startedEpoch() == 0 ? 0 : 2;
+    if (!adapter.shutdown() || adapter.startedEpoch() != 0)
+        return 2;
+    checkMotionConsumer();
+    return 0;
 }
