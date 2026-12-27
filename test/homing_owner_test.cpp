@@ -608,6 +608,56 @@ void unboundedHomeExhaustsOwnerRequests() {
     CHECK(r.wire.sentCount == framesUntilRunning);
 }
 
+void signedSetupThroughOwner() {
+    scenario = "five acknowledged setup writes precede trigger invalidation";
+    Rig r;
+    r.ready();
+    const unsigned first = r.wire.sentCount;
+    const auto original = r.axis.binding;
+    const auto generation = r.axis.referenceGeneration;
+    const Saved<M::AxisReference> reference(r.reference);
+    auto evidence = r.evidence();
+    auto request = r.request();
+    request.offsetNative = evidence.offsetNative = -123456;
+    CHECK(r.session.requestHome(r.state, r.identity, r.inputs, r.driver, evidence,
+                                request, r.axis, r.reference, r.options(),
+                                r.now + DEADLINE, r.now));
+
+    for (unsigned i = 0; i < 100 && r.wire.sentCount < first + 5; ++i) {
+        r.step();
+        CHECK(!r.session.homeAction().coordinatesInvalidated);
+        CHECK(M::sameBinding(r.axis.binding, original) &&
+              r.axis.referenceGeneration == generation);
+        reference.unchanged(r.reference);
+    }
+    CHECK(r.wire.sentCount == first + 5);
+    const uint16_t indices[] = {0x6098, 0x6099, 0x6099, 0x609a, 0x607c};
+    const uint8_t subindices[] = {0, 1, 2, 0, 0};
+    const uint32_t values[] = {29, 120, 60, 100, 0xfffe1dc0};
+    for (unsigned i = 0; i < 5; ++i) {
+        const auto& frame = r.wire.sent[first + i];
+        CHECK(OwnerRig::sdoFrame(frame, 0x601, i == 0 ? 0x2f : 0x23,
+                                 indices[i], subindices[i]));
+        CHECK(valueOf(frame) == values[i]);
+    }
+
+    r.step();
+    const auto& home = r.session.homeAction();
+    CHECK(r.wire.sentCount == first + 5 && home.setupEvidenceMask == 31 &&
+          home.setup == M::ActionExecution::ACKNOWLEDGED);
+    for (const auto& terminal : home.setupHistory)
+        CHECK(terminal.outcome == C::SdoOutcome::SUCCESS && terminal.protocolAcknowledged &&
+              M::sameBinding(terminal.transfer.channel.binding, original));
+    CHECK(home.coordinatesInvalidated && !r.reference.nativeKnown &&
+          r.axis.referenceGeneration == generation + 1 &&
+          r.axis.binding.configurationGeneration == original.configurationGeneration + 1);
+    r.finish();
+    const auto& trigger = r.wire.sent[first + 5];
+    CHECK(OwnerRig::sdoFrame(trigger, 0x601, 0x2b, 0x6040, 0) && valueOf(trigger) == 0x001f);
+    CHECK(home.trigger.protocolAcknowledged &&
+          M::sameBinding(home.trigger.transfer.channel.binding, r.axis.binding));
+}
+
 void completeHomeHasRealNewEpochEvidence() {
     scenario = "method29 real owner and reference";
     Rig r;
@@ -652,6 +702,27 @@ void explicitStopKeepsHomeAndStopSeparate() {
     CHECK(c.stopOperation > c.operation && c.stopExecution == M::ActionExecution::ACKNOWLEDGED);
     CHECK(c.stopEvidence.transfer.channel.binding.configurationGeneration == 8);
     CHECK(r.writes(0x6040, 15) == 1 && r.writes(0x6040, 31) == 1 && !r.session.homeNeedsStop());
+}
+void cancelledSetupKeepsOriginalReference() {
+    scenario = "withdraw before final setup acknowledgement and trigger invalidation";
+    Rig r;
+    r.ready();
+    const auto original = r.axis.binding;
+    const auto generation = r.axis.referenceGeneration;
+    const Saved<M::AxisReference> reference(r.reference);
+    CHECK(r.start());
+    for (unsigned i = 0; i < 100 && !r.writes(0x607c, 0); ++i)
+        r.step();
+    CHECK(r.writes(0x607c, 0) == 1 && r.session.homeAction().setupEvidenceMask == 15);
+    CHECK(r.session.cancelHome(r.now));
+    r.finish();
+    const auto& home = r.session.homeAction();
+    CHECK(home.state == M::ActionState::FAILED && home.effectsPossible &&
+          !home.coordinatesInvalidated && home.execution == M::ActionExecution::NOT_TRANSMITTED);
+    CHECK(M::sameBinding(r.axis.binding, original) &&
+          r.axis.referenceGeneration == generation);
+    reference.unchanged(r.reference);
+    CHECK(!r.writes(0x6040, 31) && !r.session.homeNeedsStop());
 }
 void cancelledQueuedTriggerKeepsWithdrawalWithoutMotion() {
     scenario = "queued trigger cancellation boundary";
@@ -797,7 +868,10 @@ void bootUpRevokesTheRunningHome() {
           r.session.homeNeedsStop() && !r.reference.nativeKnown);
     CHECK(r.writes(0x6040, 31) == 1 && !r.writes(0x6040, 15) && !r.writes(0x6040, 11));
     M::AxisReference reference;
+    reference.nativePosition = 123;
+    const Saved<M::AxisReference> saved(reference);
     CHECK(!L::getHomeReference(c, r.current(), r.axis, r.now, DEADLINE, reference));
+    saved.unchanged(reference);
 }
 void controllerLossRetainsTheLaterStopFailure() {
     scenario = "bus-off home failure and later held-stop failure remain separate";
@@ -867,6 +941,7 @@ void deadlineAfterStartCannotPublishReference() {
 int main() {
     selectorAndHomeOrders();
     commonHomingMatchesNative();
+    signedSetupThroughOwner();
     completeHomeHasRealNewEpochEvidence();
     unboundedHomeExhaustsOwnerRequests();
     homeFromTwoQualifiedRoutes(HomePdoCase::COMPLETE);
@@ -874,6 +949,7 @@ int main() {
     homeFromTwoQualifiedRoutes(HomePdoCase::EXPIRE_SETUP);
     homeFromTwoQualifiedRoutes(HomePdoCase::EXPIRE_TRIGGER);
     explicitStopKeepsHomeAndStopSeparate();
+    cancelledSetupKeepsOriginalReference();
     cancelledQueuedTriggerKeepsWithdrawalWithoutMotion();
     escalationRetainsTheFirstStopFailure();
     unknownTriggerSurvivesReopenAndBestEffortStop();
