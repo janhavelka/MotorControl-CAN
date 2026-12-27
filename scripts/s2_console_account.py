@@ -36,6 +36,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import s2_evidence  # noqa: E402
+from s2_bench import RESET_MARKERS, ROM_PREFIXES
 from console_baud import HISTORICAL_BAUD, baud_rate, capture_baud
 
 CHUNK = 1 << 16
@@ -43,7 +44,7 @@ WRAP = 1 << 32
 FIFO_BYTES = 128      # ESP32-S2 UART0 TX FIFO: acceptance can lead the wire by this much.
 QUEUE_BYTES = 512     # ProbePlatform::OUTPUT_CAPACITY.
 LINE_LIMIT = 4096     # A longer run without LF is no console line; it is skipped, not held.
-BOOT_HEADS = (b"S2_BENCH ready", b"rst:0x")
+MARKER_OVERLAP = max(map(len, RESET_MARKERS)) - 1
 NUMBERED_SOAK = re.compile(rb"SOAK_[A-Z_]+ n=[0-9]+(?: |$)")
 
 
@@ -54,9 +55,9 @@ def open_capture(path):
 
 
 def lines(stream):
-    """Yield (offset, line bytes without LF) in bounded memory. Overlong runs are truncated to
-    LINE_LIMIT bytes for classification; offsets stay exact."""
+    """Yield offset, bounded line prefix and boot detection across the entire line."""
     offset, held, held_offset = 0, bytearray(), 0
+    boot, tail = False, b""
     while True:
         chunk = stream.read(CHUNK)
         if not chunk:
@@ -66,15 +67,21 @@ def lines(stream):
             end = chunk.find(b"\n", start)
             piece = chunk[start:] if end < 0 else chunk[start:end]
             held += piece[:LINE_LIMIT - len(held)]
+            # The ROM and banner may share a line. Keep only the overlap needed for split markers.
+            if not boot:
+                probe = tail + piece
+                boot = any(marker in probe for marker in RESET_MARKERS)
+                tail = probe[-MARKER_OVERLAP:]
             if end < 0:
                 break
-            yield held_offset, bytes(held)
+            yield held_offset, bytes(held), boot or held.startswith(ROM_PREFIXES)
             held_offset = offset + end + 1
             held = bytearray()
+            boot, tail = False, b""
             start = end + 1
         offset += len(chunk)
     if held or held_offset < offset:
-        yield held_offset, None  # Unterminated tail: never trusted as a line.
+        yield held_offset, None, boot  # Unterminated tail: never trusted as a line.
 
 
 def counters(line):
@@ -98,10 +105,10 @@ def account(stream, baud=HISTORICAL_BAUD, max_report=1000):
     previous = None      # (n, t, position, offset) of the last SOAK_CON with counters.
     boot = False         # A boot line since `previous`.
     before_soak = True   # The preceding line belonged to the numbered soak stream (or none).
-    for offset, line in lines(stream):
+    for offset, line, saw_boot in lines(stream):
         if line is None:
             break
-        if line.startswith(BOOT_HEADS):
+        if saw_boot:
             boot = True
         if line.startswith(b"SOAK_CON "):
             summary["soak_con"] += 1

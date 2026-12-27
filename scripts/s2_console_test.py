@@ -17,6 +17,7 @@ import s2_console as console  # noqa: E402
 SERIAL, PORT = console.FIXTURE["usb_serial"], console.FIXTURE["port"]
 PASSIVE = console.PASSIVE.encode("ascii") + b"\n"
 RESET = b"MotorControl-CAN: reset reason=power_on raw=1\n"
+WATCHDOG = b"MotorControl-CAN: reset reason=task_watchdog raw=6\r\n"
 ROM = b"ESP-ROM:esp32s2-rc4-20191025\r\nBuild:Oct 25 2019\r\nrst:0x1 (POWERON),boot:0x8 (SPI_FAST_FLASH_BOOT)\r\n"
 
 
@@ -510,6 +511,14 @@ class Session(Fixture):
         self.assertEqual(self.request()["firmware_reset_line"], RESET.decode().strip())
         self.assertEqual(self.sent(board), b"@1 version\n")
 
+    def test_watchdog_diagnostic_accepts_crlf(self):
+        board = Board(self.clock, boot=ROM + PASSIVE + WATCHDOG, boots_on_reset=False)
+        code = self.run_console(board, self.script("@1 version\n"), reset=False)
+        self.assertEqual(code, 0, self.text)
+        self.assertEqual(self.request()["firmware_reset_line"], WATCHDOG.decode().strip())
+        self.assertEqual(self.sent(board), b"@1 version\n")
+        self.assertEqual(board.signals, [])
+
     def test_full_session_passes_and_retains_every_artifact(self):
         board = Board(self.clock)
         code = self.run_console(board, self.script(self.SCRIPT))
@@ -612,6 +621,64 @@ class Faults(Fixture):
         summary = self.failing(board)
         self.assertGreaterEqual(summary["counts"]["restart_lines"], 2)
 
+    def test_late_reset_stops_the_script_and_accounting(self):
+        board = Board(self.clock)
+        original = board.answer
+
+        def answer(line):
+            if line.startswith(b"@1 "):
+                board.at(0.01, WATCHDOG)
+            original(line)
+        board.answer = answer
+        summary = self.failing(board, "--account")
+        self.assertEqual(summary["counts"]["restart_lines"], 1)
+        self.assertEqual(board.writes, [b"@4294967294 drv\n", b"@1 version\n"])
+        self.assertIn(WATCHDOG, (self.output / "rx.bin").read_bytes())
+
+    def test_reset_after_damaged_json_or_noise_stops_subsequent_writes(self):
+        for damaged in (b'{"schema":"cut off' + WATCHDOG, b'bad"schema"' + WATCHDOG, b"garbled" + WATCHDOG[:-2]):
+            with self.subTest(damaged=damaged):
+                self.setUp()
+                board = Board(self.clock)
+                board.answer = lambda line: board.at(0.01, reply(1, "version") + damaged)
+                summary = self.failing(board)
+                self.assertEqual(board.writes, [b"@1 version\n"])
+                if damaged.endswith(b"\n"):
+                    self.assertEqual(summary["counts"]["restart_lines"], 1)
+                    self.assertEqual(summary["counts"]["malformed"], 1)
+
+    def test_isolated_rom_output_stops_the_script_without_a_json_error(self):
+        for marker in (b"Saved PC:0x40380000\n", b"entry 0x403806a8\n", b"Build:Oct 25 2019\n"):
+            with self.subTest(marker=marker):
+                self.setUp()
+                board = Board(self.clock)
+                board.answer = lambda line: board.at(0.01, reply(1, "version") + marker)
+                summary = self.failing(board)
+                self.assertEqual(board.writes, [b"@1 version\n"])
+                self.assertEqual(summary["counts"]["restart_lines"], 1)
+                self.assertEqual(summary["counts"]["malformed"], 0)
+
+    def test_unterminated_reset_in_the_final_tail_fails_the_session(self):
+        board = Board(self.clock)
+        board.answer = lambda line: board.at(0.01, reply(1, "version") + WATCHDOG[:-2])
+        summary = self.failing(board, script="@1 version\n")
+        self.assertEqual(summary["failing"]["restart_lines"], 1)
+        self.assertEqual(self.timeline()[-1]["kind"], "unterminated")
+
+    def test_reset_text_inside_a_valid_reply_is_not_a_boot(self):
+        board = Board(self.clock)
+        original = board.answer
+
+        def answer(line):
+            if line.startswith(b"@1 "):
+                board.at(0.01, reply(1, "version", message=WATCHDOG.decode().strip()))
+            else:
+                original(line)
+        board.answer = answer
+        code = self.run_console(board, self.script(self.SCRIPT))
+        self.assertEqual(code, 0, self.text)
+        self.assertEqual(self.sent(board), self.SCRIPT.encode())
+
     def test_burst_drops_pass_only_when_the_image_counted_them(self):
         summary = None
         code = self.run_console(Board(self.clock, drop={2}), self.script(self.SCRIPT), "--burst", "--account",
@@ -669,6 +736,8 @@ class Refusals(Fixture):
     def test_startup_lines_that_send_nothing(self):
         cases = ((b"", "startup_line_missed"),
                  (ROM + b"S2_BENCH ready protocol=8\n", "bench_image"),
+                 (ROM + b"\x80S2_BENCH ready\n" + PASSIVE, "bench_image"),
+                 (ROM + b"MCU reset reason=power_on raw=1\n" + PASSIVE, "bench_image"),
                  (ROM + b"MotorControl-CAN: compile fixture; CAN disabled, configuration required.\n",
                   "not_the_inactive_configured_image"),
                  (ROM + PASSIVE + b"SMOKE ready elf=" + b"e" * 64 + b" idf=5.5.5 project=motorcontrol_can_probe\n",
@@ -680,7 +749,8 @@ class Refusals(Fixture):
                 self.refused(Board(self.clock, boot=boot), "--boot-seconds", "1", reason=reason)
 
     def test_unexpected_boot_output_never_sends_script(self):
-        for suffix in (RESET * 2, RESET[:-1], RESET + b"partial", RESET + b"{}\n", b'{"ok":true}\n',
+        for suffix in (RESET * 2, RESET[:-1], RESET[:-1] + b"\r\r\n", RESET + b"partial", RESET + b"{}\n",
+                       b'{"ok":true}\n',
                        RESET.replace(b"raw=1", b"raw=4294967296"), RESET.replace(b"power_on", b"bad")):
             with self.subTest(suffix=suffix):
                 self.setUp()
@@ -690,6 +760,19 @@ class Refusals(Fixture):
         board = Board(self.clock, boot=ROM + PASSIVE, boots_on_reset=False)
         board.scheduled.extend([(1.5, RESET), (2.5, b"SMOKE ready\n")])
         self.refused(board, reset=False, reason="smoke_image")
+
+    def test_reset_read_crossing_cutoff_cannot_start_the_script(self):
+        class LateRead(Board):
+            def read(self, count):
+                data = super().read(count)
+                if data == WATCHDOG:
+                    self.clock.seconds += 0.3
+                return data
+
+        board = LateRead(self.clock, boot=ROM + PASSIVE, boots_on_reset=False)
+        board.scheduled.append((1.9, WATCHDOG))
+        self.refused(board, "--account", reset=False, reason="output_after_startup")
+        self.assertEqual(self.request()["after_startup"], [WATCHDOG.decode().strip()])
 
     def test_no_reset_waits_for_a_boot_while_open(self):
         self.refused(Board(self.clock), "--boot-seconds", "1", reason="startup_line_missed", reset=False)
@@ -766,6 +849,51 @@ class Refusals(Fixture):
 
 
 class Attach(Fixture):
+    def test_boot_output_while_attaching_prevents_script_and_accounting(self):
+        for delay, expected, data in ((0, b"", RESET + WATCHDOG), (0.6, console.ATTACH_PROBE, RESET + WATCHDOG),
+                                      (0.6, console.ATTACH_PROBE, RESET.replace(b": ", b":")),
+                                      (0, b"", b"Saved PC:0x40380000\n")):
+            with self.subTest(delay=delay):
+                self.setUp()
+                board = Board(self.clock, boot=b"", boots_on_reset=False)
+                board.at(delay, data)
+                code = self.run_console(board, self.script("@1 version\n"), "--no-boot-line", "--account")
+                self.assertEqual(code, 2, self.text)
+                self.assertEqual(self.sent(board), expected)
+                self.assertEqual(self.request()["reason"], "startup_during_attach")
+                self.assertEqual(board.signals, [])
+
+    def test_attach_needs_one_exact_identity_reply_through_quiet_time(self):
+        identity = reply(9, "input", ok=False, error="invalid_line")
+        for data, later in ((identity * 2, b""), (identity, identity),
+                            (identity.replace(b'"reply"', b'"garbage"'), b""),
+                            (identity.replace(b"ILLEGAL_VALUE", b"OK"), b""),
+                            (identity.replace(b'"detail":0', b'"detail":false'), b"")):
+            with self.subTest(data=data, later=later):
+                self.setUp()
+                board = Board(self.clock, boot=b"", boots_on_reset=False)
+                board.answer = lambda line: board.at(0.01, data)
+                if later:
+                    board.at(0.7, later)
+                code = self.run_console(board, self.script("@1 version\n"), "--no-boot-line", "--account")
+                self.assertEqual(code, 2, self.text)
+                self.assertEqual(self.sent(board), console.ATTACH_PROBE)
+                self.assertEqual(self.request()["reason"], "no_console_identity")
+
+    def test_attach_read_crossing_the_identity_deadline_is_refused(self):
+        class LateRead(Board):
+            def read(self, count):
+                data = super().read(count)
+                if b"invalid_line" in data:
+                    self.clock.seconds += console.PROBE_S + 1
+                return data
+
+        board = LateRead(self.clock, boot=b"", boots_on_reset=False)
+        code = self.run_console(board, self.script("@1 version\n"), "--no-boot-line")
+        self.assertEqual(code, 2, self.text)
+        self.assertEqual(self.sent(board), console.ATTACH_PROBE)
+        self.assertEqual(self.request()["reason"], "no_console_identity")
+
     def test_identity_probe_then_script(self):
         board = Board(self.clock, boot=b"", boots_on_reset=False)
         code = self.run_console(board, self.script("@1 version\n"), "--no-boot-line")

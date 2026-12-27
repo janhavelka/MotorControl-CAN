@@ -208,9 +208,23 @@ class SmokeTest(unittest.TestCase):
         self.assertEqual(self.meta()["firmware_reset_line"], RESET.decode().strip())
         self.assertEqual(self.meta()["ready"]["elf"], ELF)
 
+    def test_watchdog_diagnostic_accepts_crlf(self):
+        write_record(self.artifact)
+        # Same simulated reset as application_event_log_test.cpp.
+        diagnostic = b"MotorControl-CAN: reset reason=task_watchdog raw=6\r\n"
+        board = self.board(boot=boot(diagnostic + ready_line()))
+        code, output = self.run_main(Backend(board))
+        self.assertEqual(code, 0, output)
+        self.assertEqual(board.writes, [b"G"])
+        self.assertEqual(self.meta()["firmware_reset_line"], diagnostic.decode().strip())
+
     def test_reset_never_substitutes_for_readiness_or_extra_lines(self):
         write_record(self.artifact)
-        for prefix in (RESET * 2, RESET + b"\n", RESET[:-1], RESET.replace(b"raw=1", b"raw=4294967296"),
+        for marker in (b"\x80S2_BENCH ready\n", b"MCU reset reason=power_on raw=1\n"):
+            with self.subTest(marker=marker):
+                self.refused_unsent("bench_image", boot=ROM + marker + PASSIVE_LINE + RESET + ready_line())
+        for prefix in (RESET * 2, RESET + b"\n", RESET[:-1], RESET[:-1] + b"\r\r\n",
+                       RESET.replace(b"raw=1", b"raw=4294967296"),
                        RESET.replace(b"power_on", b"unexpected"), RESET.replace(b"raw=1", b"raw=1 extra")):
             with self.subTest(prefix=prefix):
                 self.refused_unsent("ready_line_missing", boot=boot(prefix + ready_line()))
@@ -332,6 +346,7 @@ class SmokeTest(unittest.TestCase):
         write_record(self.artifact)
         for changes, text in (({"elf": "d" * 64}, "elf: image reports " + "d" * 64),
                               ({"idf": "5.4.1"}, "idf: image reports 5.4.1, build record has 5.5.5"),
+                              ({"idf": "vv5.5.5"}, "idf: image reports vv5.5.5, build record has 5.5.5"),
                               ({"project": "motorcontrol_can_s2_bench"}, "project: image reports motorcontrol_can_s2")):
             meta, output = self.refused_unsent("identity_mismatch", boot=boot(ready_line(**changes)))
             self.assertTrue(any(text in problem for problem in meta["ready_problems"]), meta["ready_problems"])

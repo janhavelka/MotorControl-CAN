@@ -1652,7 +1652,8 @@ class Capture:
             self.partial.extend(chunk)
             while b"\n" in self.partial:
                 line, _, rest = self.partial.partition(b"\n")
-                self.lines.append(line.rstrip(b"\r").decode("utf-8", errors="replace"))
+                # Accept LF or CRLF. Keep any extra CR visible to the shared smoke startup checks.
+                self.lines.append(line.removesuffix(b"\r").decode("utf-8", errors="replace"))
                 self.partial = bytearray(rest)
             if len(self.data) > CAPTURE_LIMIT:
                 raise RuntimeError("bounded capture capacity exceeded")
@@ -2051,6 +2052,10 @@ def run_trial(args, fields, port, clock, meta, record=None):
 # another console rate its bytes arrive garbled and the image's first line follows them on the same line;
 # a marker therefore counts anywhere in the capture, not only at a line start.
 BOOT_MARKERS = (b"S2_BENCH ready", b"MCU reset reason=", b"ESP-ROM:", b"rst:0x")
+# Other images on the same board also invalidate an established session or a retained read.
+RESET_MARKERS = BOOT_MARKERS + (b"MotorControl-CAN:", b"SMOKE ")
+# Standalone ROM rows. A bare "mode:" can be a normal human console reply.
+ROM_PREFIXES = (b"Build:", b"Saved PC:", b"SPIWP:", b"mode:DIO, clock div:", b"load:0x", b"entry 0x")
 RESET_REASON = re.compile(rb"MCU reset reason=([A-Za-z0-9_]+) raw=([0-9]+)")
 BOOT_MARKERS_KEPT = 16
 # Exit status of a capture that holds boot output although this runner never resets (exit 4 still wins).

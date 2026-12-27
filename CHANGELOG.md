@@ -103,6 +103,11 @@ distinguishes host checks from physical observations.
 
 #### Startup, drive state and bench tools
 
+- The S2 runners reject malformed and late startup evidence. An observed
+  restart stops subsequent console writes and breaks the byte accounting
+  window. The flash guard checks raw boot evidence and unrounded read ages
+  on both axes.
+
 - The example application now retains the owner's reason and field number
   when read admission fails. Read terminals and `result ID` preserve both
   without assigning an earlier response to the refused field. Discovery

@@ -16,7 +16,7 @@ Exactly one mode is required, so nothing flashes by default:
 and still (rule 4 in the build record). Supply --released-evidence CAPTURE1 CAPTURE2
 with one retained s2_bench.py read of each node on the recorded fixture (motion-readiness1/2, or the read-only
 trials readiness-actions, readiness-history, readiness-io, readiness-tuning and limits-snapshot)
-that replays complete or as a consistent failure record and records no MCU restart. Every
+that replays complete or as a consistent failure record, with no MCU restart in the metadata or raw bytes. Every
 successful 6041 read must have bits 1 and 2 (switched on, operation enabled) clear and every 2100
 read bit 4 (released) set; every 606C read must be 0 and every 6064 read the same value. Each read
 must have ended at most EVIDENCE_MAX_AGE_S (120 s) before the check, which runs when the tool
@@ -88,7 +88,7 @@ import time
 from check_firmware import (BENCH_PROJECT, SHARED_IDF, SHARED_IDF_BUILDS, check_compiler, check_inputs,
                             firmware_inventory, sdk_environment)
 from check_firmware import check_sdkconfig as check_resolved_sdkconfig
-from s2_bench import RESET_REASON, RealBackend
+from s2_bench import RESET_MARKERS, RESET_REASON, RealBackend
 from s2_evidence import check_image, replay_capture
 from verify import Runner, VerificationFailure
 
@@ -203,6 +203,8 @@ def read_released_evidence(directory):
     if EVIDENCE_COMMANDS[command] is not None and meta.get("reply_status") != 0:
         problems.append("reply status %s" % meta.get("reply_status"))
     report = replay_capture(directory, manifest=directory / "absent.json")
+    if any(marker in raw for marker in RESET_MARKERS) or any(record.role == "boot" for record in report.records):
+        problems.append("boot output in rx.bin")
     if report.verdict not in ("complete", "failed-evidence") or report.node != node:
         problems.append("replays %s for node %s" % (report.verdict, report.node))
     if problems:
@@ -243,13 +245,14 @@ def check_released_evidence(directories, now=None):
     nodes = {}
     for directory in directories:
         entry, ended = read_released_evidence(directory)
-        entry["age_s"] = round((now - ended).total_seconds(), 3)
+        entry["age_s"] = (now - ended).total_seconds()
         if entry["node"] in nodes:
             raise FlashError("two captures read node %s; rule 4 needs one read of node 1 and one of node 2" %
                              entry["node"])
         if not 0 <= entry["age_s"] <= EVIDENCE_MAX_AGE_S:
-            raise FlashError("the node %s read in %s ended %.0f s ago, outside 0..%d s; read both nodes again" % (
-                entry["node"], directory, entry["age_s"], EVIDENCE_MAX_AGE_S))
+            age = ("%.6f" % entry["age_s"]).rstrip("0").rstrip(".")
+            raise FlashError("the node %s read in %s ended %s s ago, outside 0..%d s; read both nodes again" % (
+                entry["node"], directory, age, EVIDENCE_MAX_AGE_S))
         nodes[entry["node"]] = entry
     if set(nodes) != {1, 2}:
         raise FlashError("released evidence reads nodes %s; rule 4 needs nodes 1 and 2" % sorted(nodes, key=str))

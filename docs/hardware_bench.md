@@ -370,11 +370,13 @@ python scripts/s2_flash.py --reset --port COM15 --serial 94A990398B40 --released
   `s2_bench.py` capture of node 1 and one of node 2 from the recorded fixture:
   `motion-readiness1`/`2`, or a read-only trial (`readiness-actions`,
   `readiness-history`, `readiness-io`, `readiness-tuning`, `limits-snapshot`). Each
-  must replay `complete` or `failed-evidence`, record no MCU restart and show the
+  must replay `complete` or `failed-evidence`, show no MCU restart in either
+  the metadata or raw capture (including ROM boot output), and show the
   node released (every successful `6041` read with bits 1 and 2 clear, every `2100`
   read with bit 4 set) and still (every `606C` read 0, every `6064` read the same).
   `2100` bit 2 is not judged: it was seen set on a released, still drive. Each read
-  must have ended at most 120 s earlier, checked when the tool starts and again just
+  must have ended between 0 and 120 s earlier inclusive, without rounding.
+  The tool checks both ages when it starts and again just
   before `read_mac`. A refusal at the start builds and opens nothing (exit 2); one
   before `read_mac` stops as `reset_guard_refused` with nothing reset or written.
   Then read both nodes again and repeat; a prior `--build-only` keeps the build

@@ -64,7 +64,16 @@ def firmware_reset_line(text):
     return bool(match and int(match.group(1)) <= 0xffffffff)
 
 
-BENCH_READY = "S2_BENCH ready"  # The special bench image's first line: never sent a G.
+def bench_output(line):
+    """The bench banner can follow garbled ROM bytes on the same line."""
+    return "S2_BENCH ready" in line or "MCU reset reason=" in line
+
+
+def first_line(line):
+    """First application output after the ROM banner, shared with the console runner."""
+    return "MotorControl-CAN:" in line or "SMOKE" in line or bench_output(line)
+
+
 TRIGGER = b"G"
 # The ready line follows the passive line within a few owner turns of one scheduler tick each;
 # this host bound only ends the wait, it is no firmware timing claim.
@@ -158,7 +167,7 @@ def identity_problems(fields, expected):
         problems.append("elf: image reports %s, build record has %s" % (fields["elf"], expected["elf"]))
     if fields["project"] != expected["project"]:
         problems.append("project: image reports %s, build record has %s" % (fields["project"], expected["project"]))
-    if fields["idf"].lstrip("v") != str(expected["sdk"]).lstrip("v"):
+    if fields["idf"].removeprefix("v") != str(expected["sdk"]).removeprefix("v"):
         problems.append("idf: image reports %s, build record has %s" % (fields["idf"], expected["sdk"]))
     return problems
 
@@ -285,9 +294,7 @@ def smoke(args, capture, clock, meta, expected):
     opened = clock.monotonic()
     times = meta["times"]
 
-    def startup(line):
-        return "MotorControl-CAN:" in line or "SMOKE" in line or line.startswith(BENCH_READY)
-    index = line_from(capture, clock, 0, opened + args.boot_seconds, startup)
+    index = line_from(capture, clock, 0, opened + args.boot_seconds, first_line)
     meta["boot_lines"] = capture.lines[:index if index is not None else len(capture.lines)][-BOOT_LINES:]
     resets = [line for line in meta["boot_lines"] if line.startswith("rst:")]
     meta["reset_reason"] = resets[-1] if resets else None
@@ -298,7 +305,7 @@ def smoke(args, capture, clock, meta, expected):
     times["boot_line_s"] = passive_at - opened
     boot = meta["boot_line"] = capture.lines[index]
     if boot != PASSIVE:
-        meta["reason"] = ("bench_image" if boot.startswith(BENCH_READY) else
+        meta["reason"] = ("bench_image" if bench_output(boot) else
                           "ready_before_passive" if boot.startswith("SMOKE ready") else
                           "smoke_output_before_trigger" if "SMOKE" in boot else "not_passive")
         return

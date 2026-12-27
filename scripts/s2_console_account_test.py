@@ -154,6 +154,19 @@ class AccountTest(unittest.TestCase):
         self.assertEqual(summary["not_compared"]["boot"], 1)
         self.assertEqual((summary["compared"], summary["balanced"]), (3, 3))
 
+    def test_isolated_boot_markers_break_even_plausible_counter_windows(self):
+        for marker in ("MCU reset reason=power_on raw=1", "ESP-ROM:esp32s2-rc4-20191025",
+                     "rst:0x1", "garbledS2_BENCH ready", "MotorControl-CAN: reset reason=task_watchdog raw=6",
+                     "SMOKE ready", "Build:Oct 25 2019", "Saved PC:0x40380000", "entry 0x403806a8"):
+            with self.subTest(marker=marker):
+                stream = burst(count=2)
+                stream.add(marker + "\n")
+                stream.summary(3)
+                stream.summary(4)
+                summary = run(stream.data)
+                self.assertEqual(summary["not_compared"]["boot"], 1)
+                self.assertEqual((summary["compared"], summary["balanced"]), (2, 2))
+
     def test_an_implausible_count_is_not_compared(self):
         stream = burst()
         text = bytes(stream.data)
@@ -218,6 +231,19 @@ class AccountTest(unittest.TestCase):
         stream.summary(3)
         summary = run(stream.data)
         self.assertEqual((summary["compared"], summary["balanced"]), (2, 2))
+
+    def test_boot_after_a_long_prefix_and_across_chunks_still_breaks_one_window(self):
+        stream = burst(count=2)
+        stream.add("z" * account.LINE_LIMIT + "MCU reset reason=power_on raw=1\n")
+        stream.summary(3)
+        stream.summary(4)
+        self.addCleanup(setattr, account, "CHUNK", account.CHUNK)
+        for size in (7, 65536):
+            with self.subTest(size=size):
+                account.CHUNK = size
+                summary = run(stream.data)
+                self.assertEqual(summary["not_compared"]["boot"], 1)
+                self.assertEqual((summary["compared"], summary["balanced"]), (2, 2))
 
     def test_chunk_boundaries_do_not_move_offsets(self):
         stream = burst(count=40)

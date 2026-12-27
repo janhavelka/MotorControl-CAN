@@ -758,6 +758,7 @@ class ResetGuard(Fixture):
         self.assertIn(text, output)
         self.assertIn("nothing was built, reset or written", output)
         self.assertEqual(bench.commands, [], "nothing ran: no build, no read_mac, no write")
+        self.assertEqual(self.console.opened, [])
         self.assertFalse(self.output.exists(), "a refusal creates no artifact")
 
     def test_restarting_modes_need_evidence_or_the_owner_statement(self):
@@ -802,22 +803,29 @@ class ResetGuard(Fixture):
                                                                  "flash", "boot"])
 
     def test_an_enabled_node_is_refused_before_anything_runs(self):
-        bench = Bench(self.build)
         for sources, node in (((ENABLED[0], RELEASED[1]), 1), ((RELEASED[0], ENABLED[1]), 2)):
-            with self.subTest(node=node):
-                code, output, _ = self.guarded(bench, *released_evidence(self.base, sources))
-                self.assert_refused_untouched(code, output, bench, "node %d is not released" % node)
-                self.assertIn("0x8037", output)
+            evidence = released_evidence(self.base, sources)
+            for mode in ("--flash", "--reset"):
+                with self.subTest(mode=mode, node=node):
+                    bench = Bench(self.build)
+                    code, output, _ = self.guarded(bench, *evidence, mode=mode)
+                    self.assert_refused_untouched(code, output, bench, "node %d is not released" % node)
+                    self.assertIn("0x8037", output)
 
     def test_a_turning_node_is_refused_before_anything_runs(self):
+        still = released_evidence(self.base)
         turning = released_evidence(self.base, edit=lambda data: changed_read(
             data, "606c", (b"00000000", b"436c600000000000"), (b"1e000000", b"436c60001e000000")))
-        self.assertEqual(flash.replay_capture(Path(turning[1]), manifest=Path(turning[1]) / "none.json").verdict,
-                         "complete", "the changed read still replays: the refusal is rule 4's")
-        bench = Bench(self.build)
-        code, output, _ = self.guarded(bench, *turning)
-        self.assert_refused_untouched(code, output, bench, "node 1 is not still")
-        self.assertIn("606C [30]", output)
+        for changed in turning:
+            self.assertEqual(flash.replay_capture(Path(changed), manifest=Path(changed) / "none.json").verdict,
+                             "complete", "the changed read still replays: the refusal is rule 4's")
+        for node, evidence in ((1, turning), (1, (turning[0], still[1])), (2, (still[0], turning[1]))):
+            for mode in ("--flash", "--reset"):
+                with self.subTest(mode=mode, node=node, both=evidence is turning):
+                    bench = Bench(self.build)
+                    code, output, _ = self.guarded(bench, *evidence, mode=mode)
+                    self.assert_refused_untouched(code, output, bench, "node %d is not still" % node)
+                    self.assertIn("606C [30]", output)
 
     def test_a_position_change_between_two_reads_is_refused(self):
         actions = str(evidence_capture(self.base / "moved", RELEASED_ACTIONS, edit=lambda data: changed_read(
@@ -839,9 +847,10 @@ class ResetGuard(Fixture):
                                                                             [-545, -545]))
 
     def test_stale_damaged_or_foreign_reads_are_refused_before_anything_runs(self):
+        now = datetime.now(timezone.utc)
         good = released_evidence(self.base)
         cases = (
-            ("ended 121 s ago", released_evidence(self.base, age_s=121)),
+            ("ended 121 s ago", released_evidence(self.base, ended_utc=(now - timedelta(seconds=121)).isoformat())),
             ("outside 0..120 s", released_evidence(self.base, age_s=-30)),
             ("two captures read node 1", [good[0], good[0]]),
             ("not the recorded fixture", released_evidence(self.base, serial="OTHER")),
@@ -853,10 +862,52 @@ class ResetGuard(Fixture):
             ("not one of", [str(evidence_capture(self.base / "ping", BENCH / "20261103T1010Z-s2-ping")), good[1]]),
             ("unreadable", [str(self.base / "missing"), good[1]]))
         for text, evidence in cases:
-            with self.subTest(text=text):
+            with self.subTest(text=text), mock.patch.object(flash, "utc_now", return_value=now):
                 bench = Bench(self.build)
                 code, output, _ = self.guarded(bench, *evidence)
                 self.assert_refused_untouched(code, output, bench, text)
+
+    def test_boot_bytes_override_no_restart_metadata_on_either_node(self):
+        good = released_evidence(self.base)
+        marker = b"MCU reset reason=power_on raw=1\n"
+        for node, edit in ((1, lambda data: marker + data), (2, lambda data: data + marker)):
+            with self.subTest(node=node):
+                self.output = self.base / ("flash%d" % node)
+                evidence = good.copy()
+                evidence[node - 1] = str(evidence_capture(self.base / str(node), RELEASED[node - 1], edit=edit))
+                bench = Bench(self.build)
+                code, output, _ = self.guarded(bench, *evidence)
+                self.assert_refused_untouched(code, output, bench, "boot output in rx.bin")
+
+    def test_shared_reset_and_rom_output_also_invalidate_release_evidence(self):
+        for marker in (b"MotorControl-CAN: reset reason=task_watchdog raw=6\r\n",
+                       b"MotorControl-CAN:reset reason=task_watchdog raw=6\n",
+                       b"MotorControl-CAN: board accepted; CAN inactive until explicit start.\n",
+                       b"SMOKE ready\n",
+                       b"Saved PC:0x40380000\n", b"entry 0x403806a8\n"):
+            with self.subTest(marker=marker):
+                for directory in released_evidence(self.base, edit=lambda data: marker + data):
+                    with self.assertRaisesRegex(flash.FlashError, "boot output in rx.bin"):
+                        flash.read_released_evidence(directory)
+
+    def test_evidence_age_boundaries_are_checked_before_rounding(self):
+        now = datetime.now(timezone.utc)
+        fresh = released_evidence(self.base, ended_utc=now.isoformat())
+        oldest = now - timedelta(seconds=120)
+        old = released_evidence(self.base, ended_utc=oldest.isoformat())
+        nodes = flash.check_released_evidence([fresh[0], old[1]], now=now)["nodes"]
+        self.assertEqual([entry["age_s"] for entry in nodes], [0, 120])
+        tick = timedelta(microseconds=1)
+        for node, ended in ((1, now + tick), (2, oldest - tick)):
+            with self.subTest(node=node), mock.patch.object(flash, "utc_now", return_value=now):
+                self.output = self.base / ("reset%d" % node)
+                evidence = fresh.copy()
+                evidence[node - 1] = str(evidence_capture(self.base / str(node), RELEASED[node - 1],
+                                                          ended_utc=ended.isoformat()))
+                bench = Bench(self.build)
+                code, output, _ = self.guarded(bench, *evidence, mode="--reset")
+                self.assert_refused_untouched(code, output, bench, "outside 0..120 s")
+                self.assertIn("node %d read" % node, output)
 
     def test_reads_that_go_stale_during_the_build_stop_before_read_mac(self):
         start = datetime.now(timezone.utc)

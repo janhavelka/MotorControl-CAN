@@ -406,8 +406,8 @@ second `G` does nothing. A failed or uncertain read is printed and ends that nod
 Host tests drive the real `FirmwareSmoke`, `FirmwareProbe`, owner and SDO stack
 against controller, GPIO and console fakes.
 
-The recorded bench procedure used these commands. The runner limitation above
-applies to the current firmware.
+The recorded bench procedure used these commands. The current runner checks
+the optional reset line within the original readiness deadline.
 
 ```text
 python scripts/s2_flash.py --dry-run --app probe-idf-optak-smoke --port COM15 --serial 94A990398B40
@@ -490,8 +490,8 @@ can open CAN and start drive checks. For an eligible selected axis, the shared
 entry can attach settings, commissioning and motion helpers. The target is a
 separate bench image outside `--target all`.
 
-The recorded console procedure below is subject to the same
-[reset-line limitation](#shared-smoke).
+The recorded console procedure below uses the same
+[reset diagnostic](#shared-smoke).
 
 ```text
 python scripts/s2_flash.py --flash --app probe-idf-optak-console --port COM15 --serial 94A990398B40
@@ -513,7 +513,9 @@ line must be followed by 2 s of silence. Any JSON, `SMOKE` line, partial
 output or other banner during that interval refuses the session.
 `--no-boot-line` attaches to a running image instead. It sends only
 LF `@9` LF, which the bench and smoke images ignore, and continues only on the
-console's `invalid_line` reply with ID 9. Script lines are sent as written plus LF;
+console's single timely `invalid_line` reply with ID 9 followed by silence.
+Boot output during attachment or an incomplete line prevents script execution.
+Script lines are sent as written plus LF;
 `!hex:` lines send raw bytes for damaged, overlong, CR or CRLF input; `{op}` names the
 latest accepted operation. The runner reproduces `ProbeConsole::feed` framing, so it
 knows which lines the image sees and the ID each reply carries. By default it waits
@@ -522,7 +524,10 @@ for each line's final record (a reply, or a terminal after an accepted reply);
 the rules in `scripts/console_jsonl.py`, which `test/console_protocol_test.py` also
 applies to the native transcripts. Missing, late, duplicate, malformed, oversize,
 out-of-order and unsolicited records and final-record latency are counted. A
-startup or failure line during the session fails it. `--account` reads `drv` before
+startup or failure diagnostic observed during the session stops further writes.
+This includes a reset that interrupts a JSON record. Bytes already sent cannot be
+withdrawn. A burst can stop on an incomplete record containing a boot marker,
+even if a later fragment would complete a valid quoted string. `--account` reads `drv` before
 and after the script; a `--burst` run then passes missing replies only when the
 image's `consoleDropped` counter accounts for them. `--soak SECONDS` repeats the
 script with fresh IDs and appends one summary per minute to `minutes.jsonl`. Every

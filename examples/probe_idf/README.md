@@ -115,11 +115,10 @@ counters follow bus traffic. The [shared contract](../../docs/firmware_examples.
 gives the exact lines. Flash layout matches the bench: bootloader `0x1000`,
 partition table `0x8000`, application `0x10000`, DIO 80 MHz 4 MB.
 
-**Runner limitation.** The current image prints a reset reason after the inactive
-banner. `s2_smoke.py` expects `SMOKE ready` as the next line, so the reset line
-causes a refusal before `G`. The [firmware guide](../../docs/firmware_examples.md#shared-image-smoke-check-test-only)
-records the mismatch and the earlier procedure. A successful build establishes
-no live smoke result.
+`s2_smoke.py` accepts one complete reset reason between the inactive banner
+and `SMOKE ready` within the original deadline. Older images can omit it.
+See the [startup checks](../../docs/firmware_examples.md#shared-image-smoke-check-test-only).
+Host checks leave the boot and smoke result on the selected image unverified.
 
 ## OPTAK S2 console image
 
@@ -128,9 +127,9 @@ builds the same board configuration with no smoke hook. UART0 then carries the
 shared console of the [CLI contract](../../docs/cli_contract.md). The image prints
 the startup line `MotorControl-CAN: board accepted; CAN inactive until explicit start.`
 followed by a reset reason. `startup start` can open CAN. A selected controlled
-axis can attach the application helpers described below. The reset line causes
-`s2_console.py` to refuse its boot check before sending the script. Use the
-compile-only check while the runner mismatch remains open.
+axis can attach the application helpers described below. `s2_console.py` checks
+the optional reset line and requires silence before sending a script. A later
+startup diagnostic ends the session. The following check only compiles the image.
 
 ```text
 python scripts/check_firmware.py --target idf-s2-optak-console --idf-path "path to esp-idf" --idf-python "path to IDF Python" --temporary-root "short path" --build-dir ".build/IDF S2 OPTAK console"
