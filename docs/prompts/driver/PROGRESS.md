@@ -21,8 +21,10 @@ retires the host assignment while the physical evidence remains open.
 
 ## Next ready
 
-[P4](../../reports/P4.md) passed the ten host exit tests. A released-axis
-trial needs independent timestamps for SYNC, RPDO, TPDO and SDO. Establish
+[P4](../../reports/P4.md#integrated-verification) passed all ten host exit
+tests, full GCC verification and firmware builds for `f736110d`. Remote
+CI remains deferred. A released-axis trial needs independent timestamps
+for SYNC, RPDO, TPDO and SDO. Establish
 remote withdrawal on both drives before any common trigger. The next
 independent package is [P6](P6_homing_io.md).
 
