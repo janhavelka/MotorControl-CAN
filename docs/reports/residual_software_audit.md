@@ -493,6 +493,38 @@ supervised_transfer probe_commissioning_app hardware_watchdog capacity capacity_
   (58 tests) and `git diff --check` passed. No live port, reset, flash
   or motor action was used.
 
+#### Recheck handoff
+
+The [implementation](https://github.com/janhavelka/MotorControl-CAN/commit/0b5baacc4d6219936c7c6b5eef3ec0feb5a1adea)
+reached `origin/main` at `0b5baacc4d6219936c7c6b5eef3ec0feb5a1adea`.
+A fresh fetch and remote lookup agreed, with zero ahead or behind.
+`python scripts/check_promptset.py --check-git-ref` verified 340 artifacts
+for both `INDEX` and `HEAD`. The verification workflow remained manually
+disabled. Windows GCC, full Linux GCC and Clang with sanitizers, Arduino
+and ESP-IDF jobs remain [deferred](../prompts/START_HERE.md#agentcore-in-vs-code).
+
+- A combined rerun on this commit passed 67/67, including
+  `firmware_build_contract` in 61.38 s. The same CTest command in
+  `BUILD` with `-j 2` used the nine required names and the 47 additional
+  names above as prefixes (`-R '^(...)'`). `-N` also selected the driver
+  settings and device evidence examples, discovery bench, scan and
+  preview, bench route transcript, axis session and change, and the
+  native, contract and adversarial bench console tests.
+- `python scripts/check_firmware.py --target s2` lacked ESP-IDF 5.5.5.
+  The installed 6.0.1 checkout failed the source check at
+  `components/esp_driver_twai/esp_twai_onchip.c`. The S2 compiler
+  built `StartupChecks.cpp` separately with 3 SDO channels and 8 PDO
+  routes. The full S2 image still needs the pinned SDK.
+- Initial Arduino checks encountered a missing Python interpreter and a
+  compiler outside the build environment's path. With an isolated
+  PlatformIO 6.1.19 environment and the pinned compiler, the cold build
+  exceeded 600 s. After its compiler jobs finished, the incremental
+  `check_firmware.arduino_build` linked the S3 fixture and verified 156
+  compiler inputs. A fresh `python scripts/check_firmware.py --target arduino --build-dir .build/recheck12-arduino-verified`
+  on `0b5baacc` passed the standard build (349 s) and input check
+  (156 entries) with unchanged timeouts. No historical image or capture
+  was replaced.
+
 ### Step 02 checks and handoff
 
 The [runner fixes](https://github.com/janhavelka/MotorControl-CAN/commit/07adf9a174f08689d414d186183cf062911ec7f0)
