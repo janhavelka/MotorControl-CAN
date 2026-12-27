@@ -11,8 +11,8 @@ have different scopes.
 | --- | --- | --- |
 | [S2 startup](#02) | Checked reset diagnostics, attachment, late reads and both flash evidence inputs | Boot the shared images on the selected board |
 | [M15 and S55](#04) | Checked deferred release and per-axis results. Fixed clock, health, WDI and final pin validation | Electrical trip, DI functions 5 and 6, loaded latency and rearm |
-| [O1–O3, H05 and D13](P6.md#05) | Verified protected inputs, complete candidates, single-bit returns and both failure outcomes on host fakes | Cold two-node baseline, reviewed O2 application path, isolated polarity and connected-switch observations |
-| [O2, O4 and soft limits](P6.md#06) | Checked both selector orders, retreat, recovery and reference timing. Corrected the zero age cap documentation | Independent sign and travel evidence, switch response, home offset and drive enforcement |
+| [O1–O3, H05 and D13](P6.md#05) | Verified single-bit returns and both failure outcomes. Fixed [reservation, snapshot and delayed download checks](P6.md#input-restoration-and-delayed-handoff) | Cold two-node baseline, reviewed O2 application path, isolated polarity and connected-switch observations |
+| [O2, O4 and soft limits](P6.md#06) | Checked selector ordering, retreat, recovery and reference timing. Fixed [selector evidence and move window checks](P6.md#bound-window-and-trigger-handoff) | Independent sign and travel evidence, switch response, home offset and drive enforcement |
 | [I02](#installed-consumer--i02) | Added relocated consumer coverage for motion and loss. A paired emergency still bypasses the fixture guard. | [Step 11 regression](#preparation-checks), P8 application on a live pair |
 | [Soak](#preparation-checks) | Reproduced an out-of-range dump and premature reuse of an unsettled trial | Steps 13 and 14 need regressions, loaded capture and restoration |
 | [S15](#bench-grants) | Removed the fixed grant range. The general claim about later identity reads was too broad | Same-boot live map and restoration |
