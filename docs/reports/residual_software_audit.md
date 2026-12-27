@@ -271,3 +271,42 @@ slots and no separate effort selection for these shared-context reviews.
 | --- | --- |
 | MotorControl-RS `c9a8e40`, 12 documentation paths dirty | `examples/common/RtuBusOwner.cpp`, `BusOwner::admit` and `release` reserve independent urgent result space and keep results until release. `examples/probe_cli/DiscoveryApp.h`, `discoverySettle` drains an outstanding operation once. `scripts/bench_link.py`, `post_boot` selects and probes afresh. Keep those ownership rules. The RS addresses, timing and transport do not apply. |
 | FieldCore-node `c41c7a91`, clean | `src/devices/rs485_motor/Rs485MotorModule.cpp`, `startMotor` and `takeMotorResult` keep unread results and copy before release. Preserve that lifetime in the installed consumer. No FieldCore dependency or integration change. |
+
+## Verification and handoff
+
+The three checkpoints below reached `origin/main`. The lead confirmed
+the upstream commit and zero divergence after each push.
+
+| Commit | Scope |
+| --- | --- |
+| [4729c452](https://github.com/janhavelka/MotorControl-CAN/commit/4729c45216baae165673e070424404c195ac4aea) | S2 startup parsers, runner tests and the two-drive archive |
+| [4da0d763](https://github.com/janhavelka/MotorControl-CAN/commit/4da0d7637ad018967a5a7cf7b817a988e7cfedcd) | Relocated TWAI consumer and installed-package checks |
+| [9a6b31c9](https://github.com/janhavelka/MotorControl-CAN/commit/9a6b31c9ae4dbb15fcabbd6f9c7ed6ccae76acf1) | Integrated stop, startup, grant, supervision and recovery changes, regression tests and build gates |
+
+Local checks ran on the implementation inputs before commit.
+The [verification guide](../verification.md) gives the commands.
+
+- `python scripts/verify.py --mode full --compiler gcc --jobs 12` passed
+  with serial CTest. All 206 registered tests passed, including 54
+  firmware checker cases. Package isolation, relocation, generated
+  objects, operation coverage, repository checks and Doxygen passed.
+- `check_firmware.py` passed for `arduino`, `idf`, `idf-stopline`,
+  `idf-s2-optak`, `idf-s2-optak-console` and `s2`. An early fitted build
+  caught a packaging input mismatch when `SdoClient.cpp` changed after
+  staging the firmware copy. Rebuilding with matching inputs passed.
+  The final fitted build also verified the panic configuration.
+  `check_bus_firmware.py` passed for Arduino and ESP-IDF, including the
+  wrong-layout and wrong-core rejection cases.
+- `check_stack.py --require-toolchain --strict` used the S2 and S3
+  compilation databases at `-Os` and `-Og`. The largest measured frame
+  was 2,016 bytes and the largest reported chain was 7,328 bytes,
+  below 2,048 and 8,192 respectively. Indirect calls and SDK-only files
+  leave incomplete chains. These are lower bounds.
+- `git diff --check` and the staged prompt and reference check passed
+  with 340 hashed artifacts. The bench ZIP passed its CRC check.
+  Its SHA-256 is `11c8644cd40a7247ed7f1b7f6075ce75ed2d0c377d468d87127f39ab4dfef600`.
+
+The verification workflow was `disabled_manually`. No push runs were
+reported for these revisions. Exact-commit CI remains
+[deferred](../prompts/START_HERE.md#agentcore-in-vs-code).
+No release or qualification status changed.
