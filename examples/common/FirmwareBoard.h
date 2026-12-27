@@ -131,14 +131,22 @@ static_assert(MOTORCONTROLCAN_CAN_SILENT_PIN == -1
 /** Electrical level (0 or 1) at which the readback permits run; -1 with no readback pin. */
 #define MOTORCONTROLCAN_STOP_PERMIT_LEVEL -1
 #endif
+#endif
+
+// An IDF compile fixture can exercise fitted pin checks without installing
+// any GPIO hooks or controller settings in firmwareBoardConfig(). It must
+// get the actual pin macros from CMake, without the fallbacks above.
+#if !MOTORCONTROLCAN_COMPILE_FIXTURE || (defined(CONFIG_MOTORCONTROLCAN_STOP_RUN_PIN) && \
+                                        CONFIG_MOTORCONTROLCAN_STOP_RUN_PIN >= 0)
 namespace MotorControlCANExample {
 namespace board {
 /** Stop line pin check for the static assertions below.
  * @param gpio Pin number, or -1 for none. @param output True for an output pin.
- * @return True for -1 or a free pin distinct from CAN TX/RX and the silent pin. */
+ * @return True for -1 or a free non-strapping pin distinct from CAN TX/RX and the silent pin. */
 constexpr bool stopLinePin(int gpio, bool output) noexcept {
     return gpio == -1 ||
            ((output ? sdkOutput(gpio) : sdkGpio(gpio)) && freePin(gpio) &&
+            !firmwareStrappingPin(MOTORCONTROLCAN_FIRMWARE_TARGET, gpio) &&
             gpio != MOTORCONTROLCAN_CAN_TX_PIN && gpio != MOTORCONTROLCAN_CAN_RX_PIN &&
             gpio != MOTORCONTROLCAN_CAN_SILENT_PIN);
 }
@@ -147,7 +155,7 @@ constexpr bool stopLinePin(int gpio, bool output) noexcept {
 static_assert(::MotorControlCANExample::board::stopLinePin(MOTORCONTROLCAN_STOP_RUN_PIN, true) &&
                   ::MotorControlCANExample::board::stopLinePin(MOTORCONTROLCAN_STOP_PULSE_PIN, true) &&
                   ::MotorControlCANExample::board::stopLinePin(MOTORCONTROLCAN_STOP_PERMIT_PIN, false),
-              "Stop line pins must be free SDK GPIOs distinct from the CAN and silent pins");
+              "Stop line pins must be free non-strapping GPIOs distinct from the CAN and silent pins");
 static_assert((MOTORCONTROLCAN_STOP_RUN_PIN == -1 ||
                (MOTORCONTROLCAN_STOP_RUN_PIN != MOTORCONTROLCAN_STOP_PULSE_PIN &&
                 MOTORCONTROLCAN_STOP_RUN_PIN != MOTORCONTROLCAN_STOP_PERMIT_PIN)) &&

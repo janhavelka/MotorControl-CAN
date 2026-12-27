@@ -38,7 +38,8 @@ The [backlog](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/back
 lists unresolved issues. See [driver progress](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/prompts/driver/PROGRESS.md)
 for the remaining measurements, the [roadmap](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/roadmap.md)
 for planned work and the [feature gates](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/device_conflicts.md)
-for operating prerequisites.
+for operating prerequisites. The [residual software audit](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/reports/residual_software_audit.md)
+records the two-drive readback, wired STOP and recovery fixes, and outstanding physical checks.
 
 <a id="native-core"></a>
 

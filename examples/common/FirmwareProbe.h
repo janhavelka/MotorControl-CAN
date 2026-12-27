@@ -68,6 +68,14 @@ constexpr bool firmwareSystemPin(FirmwareTarget target, int gpio) noexcept {
     return target != FirmwareTarget::UNSPECIFIED &&
            ((gpio >= 26 && gpio <= 32) || (target == FirmwareTarget::ESP32S3 && gpio == 43));
 }
+/** Stop-line bias and readback must stay off boot strapping pins. See Espressif's
+ * S2 and S3 Hardware Design Guidelines, Schematic Checklist, Strapping Pins.
+ * @param target Selected chip. @param gpio GPIO number, or -1 for no connection.
+ * @return True when the chip samples this GPIO as a strap during reset. */
+constexpr bool firmwareStrappingPin(FirmwareTarget target, int gpio) noexcept {
+    return (target == FirmwareTarget::ESP32S2 || target == FirmwareTarget::ESP32S3) &&
+           (gpio == 0 || gpio == 45 || gpio == 46 || (target == FirmwareTarget::ESP32S3 && gpio == 3));
+}
 /** Level of the transceiver mode input that suppresses bus transmission. */
 enum class SilentLevel : uint8_t {
     NONE, ///< No application-controlled silent input; transmission follows controller start.

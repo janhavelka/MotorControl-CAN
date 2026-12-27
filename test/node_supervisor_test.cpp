@@ -32,7 +32,16 @@ struct Rig {
     E::CanRuntimeStatus state;
     uint64_t now = 0;
 
-    Rig() : owner(services, wire.plumbing(), 11), policy(owner, services, rows, NODES, trace, 7) {
+    O::Transport transport(bool canRecover) {
+        auto value = wire.plumbing();
+        if (canRecover) {
+            value.beginRecovery = [](void*, uint32_t) { return true; };
+            value.pollRecovery = [](void*, uint32_t) { return O::RecoveryProgress::RETIRED; };
+        }
+        return value;
+    }
+    explicit Rig(bool canRecover = false)
+        : owner(services, transport(canRecover), 11), policy(owner, services, rows, NODES, trace, 7) {
         for (unsigned i = 0; i < NODES; ++i) {
             const auto route = OwnerRig::route(i + 1);
             CHECK(services.configure(uint8_t(i), route, true, true));
@@ -296,6 +305,82 @@ void customPolicyAndStaging() {
     r.settings(p);
     r.turn(4);
     CHECK(r.row().presence == Presence::DISABLED && !r.policy.beginManaged(0, 4) && !r.policy.probeDue(0, 200));
+}
+void lifecycleWhileFrozen() {
+    Rig r(true);
+    r.heartbeat(5, 1);
+    const uint32_t first = r.row().nodeGeneration;
+    CHECK(r.row().presence == Presence::ONLINE && r.row().seenKnown);
+    CHECK(r.owner.reportController(C::ControllerState::BUS_OFF, 2));
+    r.state.controllerReady = false;
+    r.turn(2);
+    CHECK(r.row().notObserved && r.row().nodeGeneration > first && r.row().presence == Presence::ONLINE);
+    O::RecoveryId ticket;
+    CHECK(r.owner.recover(3, 20, ticket));
+    r.turn(3);
+    auto budget = OwnerRig::budget();
+    budget.recovery = 1;
+    CHECK(r.owner.service(4, budget));
+    CHECK(r.owner.recoveryResult(ticket) && !r.owner.resources().inhibited);
+    r.policy.service(r.state, r.stats, 4);
+    const uint32_t generation = r.row().evidenceGeneration;
+    r.state.controllerReady = true;
+    r.turn(5);
+    CHECK(!r.row().notObserved && !r.row().seenKnown && !r.row().stale && !r.row().consecutiveMisses);
+    CHECK(r.row().presence == Presence::UNKNOWN && r.row().evidenceGeneration == generation);
+    auto frame = OwnerRig::frame(0x701, 1);
+    frame.data[0] = 5;
+    r.wire.push(frame, 6, r.owner.controllerEpoch());
+    r.turn(6);
+    CHECK(r.row().presence == Presence::ONLINE && r.row().seenKnown && r.row().lastSeenUs == 6);
+    r.state.controllerReady = false;
+    r.turn(7);
+    r.state.controllerReady = true;
+    r.turn(8);
+    CHECK(r.row().presence == Presence::ONLINE && r.row().lastSeenUs == 6);
+}
+void runtimeFaultRequiresCurrentNode() {
+    Rig r;
+    r.heartbeat(5, 1);
+    auto& snapshot = r.state.axes[0];
+    snapshot.configured = snapshot.fault = true;
+    snapshot.binding = r.row().binding;
+    snapshot.nodeGeneration = r.row().nodeGeneration;
+    r.heartbeat(0, 2);
+    CHECK(r.row().nodeGeneration != snapshot.nodeGeneration);
+    CHECK(!r.row().fault && r.row().presence == Presence::ONLINE);
+    snapshot.nodeGeneration = r.row().nodeGeneration;
+    r.turn(3);
+    CHECK(r.row().fault && r.row().presence == Presence::DEGRADED);
+}
+void skippedObservationBeforeRecovery(bool upload, bool sameTick) {
+    Rig r(true);
+    r.heartbeat(5, 1);
+    // Both the observation and the controller recovery fall between two policy samples.
+    if (upload) {
+        O::SequenceId seq;
+        const auto id = r.start(seq, 1);
+        CHECK(r.owner.service(1, OwnerRig::budget()));
+        r.wire.push(OwnerRig::uploadReply4(0x581, 0x2345, 0, 22), 2);
+        CHECK(r.owner.service(2, OwnerRig::budget()));
+        r.retire(id, seq, O::EvidenceClass::ANSWERED);
+    } else {
+        auto boot = OwnerRig::frame(0x701, 1);
+        boot.data[0] = 0;
+        r.wire.push(boot, 2);
+        CHECK(r.owner.service(2, OwnerRig::budget()));
+    }
+    CHECK(r.owner.reportController(C::ControllerState::BUS_OFF, sameTick ? 2 : 3));
+    O::RecoveryId ticket;
+    CHECK(r.owner.recover(sameTick ? 2 : 4, 20, ticket));
+    auto budget = OwnerRig::budget();
+    budget.recovery = 1;
+    CHECK(r.owner.service(sameTick ? 2 : 4, budget));
+    CHECK(r.owner.service(sameTick ? 2 : 5, budget));
+    CHECK(r.owner.recoveryResult(ticket) && !r.owner.resources().inhibited);
+    r.turn(6);
+    CHECK(r.services.node(0)->boundaryUs == (sameTick ? 2u : 4u));
+    CHECK(!r.row().seenKnown && r.row().presence == Presence::UNKNOWN);
 }
 void busAndApplicationHealth() {
     Rig r;
@@ -562,6 +647,12 @@ int main() {
     settledRouteNeedsNoProbe();
     serviceEvidenceAndLocalEnds();
     customPolicyAndStaging();
+    lifecycleWhileFrozen();
+    runtimeFaultRequiresCurrentNode();
+    skippedObservationBeforeRecovery(false, false);
+    skippedObservationBeforeRecovery(false, true);
+    skippedObservationBeforeRecovery(true, false);
+    skippedObservationBeforeRecovery(true, true);
     busAndApplicationHealth();
     rollingHistoryAndQueueLoss();
     consumerAndBoot();

@@ -1788,6 +1788,8 @@ void ProbeConsole::service(uint64_t now) noexcept {
 uint64_t ProbeConsole::lineDeadline(const ConsoleLine& line, uint64_t receivedUs) noexcept {
     const char* name = line.token(0);
     const char* action = line.token(1);
+    // Group stops have no deadline argument. Even a bad suffix must reach the wired STOP handler.
+    if (equal(name, "stop") && equal(action, "all")) return 0;
     uint64_t ms = 1000;
     size_t token = line.count; // Fixed one-second service window unless the command names another.
     if (line.count >= 3 && equal(line.token(line.count - 2), "deadline")) {
@@ -1840,6 +1842,7 @@ void ProbeConsole::dispatch(ConsoleLine& line, uint64_t now) noexcept {
     const bool control = equal(name, "cancel") || equal(name, "recover") ||
                          (equal(name, "sync") && equal(line.token(1), "disarm"));
     if (requestInUse(id)) {
+        dropRefusedStop(line, now);
         error(id, json, name, "duplicate_id", control);
         return;
     }
@@ -2074,12 +2077,13 @@ void ProbeConsole::dispatchLink(const ConsoleLine& line, uint64_t now) noexcept 
             text.add(json ? "%s\"%04x:%02x\"" : "%s%04x:%02x", i ? "," : "", unsigned(reuse.markers[i].index),
                      unsigned(reuse.markers[i].subindex));
         text.add(json ? "],\"marker_response_us\":\"%lu\",\"reuse_stopped\":%s,"
-                        "\"resync_pending\":%s,\"accepted_correlation\":%s"
+                        "\"resync_pending\":%s,\"accepted_correlation\":%s,\"marker_pairs_exhausted\":%s"
                       : " markerResponseUs=%lu reuseStopped=%s resyncPending=%s "
-                        "acceptedCorrelation=%s",
+                        "acceptedCorrelation=%s markerPairsExhausted=%s",
                  static_cast<unsigned long>(reuse.markerResponseTimeoutUs),
                  boolean(known && health.reuseStopped), boolean(known && health.resyncPending),
-                 boolean(known && health.acceptedCorrelation));
+                 boolean(known && health.acceptedCorrelation),
+                 boolean(owner_.markerPairsExhausted(selected->channel.binding)));
     }
     text.end(json);
     if (text.valid)

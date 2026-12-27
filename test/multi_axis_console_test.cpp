@@ -342,6 +342,29 @@ struct FakeLine {
         return M::Ok();
     }
 };
+void refusedCommandsStillDropTheLine() {
+    ConsoleRig r;
+    FakeLine out;
+    E::StopLinePins pins;
+    pins.context = &out;
+    pins.writeRun = FakeLine::write;
+    E::StopLine line(pins, E::StopLineConfig());
+    CHECK(r.console.attachStopLine(line) && r.group.attachLine(line));
+    CHECK(line.begin(r.now) && line.service(r.now, true) && line.release(r.now));
+    contains(r.command("@40 stop all typo"), "invalid_group_stop_arguments");
+    CHECK(!out.run && line.status().cause == E::StopLineCause::GROUP_STOP);
+    CHECK(line.service(r.now, true) && line.release(r.now));
+    r.line("@41 status");
+    r.line("@41 stopline stop");
+    CHECK(!out.run && line.status().cause == E::StopLineCause::REQUEST);
+    r.turns(200);
+    contains(r.bytes.output, "duplicate_id");
+    CHECK(line.service(r.now, true) && line.release(r.now));
+    r.line("@42 status");
+    r.line("@42 stop all fast");
+    CHECK(!out.run && line.status().cause == E::StopLineCause::GROUP_STOP);
+    CHECK(!r.group.result().id && !r.wire.sentCount);
+}
 void stopLineCommandsAndTrip() {
     ConsoleRig r;
     contains(r.command("@30 stopline status"), "\"error\":\"stop_line_not_fitted\"");
@@ -395,6 +418,8 @@ void stopLineCommandsAndTrip() {
     const unsigned long groupId = std::strtoul(r.bytes.output.c_str() + idAt + 15, nullptr, 10);
     const auto firstGroup = r.group.result().id;
     for (unsigned n = 0; n < 4000 && !r.console.drained(); ++n) r.tick();
+    contains(r.command("@38 stopline release"), "\"detail\":4"); // Stale health, no configured gap.
+    CHECK(!out.run && line.service(r.now, true));
     contains(r.command("@36 stopline release"), "\"ok\":true");
     CHECK(line.service(r.now, false) && line.status().trips == 2 && !out.run);
     r.turns(400);
@@ -411,6 +436,7 @@ void stopLineCommandsAndTrip() {
     CHECK(r.group.memberCount() == 2);
 }
 int main() {
+    refusedCommandsStillDropTheLine();
     stopLineCommandsAndTrip();
     independentStopAndSelection();
     groupHasIndependentOutputAndResults();

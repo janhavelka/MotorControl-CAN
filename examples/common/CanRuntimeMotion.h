@@ -160,6 +160,8 @@ class CanRuntimeMotion {
     MotorControlCAN::Status lineStopResult_;
     bool lineStopExecuted_ = false;
     uint64_t textOwners_[TEXT_SLOTS] = {};
+    // Queued releases share the two ordinary text slots, never an urgent slot.
+    uint64_t releaseGeneration_[ORDINARY_LINES] = {};
     char longLine_[CONSOLE_LINE_CAPACITY] = {};
     char compactLine_[COMPACT_BYTES] = {};
     char urgent_[TEXT_SLOTS - ORDINARY_LINES][SHORT_BYTES] = {};

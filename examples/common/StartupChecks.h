@@ -158,7 +158,8 @@ class StartupChecks {
      * @param stopOthers True requests an explicit stop of other axes on a later reboot or loss; false leaves their policy unchanged.
      * @param quietAgeUs Nonzero host evidence-age cap, microseconds, for a lane with no known nonzero
      * producer heartbeat, at most STARTUP_AGE_LIMIT_US.
-     * @return True when the passive verification started. False for invalid/busy storage, a cap the
+     * @return True when the passive verification started. False for an unread lane event or
+     * stop-others mask (as for end()), invalid/busy storage, a cap the
      * service store refused (no lane's cap changed then) or route setup failure. */
     bool begin(const AxisSettingsTable& table, uint64_t nowUs, uint64_t passiveUs,
                uint64_t axisBudgetUs, bool stopOthers, uint64_t quietAgeUs) noexcept;

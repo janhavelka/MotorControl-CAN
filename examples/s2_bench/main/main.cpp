@@ -435,7 +435,7 @@ bool dumpRaw(E::FirmwareProbe& firmware, E::RawEvidence& raw, unsigned& cursor) 
     return ++cursor <= unsigned(r->terminalCount) + r->trafficCount + r->tailCount + 1;
 }
 bool startMap(E::FirmwareProbe& firmware, C::SdoClient& services, E::PdoExperiment* pdo,
-              uint32_t operation, uint64_t now) {
+              uint32_t operation, uint32_t firstGrant, uint64_t now) {
     const auto* channel = services.channel(0);
     const auto* node = services.node(0);
     E::PdoExperimentPlan* const placed = placePlan<E::PdoExperimentPlan>();
@@ -476,7 +476,7 @@ bool startMap(E::FirmwareProbe& firmware, C::SdoClient& services, E::PdoExperime
     plan.request.transition = L::Tpdo1Transition::MAP3_TO_MAP2;
     plan.request.eventTimer = L::Tpdo1EventTimerRaw::RAW_0;
     plan.slot = 0;
-    plan.firstAuthorizationId = 3000;
+    plan.firstAuthorizationId = firstGrant;
     plan.maximumAgeUs = 3000000;
     // Freeze the same conservative age policy through native handoff and SDK
     // submission, not just in the collector's pre-admission snapshot check. A refusal restores it.
@@ -485,8 +485,7 @@ bool startMap(E::FirmwareProbe& firmware, C::SdoClient& services, E::PdoExperime
 }
 // The supported TPDO1 event-timer change (`E`): the same harness and owner as `m`, on node 1 or 2,
 // through the profile's typed lifecycle, never the raw `W` experiment. Its nineteen grants follow
-// the R and W lines' sequence on that slot, so `m` (grants 3000..3023 on node 1) must come before
-// any of them in a boot. Like `m`, an accepted line sets the node's service evidence age to 3 s
+// the same slot's R, W and m grants. Like `m`, an accepted line sets the node's service evidence age to 3 s
 // for the boot; a refused one leaves it as it was.
 bool startConfig(E::FirmwareProbe& firmware, C::SdoClient& services, E::PdoExperiment* pdo,
                  bool& configured, unsigned node, uint16_t eventTimer, uint32_t operation,
@@ -2621,14 +2620,18 @@ void ownerTask(void*) {
                                               "enable/target/stop/save/retry\n"
                                             : "MOTION_READINESS refused; no work\n");
             } else if (command == 'm') {
+                // Draw above every producer on slot zero. Commit both ranges only on admission.
+                uint32_t operation = acquisition, firstGrant = pdoGrant[0] + 1;
                 const bool accepted = controllerReady && !consoleHeld && !pdoUsed && !dumping && !networkDump &&
                                       !nmtRequest.owner && !record && !rawRecord && !pdoRecord &&
                                       !commissionHeld &&
-                                      acquisition < UINT32_MAX - 1 &&
+                                      E::reserveRawExperimentIds(services, 1, operation, firstGrant, 24) &&
+                                      operation < UINT32_MAX &&
                                       firmware.platform().nowUs(now) &&
-                                      startMap(firmware, services, pdoStorage(), acquisition + 1, now);
+                                      startMap(firmware, services, pdoStorage(), operation, firstGrant, now);
                 if (accepted) {
-                    acquisition += 2;
+                    acquisition = operation + 1;
+                    pdoGrant[0] = firstGrant + 23;
                     pdoUsed = true;
                     reported = false;
                 }

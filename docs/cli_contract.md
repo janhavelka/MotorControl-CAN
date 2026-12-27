@@ -798,6 +798,17 @@ fast group with request `id` 0 and `cause` `line-trip`, in the form of the last
 so, nothing is sent, and the group starts once the slot frees. A refusal by the
 group itself emits one `stop_line_trip` record with `pending` false and is not
 retried. A line write is no axis evidence.
+
+For a parsed `stop all` the wired STOP still applies if the ID is held,
+the arguments are invalid, or the board refuses dispatch. An invalid
+`deadline` suffix cannot expire that request. A rejected request creates
+no new drive operation. A duplicate `stopline stop` also drops the line.
+An ordinary queued `stopline release` needs a qualified STOP at submission.
+Every later STOP attempt or trip supersedes it, including a failed write
+or a repeated STOP at the same timestamp. A stale release returns
+`stopline_release_superseded` (detail 7). Request a new release only after
+checking the cause and restoring health. Without a configured trip gap
+the service timestamp must equal the release timestamp.
 `AXIS_ID` is not a retained operation ID or a required CAN node address.
 
 ## Finite SYNC commands (prompt 51)
@@ -906,7 +917,7 @@ and `health counts` act on the selected binding; `txlifetime`, `stats times` and
 
 Human replies use the same facts as `key=value` pairs: `reusePolicy=`,
 `markers=1000:00,1018:01,1018:02,1018:03`, `markerQueueUs=`, `markerResponseUs=`,
-`reuseStopped=`, `resyncPending=`, `acceptedCorrelation=`, and for `txlifetime`
+`reuseStopped=`, `resyncPending=`, `acceptedCorrelation=`, `markerPairsExhausted=`, and for `txlifetime`
 `txLifetimeUs=`, `noListener=`, `txExpired=`, `txExpiredTotal=`. Errors leave
 every setting unchanged: `no_binding` (no selected binding, or one the owner does
 not know), `invalid_arguments` (grammar, a non-decimal value or a value above
@@ -1183,6 +1194,12 @@ JSON `"axis":N` after `"error"`, text ` axis=N`; `release_stale` adds `"age_ms"`
 `flash_write_requires_released_axes_and_no_sync`, `config save` `refused` and `log save`
 `log_save_refused_or_failed`.
 
+Startup will not begin another pass while a loss, return, reboot or peer
+stop notification awaits its owner. Starting a pass cannot acknowledge
+any of them. A lifecycle change during a bus outage invalidates the
+old presence when observation resumes. A new Online indication requires
+evidence from the current node generation.
+
 Startup waits (backlog S63, 2026-12-15). `startup show AXIS wait` names what the lane
 waits for: `none` (not checked by this startup, its check finished, or nothing is
 scheduled), `passive` (the passive window; nothing is sent), `advance` (the window has
@@ -1350,6 +1367,12 @@ All values for set/get are unsigned decimal integers. Flags accept 0 or 1. Role 
 | automatic-fault-clear, fault-clear-window-us, fault-clear-per-window, fault-clear-per-boot | The default disables clearing. Opt-in needs a named, current alarm report on an idle/released drive and positive limits. |
 
 The CAN worker sends at most one presence probe per enabled, controlled slot per probe interval, and only while that slot is idle and no stop is pending. On an open route only an Offline slot is probed, with a `1000:00` read. A route still unresolved after the owner's own resync step under reuse 1, with reuse not stopped, is probed at any presence but Disabled, with the next marker of the binding's list (`1000:00`, `1018:01` to `1018:03`) that the owner still admits. Ordinary work on such a route is refused before it is sent, so this marker is the slot's only way back to Online, and an unanswered one is one more miss toward Offline. It counts as the application's explicit marker, also after a best-effort stop. A probe never repeats the operation that left the route unresolved and changes none of its evidence. Reuse 0 and 2 get no marker probe. Each timed-out request retains its object pair, and the adapter keeps four. With the default list, when the request that left the route unresolved named another object, the third probe marker of a long absence overflows them and stops reuse (`reuse_stopped` in `reuse` and `health link`); from then on probes send nothing until `reuse accept`, whose owner step sends the next eligible marker. When that request named a listed object, as a startup probe of `1000:00` does, the owner's marker and two probe markers fill the four pairs exactly: nothing overflows, reuse is not stopped, and no listed object is left, so probes send nothing (S2 image X, 2026-12-15). Until backlog S73 (2026-12-16) a boot-up kept the pairs; now an observed boot-up with no frame of the route in local TX retires them, and the next probe marker or startup recheck finds a listed object again. Without a boot-up, `reuse accept` then takes the policy's step as the explicit decision: under `reuse marker` it reports `MARKER_UNAVAILABLE` and sends nothing, and after `reuse nomarker` it reopens the route without a marker. With the CAN runtime attached, `reuse` and `txlifetime` lines pass the Offline and Disabled presence gate, as `repair` and `health` do, so `reuse accept` is accepted for the Offline node that needs it.
+
+In the `reuse` reply, `marker_pairs_exhausted` can be true even when
+`reuse_stopped` is false. Every configured index and subindex on this
+unresolved route then matches a retained or last completed transfer.
+False alone gives no permission to transmit. The query leaves the route,
+policy and schedule unchanged.
 
 Restart schedule fields are enabled, minimum-interval-us, maximum-backoff-us, window-us, attempts-per-window, attempts-per-boot and operation-budget-us. The default disables scheduling. Check the effective values with `repair schedule FIELD`.
 

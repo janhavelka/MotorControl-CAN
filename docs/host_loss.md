@@ -189,6 +189,11 @@ WDI the actual silicon may take up to its specified maximum to pull WDO low. [Ma
 `HardwareWatchdog` feeds the existing `StopLine` from completed CAN service with no stuck channel or unrecoverable
 axis. A repeated service timestamp cannot manufacture another edge. The first good turn after a timeout writes STOP
 before restarting WDI. Reboot, WDO returning high, recovery of the supply, and `watchdog resume` all leave RUN low.
+An intervening STOP attempt or trip also supersedes a queued release.
+The owner treats a failed time sample as unhealthy and withholds WDI.
+The [residual review](reports/residual_software_audit.md#wired-stop)
+separates software checks from outstanding electrical tests.
+
 Use `watchdog status` for chip, wiring and trial state. A WDO-to-MR connection without RESET-to-EN can only pulse
 the stop line while the MCU is frozen. The example reports this and refuses `stopline release`.
 

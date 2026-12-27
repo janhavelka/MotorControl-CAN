@@ -180,6 +180,13 @@ void stalledOwner() {
     CHECK(!f.watchdog.release(f.chip.now));
 }
 void unhealthyChannelsAndAxes() {
+    // On clock failure the owner can still report an unhealthy pass at the last known time.
+    Fixture failedClock(false, false, true);
+    failedClock.release();
+    const auto at = failedClock.line.status().latestUs;
+    const unsigned edges = failedClock.chip.pulseWrites;
+    CHECK(failedClock.watchdog.service(at, E::WatchdogHealth()));
+    CHECK(!failedClock.chip.run && failedClock.chip.pulseWrites == edges && !failedClock.watchdog.release(at));
     for (int i = 0; i < 4; ++i) {
         Fixture f(false, false, true);
         f.release();
@@ -273,6 +280,13 @@ void rejectedConfiguration() {
     inverted.permitLevel = 0;
     E::HardwareWatchdog wrongWdo(line, inverted, config, trials(chip));
     CHECK(!wrongWdo.configured() && !wrongWdo.begin(0, false));
+    auto shared = pins(true);
+    shared.permitPin = shared.runPin;
+    E::HardwareWatchdog onRun(line, shared, config, trials(chip));
+    CHECK(!onRun.configured() && !onRun.begin(0, false));
+    shared.permitPin = shared.pulsePin;
+    E::HardwareWatchdog onWdi(line, shared, config, trials(chip));
+    CHECK(!onWdi.configured() && !onWdi.begin(0, false));
     E::HardwareWatchdog noTrials(line, pins(true), config, E::WatchdogTrialHooks());
     CHECK(noTrials.begin(0, false) && !noTrials.trial(E::WatchdogTrial::HOLD, 0));
     E::HardwareWatchdog noReadback(line, pins(false), config, trials(chip));

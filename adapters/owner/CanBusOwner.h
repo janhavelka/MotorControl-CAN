@@ -285,6 +285,13 @@ class CanBusOwner {
      * @return False for an unknown binding.
      */
     bool sdoReuse(const Binding& binding, SdoReuse& output) const noexcept;
+    /** Inspect the configured marker list without attempting a read or changing reuse policy.
+     * @param[in] binding Exact configured SDO channel binding.
+     * @return True only on an unresolved route whose retained or last completed object pairs
+     * exclude every listed marker. False for unknown bindings. Independent of controller
+     * state and reuse refusal. Neither result authorizes reopening the route.
+     */
+    bool markerPairsExhausted(const Binding& binding) const noexcept;
     /** Re-accept reuse on a route where contradicting traffic stopped it, or on a quarantined
      * route, as an explicit application decision. The owner never calls it. It withdraws a
      * refusal and ends a best-effort stop's hold on this route. An unresolved route stays

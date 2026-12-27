@@ -172,11 +172,16 @@ default; the build refuses inconsistent ones (`FirmwareBoard.h` static assertion
 | `MOTORCONTROLCAN_STOP_PERMIT_PIN`, `_PERMIT_LEVEL` | Readback input (for example nWDO) and the level that permits run |
 
 All fitted pins must be usable GPIOs separate from CAN, the transceiver control, system and console pins.
+Keep RUN, WDI and readback off boot strapping pins and distinct from one another.
+The [fitted compile check](verification.md) uses synthetic S3 pins. It installs no pin hooks.
 Startup checks for conflicts and writes STOP before opening the controller. Bias RUN to STOP externally during reset
 and power loss. The GPIO hook sets the latch before enabling the output. The optional WDO readback pulls toward
 STOP on an open wire. Invalid board wiring or a failed initial output write inhibits CAN startup.
 An observed line trip requests a fast group stop for the attached axes. If the preceding group still owns its
 result, the trip waits for release of that result. Raising RUN requires an explicit `stopline release`.
+An intervening STOP or trip cancels any older queued release. On a clock
+failure the owner drops RUN using its last line time and withholds WDI.
+Without a trip gap, service the line at the same timestamp as release.
 
 ### Upper-firmware inputs, outputs and external watchdog
 

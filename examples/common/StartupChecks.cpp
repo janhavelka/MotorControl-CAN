@@ -141,7 +141,9 @@ bool StartupChecks::applyAge(unsigned ch, uint64_t now) noexcept {
 }
 bool StartupChecks::begin(const AxisSettingsTable& table, uint64_t now, uint64_t passiveUs,
                           uint64_t axisBudgetUs, bool stopOthers, uint64_t quietAgeUs) noexcept {
-    if (busy() || !validAxisSettings(table) || !passiveUs || !axisBudgetUs || !quietAgeUs ||
+    // Like end(), never consume an undelivered lane event or peer stop request.
+    if (busy() || stopMask_ || rebootMask_ || lossMask_ || returnMask_ ||
+        !validAxisSettings(table) || !passiveUs || !axisBudgetUs || !quietAgeUs ||
         quietAgeUs > STARTUP_AGE_LIMIT_US || now < lastUs_ || now < owner_.lastTimeUs() ||
         now > uint64_t(INT64_MAX) || passiveUs > uint64_t(INT64_MAX) - now ||
         axisBudgetUs > uint64_t(INT64_MAX) - now - passiveUs ||
@@ -200,7 +202,7 @@ bool StartupChecks::begin(const AxisSettingsTable& table, uint64_t now, uint64_t
     started_ = initial_ = true;
     initialReady_ = false;
     stopOthers_ = stopOthers;
-    stopMask_ = rebootMask_ = lossMask_ = returnMask_ = lost_ = 0;
+    lost_ = 0;
     // An outage of a lane checked again is still to end with one event (backlog S74); the lane's new check or a
     // boot-up observed since this begin ends it.
     outage_ &= checkedLanes_;

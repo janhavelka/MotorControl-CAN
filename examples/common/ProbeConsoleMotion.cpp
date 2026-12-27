@@ -398,9 +398,23 @@ bool ProbeConsole::enqueueGroupStop(const char* text, uint32_t request, uint32_t
     groupReplyUsed_ = true;
     return true;
 }
+// A rejected command cannot take another request's identity or issue a drive command.
+// The local STOP output is independent of request and reply storage.
+void ProbeConsole::dropRefusedStop(const ConsoleLine& line, uint64_t now) noexcept {
+    if (eq(line.token(0), "stop") && eq(line.token(1), "all")) {
+        if (groupStop_ && groupStop_->line())
+            (void)groupStop_->dropLine(now);
+        else if (stopLine_)
+            (void)stopLine_->stop(StopLineCause::GROUP_STOP, now);
+    } else if (stopLine_ && line.count == 2 && eq(line.token(0), "stopline") &&
+               eq(line.token(1), "stop")) {
+        (void)stopLine_->stop(StopLineCause::REQUEST, now);
+    }
+}
 void ProbeConsole::dispatchGroupStop(const ConsoleLine& line, uint64_t now) noexcept {
     const char* kind = line.count == 2 ? "fast" : line.token(2);
     if ((line.count != 2 && line.count != 3) || (!eq(kind, "normal") && !eq(kind, "fast"))) {
+        dropRefusedStop(line, now);
         error(line.id, line.json, "stop", "invalid_group_stop_arguments");
         return;
     }
@@ -415,6 +429,8 @@ M::Status ProbeConsole::startGroupStop(bool json, uint32_t request, L::StopKind 
     // An attached line drops inside GroupStop::request, before its own refusals; it never waits
     // for console storage, so a full console still drops the line.
     Operation& op = operations_[GROUP_OPERATION_SLOT];
+    if (stopLine_ && (!groupStop_ || !groupStop_->line()))
+        (void)stopLine_->stop(StopLineCause::GROUP_STOP, now);
     if (!groupStop_)
         return M::Status(M::Err::INVALID_CONFIG, 0, "group_stop_storage_unavailable");
     if (op.used || groupReplyUsed_ || nextOperation_ == UINT32_MAX) {

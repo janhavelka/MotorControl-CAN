@@ -3556,6 +3556,24 @@ void testStartupMarkersExhausted(bool bootUp) {
     CHECK(has(r->command("@2 startup start continue", 20), "\"ok\":true"));
     s->settle();
     CHECK(s->recipe.report(1).outcome == E::StartupOutcome::UNAVAILABLE && r->services.unresolved(1));
+    const auto binding = r->services.channel(1)->binding;
+    auto& owner = r->firmware.owner();
+    CHECK(!owner.markerPairsExhausted(binding)); // The first timeout still leaves usable pairs.
+    CHECK(!r->services.drainPairExcluded(C::SdoClient::CHANNELS, 0x1000, 0));
+    // The earlier successful configuration read ended with 1200:02. It was never
+    // timed out, but as the last completed pair it cannot itself be the marker.
+    // Inspect alternate lists without advancing the owner or sending either read.
+    O::SdoReuse original;
+    CHECK(owner.sdoReuse(binding, original));
+    auto list = original;
+    list.markerCount = 1;
+    list.markers[0].index = 0x1200;
+    list.markers[0].subindex = 2;
+    CHECK(owner.setSdoReuse(binding, list, owner.lastTimeUs()) && owner.markerPairsExhausted(binding));
+    list.markerCount = 2;
+    list.markers[1] = original.markers[3];
+    CHECK(owner.setSdoReuse(binding, list, owner.lastTimeUs()) && !owner.markerPairsExhausted(binding));
+    CHECK(owner.setSdoReuse(binding, original, owner.lastTimeUs()) && r->services.unresolved(1));
     // A console read on node 1 is retained, as on the bench; the recheck waits for its read context.
     CHECK(has(r->command("@3 useaddr 1", 60), "\"ok\":true"));
     const std::string held = r->command("@4 read state", 600);
@@ -3566,6 +3584,16 @@ void testStartupMarkersExhausted(bool bootUp) {
         std::fprintf(stderr, "node 2 off: %s\n", offTraffic.c_str());
     CHECK(offTraffic == "40 1000:00;80 1000:00;40 1018:01;80 1018:01;40 1018:02;80 1018:02;40 1018:03;80 1018:03;");
     CHECK(r->services.unresolved(1) && !r->services.reuseRefused(1));
+    // Exactly four pairs fill the history without overflowing it. Reading either diagnostic
+    // must not reopen the route, consume a marker or involve the other drive.
+    CHECK(r->services.drainPairExcluded(1, 0x1000, 0));
+    for (uint8_t sub = 1; sub <= 3; ++sub)
+        CHECK(r->services.drainPairExcluded(1, 0x1018, sub));
+    CHECK(!r->services.drainPairExcluded(1, 0x1018, 0));
+    CHECK(owner.markerPairsExhausted(binding) && !owner.markerPairsExhausted(r->services.channel(0)->binding));
+    auto other = binding;
+    ++other.bindingGeneration;
+    CHECK(!owner.markerPairsExhausted(other) && r->services.unresolved(1));
     two.off = false;
     if (bootUp) {
         // Switched on: boot-up without a heartbeat. The recheck starts and waits for the retained read.
@@ -3580,6 +3608,7 @@ void testStartupMarkersExhausted(bool bootUp) {
     for (unsigned i = 0; i < 40000 && !s->recipe.busy(); ++i)
         r->turn();
     CHECK(s->recipe.busy() && has(r->command("@5 startup show 1 wait", 20), "\"wait\":\"read_context\""));
+    CHECK(owner.markerPairsExhausted(binding) == !bootUp);
     CHECK(toNode2(onMark).empty()); // Nothing goes to node 2 while the recheck waits for the read context.
     const size_t bootMark = r->driver.requests.size();
     freeResult(*r, held, 6);
@@ -3629,14 +3658,26 @@ void testStartupMarkersExhausted(bool bootUp) {
     // The explicit way back while the console stays engaged: reopen the route without a marker, which sends
     // nothing, then return to the marker policy and check again.
     CHECK(has(r->command("@11 useaddr 2", 60), "\"ok\":true"));
-    CHECK(has(r->command("@12 reuse nomarker", 20), "\"reuse_policy\":\"ACCEPTED_RISK_WITHOUT_MARKER\""));
+    // Drain the complete record through the fixture's bounded UART, including the last field.
+    reply = r->command("@4294967295 reuse", 60);
+    wholeLines(reply);
+    CHECK(has(reply, "\"reuse_policy\":\"ACCEPTED_RISK_WITH_MARKER\""));
+    CHECK(has(reply, "\"reuse_stopped\":false") && has(reply, "\"marker_pairs_exhausted\":true"));
+    CHECK(r->services.unresolved(1) && toNode2(bootMark).empty());
+    reply = r->command("@12 reuse nomarker", 60);
+    wholeLines(reply);
+    CHECK(has(reply, "\"reuse_policy\":\"ACCEPTED_RISK_WITHOUT_MARKER\""));
+    CHECK(has(reply, "\"reuse_stopped\":false") && has(reply, "\"marker_pairs_exhausted\":true"));
     reply = r->command("@13 reuse accept", 20);
     if (!has(reply, "\"ok\":true"))
         std::fprintf(stderr, "%s\n", reply.c_str());
     CHECK(has(reply, "\"ok\":true"));
     r->turns(20);
     CHECK(!r->services.unresolved(1) && toNode2(bootMark).empty());
-    CHECK(has(r->command("@14 reuse marker", 20), "\"reuse_policy\":\"ACCEPTED_RISK_WITH_MARKER\""));
+    reply = r->command("@14 reuse marker", 60);
+    wholeLines(reply);
+    CHECK(has(reply, "\"reuse_policy\":\"ACCEPTED_RISK_WITH_MARKER\""));
+    CHECK(has(reply, "\"marker_pairs_exhausted\":false") && !owner.markerPairsExhausted(binding));
     CHECK(has(r->command("@15 reuse accept", 20), "\"error\":\"refused\"")); // Open route: nothing to decide.
     CHECK(has(r->command("@16 startup start continue", 20), "\"ok\":true"));
     s->settle();

@@ -99,18 +99,26 @@ struct SelectedDispatch {
 };
 // Inspect every role before any GPIO is changed, including a board-header override.
 bool validBoardPins(const FirmwareConfig& cfg, bool& hasIo) {
+#if CONFIG_IDF_TARGET_ESP32S2
+    constexpr FirmwareTarget target = FirmwareTarget::ESP32S2;
+#else
+    constexpr FirmwareTarget target = FirmwareTarget::ESP32S3;
+#endif
+    // Board-header overrides and direct callers cannot select another chip's reservations.
+    if (cfg.target != target && (cfg.configured || cfg.target != FirmwareTarget::UNSPECIFIED)) return false;
     const auto& io = cfg.applicationIo;
     const auto& line = cfg.stopLine;
     auto valid = [&](int pin, bool output) {
         return pin >= 0 && pin < GPIO_NUM_MAX &&
             (output ? GPIO_IS_VALID_OUTPUT_GPIO(pin) : GPIO_IS_VALID_GPIO(pin)) &&
-            !firmwareConsolePin(cfg.target, pin) && !firmwareSystemPin(cfg.target, pin) &&
+            !firmwareConsolePin(target, pin) && !firmwareSystemPin(target, pin) &&
             pin != cfg.controller.txPin && pin != cfg.controller.rxPin && pin != cfg.transceiver.silentPin;
     };
     const int pins[] = {line.runPin, line.pulsePin, line.permitPin};
     for (unsigned i = 0; i < 3; ++i) {
         if (pins[i] == -1) continue;
-        if (!valid(pins[i], i < 2) || io.usesPin(pins[i])) return false;
+        if (!valid(pins[i], i < 2) || firmwareStrappingPin(target, pins[i]) ||
+            io.usesPin(pins[i])) return false;
         for (unsigned j = 0; j < i; ++j) if (pins[i] == pins[j]) return false;
     }
     for (unsigned i = 0; i < 13; ++i) {
@@ -332,10 +340,13 @@ void ownerTask(void*) {
                 firmware.dispatchAdmitted();
         }
         if (hasWatchdog || hasIo || lineFitted) {
-            const uint64_t now = uint64_t(esp_timer_get_time());
-            const WatchdogHealth health = workerHealth(firmware, services, backend, progressed);
+            // A failed clock must still drop RUN and withhold WDI. Keep the last line time
+            // for that write instead of converting an invalid sample to unsigned time.
+            uint64_t now = line.status().latestUs;
+            const bool clockReady = firmware.platform().nowUs(now);
+            const WatchdogHealth health = workerHealth(firmware, services, backend, progressed && clockReady);
             if (hasWatchdog) watchdog.service(now, health);
-            else if (lineFitted) line.service(now, progressed && !firmware.progressionFailed());
+            else if (lineFitted) line.service(now, clockReady && progressed && !firmware.progressionFailed());
             backend.updateBoardLeds(health.serviced && !health.stuckChannel && !health.unrecoverableAxis, now);
         }
         if (turnHook.turn)
@@ -351,7 +362,15 @@ void ownerTask(void*) {
         }
         // The application, console, runtime and job share one owner. Install failure stays
         // serviceable for an explicit recovery, and queue deadlines progress with the bus down.
-        espCanService(uint64_t(esp_timer_get_time()));
+        uint64_t runtimeUs = line.status().latestUs;
+        if (!lineFitted)
+            runtimeUs = uint64_t(esp_timer_get_time());
+        else if (!firmware.platform().nowUs(runtimeUs))
+            line.service(runtimeUs, false);
+        else if (!hasWatchdog && !configuration.stopLine.tripGapUs && line.status().healthy)
+            // No age budget: check the line again at this pass's exact command dispatch time.
+            line.service(runtimeUs, true, false);
+        espCanService(runtimeUs);
         if (!turnHook.turn) {
             // The pass's last SYNC turn: a slot that fell due during the pass is admitted here
             // and handed off below, not a pass later.
@@ -362,6 +381,8 @@ void ownerTask(void*) {
         // After the pass's last admission: hand it off now, not a pass later, since the
         // owner's queue cutoff counts from admission.
         firmware.dispatchAdmitted();
+        if (lineFitted && line.status().healthy && console.diagnostics().clockFailed)
+            line.service(line.status().latestUs, false);
         const FirmwareBootStatus next = firmwareStatus(firmware, platformReady);
         if (next != status) {
             status = next;

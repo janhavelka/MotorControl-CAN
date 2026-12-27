@@ -21,7 +21,8 @@ bool HardwareWatchdog::configured() const noexcept {
     return board_.chip == WatchdogChip::SP706REN_L_TR &&
            line_.hasWatchdog(pins_.pulseHalfPeriodUs, pins_.tripGapUs, board_.wdoReadback) &&
            pins_.runPin >= 0 && pins_.runLevel == 1 && pins_.pulsePin >= 0 &&
-           pins_.pulsePin != pins_.runPin && pins_.pulseHalfPeriodUs > 0 &&
+           pins_.pulsePin != pins_.runPin && pins_.permitPin != pins_.runPin &&
+           pins_.permitPin != pins_.pulsePin && pins_.pulseHalfPeriodUs > 0 &&
            pins_.tripGapUs > pins_.pulseHalfPeriodUs && pins_.tripGapUs <= board_.minimumTimeoutUs &&
            board_.minimumTimeoutUs <= 1000000 && (!board_.wdoReadback || (pins_.permitPin >= 0 && pins_.permitLevel == 1));
 }

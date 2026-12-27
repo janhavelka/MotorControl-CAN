@@ -720,6 +720,37 @@ void exactIngressEnqueueAndAdmissionBoundaries() {
     CHECK(negative.owner.stats().txRejected == 1 && negative.owner.stats().txFrames == 0);
 }
 
+void traceAfterResultSlotReuse() {
+    Rig r;
+    const auto sequence = r.sequence();
+    O::RequestId ids[2];
+    for (unsigned i = 0; i < 2; ++i) {
+        ids[i] = r.admit(r.request(sequence, i + 1));
+        r.turn(2 * i);
+        r.fake.reportTx(i);
+        auto response = reply();
+        response.data[4] = uint8_t(41 + i);
+        r.fake.push(response, 2 * i + 1);
+        r.turn(2 * i + 1);
+        CHECK(r.done(ids[i]).service.data[0] == 41 + i);
+        CHECK(r.owner.release(ids[i]));
+    }
+    CHECK(ids[0].slot == ids[1].slot && ids[0].generation != ids[1].generation);
+    CHECK(r.owner.releaseSequence(sequence) && !r.owner.result(ids[0]) && !r.owner.result(ids[1]));
+    // The consumer begins draining only after both requests and their reservation are gone.
+    unsigned n = 0;
+    O::Diagnostic diagnostic;
+    while (r.owner.takeDiagnostic(diagnostic)) {
+        if (diagnostic.kind != O::DiagnosticKind::TERMINAL) continue;
+        const auto& terminal = diagnostic.completion;
+        CHECK(n < 2 && terminal.id.generation == ids[n].generation && terminal.id.slot == ids[n].slot);
+        CHECK(terminal.sequence.generation == sequence.generation && terminal.service.protocolAcknowledged);
+        CHECK(terminal.service.transfer.step == n + 1 && terminal.service.data[0] == 41 + n);
+        ++n;
+    }
+    CHECK(n == 2);
+}
+
 void fullTraceDoesNotDelayOrdinaryOrUrgentWork() {
     Rig r;
     const auto ordinary = r.sequence();
@@ -1185,6 +1216,7 @@ int main() {
     segmentedServiceCountsOnce();
     statisticsResetPreservesUncertaintyHistoryAndLiveWork();
     exactIngressEnqueueAndAdmissionBoundaries();
+    traceAfterResultSlotReuse();
     if (PAIRED_CHANNELS)
         fullTraceDoesNotDelayOrdinaryOrUrgentWork();
     configurationHistoryAndBindingReset();

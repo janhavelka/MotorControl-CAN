@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Build real Arduino/IDF examples and an isolated portable IDF consumer; never flash.
 
-Targets: arduino (S3 compile fixture), idf (shared S3 compile fixture), idf-s2 (shared
-S2 compile fixture), idf-s2-optak (shared S2 image with the OPTAK board configuration
+Targets: arduino (S3 compile fixture), idf (shared S3 compile fixture), idf-stopline
+(S3 fitted pin checks with GPIO and CAN disabled), idf-s2 (shared S2 compile fixture),
+idf-s2-optak (shared S2 image with the OPTAK board configuration
 and the test-only smoke hook), s2 (special S2 bench application), component (isolated
 core consumer), storage (S2/S3 cold-storage fixtures with/without optional PSRAM),
 and all (every gate above). Each storage variant is also individually selectable.
@@ -234,6 +235,12 @@ ARDUINO_ENTRY = "examples/probe_cli/main.cpp"
 COMMON_SDKCONFIG = {"CONFIG_ESP_CONSOLE_NONE": "y", "CONFIG_FREERTOS_SMP": NOT_SET, "CONFIG_PM_ENABLE": NOT_SET,
                     "CONFIG_TWAI_ISR_CACHE_SAFE": NOT_SET, "CONFIG_TWAI_ISR_IN_IRAM": NOT_SET}
 FIXTURE_SDKCONFIG = {"CONFIG_MOTORCONTROLCAN_COMPILE_FIXTURE": "y"}
+STOPLINE_FIXTURE = dict(FIXTURE_SDKCONFIG, CONFIG_ESP_TASK_WDT_EN="y", CONFIG_ESP_TASK_WDT_PANIC="y",
+                        CONFIG_MOTORCONTROLCAN_STOP_RUN_PIN="4",
+                        CONFIG_MOTORCONTROLCAN_STOP_RUN_LEVEL="1", CONFIG_MOTORCONTROLCAN_STOP_PULSE_PIN="5",
+                        CONFIG_MOTORCONTROLCAN_STOP_PULSE_HALF_US="100000",
+                        CONFIG_MOTORCONTROLCAN_STOP_TRIP_GAP_US="500000",
+                        CONFIG_MOTORCONTROLCAN_STOP_PERMIT_PIN="6", CONFIG_MOTORCONTROLCAN_STOP_PERMIT_LEVEL="1")
 S2_FLASH = {"CONFIG_IDF_TARGET": '"esp32s2"', "CONFIG_ESPTOOLPY_FLASHSIZE": '"4MB"',
             "CONFIG_ESPTOOLPY_FLASHMODE_DIO": "y", "CONFIG_SPIRAM": NOT_SET,
             # Prompt 56: the owner pass is CPU bound; the shared and bench images run 240 MHz.
@@ -277,6 +284,9 @@ OPTAK_S2_CONSOLE = dict(OPTAK_BOARD, **{"CONFIG_MOTORCONTROLCAN_SMOKE_HOOK": NOT
 SHARED_IDF_BUILDS = {
     "idf": {"target": "esp32s3", "defaults": (), "extra": (), "forbidden": (SMOKE_SOURCE,),
             "sdkconfig": dict(COMMON_SDKCONFIG, **dict(S3_FLASH, **FIXTURE_SDKCONFIG))},
+    "idf-stopline": {"target": "esp32s3", "defaults": ("sdkconfig.defaults", "sdkconfig.stopline_compile"),
+                     "extra": (), "forbidden": (SMOKE_SOURCE,),
+                     "sdkconfig": dict(COMMON_SDKCONFIG, **dict(S3_FLASH, **STOPLINE_FIXTURE))},
     "idf-s2": {"target": "esp32s2", "defaults": (), "extra": (), "forbidden": (SMOKE_SOURCE,),
                "sdkconfig": dict(COMMON_SDKCONFIG, **dict(S2_FLASH, **FIXTURE_SDKCONFIG))},
     "idf-s2-optak": {"target": "esp32s2",
@@ -305,8 +315,8 @@ ARDUINO_BUILDS = {"arduino": ("probe_cli_compile", "esp32s3"), "arduino-s2": ("p
 # EspProbePlatform's guard text: the pinned Arduino S2 libraries enable the UART0 console.
 ARDUINO_S2_GUARD = "S2 UART0 platform requires the SDK console disabled for exclusive ownership"
 # all is every compile gate CI runs; the console image is an explicit bench target only.
-ALL_TARGETS = ("arduino", "idf", "idf-s2", "idf-s2-optak", "s2", "component") + tuple(STORAGE_IDF_BUILDS)
-TARGETS = ("arduino", "arduino-s2", "idf", "idf-s2", "idf-s2-optak", "idf-s2-optak-console", "s2", "component",
+ALL_TARGETS = ("arduino", "idf", "idf-stopline", "idf-s2", "idf-s2-optak", "s2", "component") + tuple(STORAGE_IDF_BUILDS)
+TARGETS = ("arduino", "arduino-s2", "idf", "idf-stopline", "idf-s2", "idf-s2-optak", "idf-s2-optak-console", "s2", "component",
            "storage", "all") + tuple(STORAGE_IDF_BUILDS)
 
 

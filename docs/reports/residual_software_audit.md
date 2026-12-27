@@ -7,6 +7,22 @@ remaining application, tooling and integration questions after P4.
 Host fault injection, compile checks and observations on a running image
 have different scopes.
 
+| Question | Disposition | Remaining evidence |
+| --- | --- | --- |
+| [S2 startup](#shared-image-startup) | Fixed both parsers and the late-read cases | Boot the shared images on the selected board |
+| [M15 and S55](#wired-stop) | Fixed refusal, stale release, clock and pin checks. Added a fitted compile fixture | Electrical trip, loaded latency and rearm |
+| [I02](#installed-consumer--i02) | Added relocated consumer coverage for motion and loss | P8 application on a live pair |
+| [S15](#bench-grants) | Removed the fixed grant range. The general claim about later identity reads was too broad | Same-boot live map and restoration |
+| [S50 and S51](#route-recovery) | Exposed exhausted choices. Fixed stale presence and fault indications | Replug policy and sustained operation |
+| [S31, S32 and S74](#startup-and-watchdog) | Verified a long explained wait and fixed unread event loss | Original stalls and actual reset classification |
+| [B04 and B05](#storage) | Measured size and lifetime. Kept the owned evidence | Compare any smaller layout under the same load before crediting savings |
+
+The independent reviews found the queued release, malformed deadline,
+unread startup notifications and stale lifecycle evidence while checking
+the current behavior. The historical audits did not demonstrate those
+sequences. The [bench captures](#two-drive-bench) are the only live tests
+from this pass.
+
 ## Shared image startup
 
 On the original code a valid `MotorControl-CAN: reset reason=power_on raw=1`
@@ -60,7 +76,7 @@ response was independently observed. No drive setting required restoration.
 
 ## Installed consumer · I02
 
-The original relocated owner consumer checked an unsupported enable
+The original relocated owner consumer for I02 checked an unsupported enable
 request. Its TWAI companion checked startup and shutdown. Those checks
 passed but could not establish the motion handoff. The
 [new regression](../../test/bus_consumer/Motion.cpp) runs as part of the
@@ -89,3 +105,169 @@ The package check and seven [P8 native tests](../prompts/driver/P8_handoff.md#ex
 passed. The isolated build did not import the probe, board or checkout.
 Live two-drive motion on an installed consumer, its loss case, the
 integration guide and final candidate CI remain P8 work.
+
+## Wired stop
+
+[M15 and S55](../reports/prompt_62.md#independent-review-stage-c) mixed
+software defects with physical qualification. The existing `io inputs`
+path already exposes checked assignments, polarity, logical levels and
+ages through [ProbeConsoleMotion](../../examples/common/ProbeConsoleMotion.cpp).
+Missing evidence remains unknown. No extra drive access was needed.
+
+- A duplicate ID, invalid group kind, full control slot or board refusal
+  could leave RUN high. Parsed `stop all` requests and exact `stopline stop`
+  now attempt the local output even on refusal. An invalid `stop all
+  deadline 1` used to expire after a 6 ms queue delay before the parser
+  could drop RUN. Group stops have no deadline suffix. Invalid syntax
+  still reports an error and issues no drive command.
+- With output blocked behind `caps`, an older queued release raised RUN
+  after a later STOP. The independent reproduction observed STOP at
+  51,000 µs and a new RUN at 64,500 µs without a new release request.
+  The runtime now checks eligibility at submission, remembers which
+  written STOP the request refers to and checks it after deferral.
+  Every intervening STOP attempt or trip invalidates the request, even
+  on an already stopped line, a failed write or a timestamp tie.
+  The counter saturates. Detail 7 (`stopline_release_superseded`)
+  requires fresh intent. The ordinary release checks still run.
+- A zero trip gap requires service at the exact release timestamp. A
+  configured gap still expires at equality. A failed clock sample forces
+  unhealthy service at the last known time and withholds WDI. The board
+  rejects overlapping RUN, pulse and permit pins, a target mismatch and
+  boot straps. See Espressif's Strapping Pins sections for
+  [S2](https://docs.espressif.com/projects/esp-hardware-design-guidelines/en/latest/esp32s2/schematic-checklist.html#strapping-pins)
+  and [S3](https://docs.espressif.com/projects/esp-hardware-design-guidelines/en/latest/esp32s3/schematic-checklist.html#strapping-pins).
+- The [runtime tests](../../test/can_runtime_motion_test.cpp) and
+  [line tests](../../test/stop_line_test.cpp) exercise pressure, failed
+  writes, health, WDI edges, permit, timing and deliberate fresh release.
+  Separate reproduction covered ten delayed-release cases and three
+  delayed group stops with no unintended RUN or frame. The
+  [S3 fixture](../../examples/probe_idf/sdkconfig.stopline_compile)
+  checks synthetic pins 4, 5 and 6 through Kconfig and the board
+  assertions. It leaves CAN disabled and installs no GPIO assignments.
+
+The two-drive fixture supplied no measured wired-stop circuit. Check
+physical polarity, open-wire behavior, WDI and WDO, the DI 5 and 6
+responses, loaded latency and rearm with independent observation.
+Neither a GPIO write nor a group result establishes a physical stop.
+
+## Bench grants
+
+The one-shot [S2 `m` handler](../../examples/s2_bench/main/main.cpp)
+used grant 3000 even after a higher grant had been consumed. It now
+reserves 24 consecutive grants above the channel history and the local
+counter, plus room for both operation IDs. A refusal leaves the one-shot
+available. Admission advances the counters once.
+
+In the [PDO test](../../test/pdo_experiment_test.cpp), a raw inventory
+used grants 10001 through 10009. Space for only 23 grants failed without
+traffic. A low proposed starting ID advanced to 10010. With a fresh
+heartbeat the simulated mapping completed all 24 transfers, including
+six downloads. The [identity test](../../test/device_evidence_test.cpp)
+used the measured byte-width option and completed all nine typed reads
+after a cleared grant of 12000. The raw grant remained 12000.
+These tests exercise the common reservation and execution paths.
+No live mapping, setting write or restoration was attempted.
+
+## Route recovery
+
+The [7 December runs](../bench/20261207-attended/README.md) showed a
+node staying Degraded after replug. In the [10 December campaign](../bench/20261210-attended/README.md)
+image N reached Offline in 330 and image O returned Online after
+explicit `reuse accept` in 348. A different case
+remained obscure. All four configured object pairs could be excluded
+without overflowing the retained list, leaving `reuse_stopped=false`.
+The [owner](../../adapters/owner/CanBusOwner.cpp) now uses the same
+retained and last-completed pair exclusions as drain admission.
+`reuse` reports `marker_pairs_exhausted` in JSON and
+`markerPairsExhausted` in text. The [console tests](../../test/bench_console_test.cpp)
+cover a single excluded choice, an additional usable choice, four
+unavailable defaults, an unaffected peer, heartbeat and boot-up.
+The query changes no admission, quarantine, probe schedule or retry
+policy. Choosing a probe limit remains application work.
+
+Independent review also reproduced stale Online and Degraded states.
+The [supervisor](../../examples/common/NodeSupervisor.cpp) keeps the
+display frozen during an outage and remembers to invalidate presence
+when observation resumes after a lifecycle change. A runtime fault must
+match both binding and generation. A boot requires current NMT evidence.
+A service observation at a strict recovery boundary cannot belong to
+the recovered route. The [regression](../../test/node_supervisor_test.cpp)
+covers a fault from the previous generation, frozen sampling, and an
+unsampled boot or successful upload before recovery, both ordered and
+at the same timestamp. No policy transition clears a drive fault.
+
+## Startup and watchdog
+
+The [image A stall](../reports/prompt_66.md) lasted 138 seconds and
+recurred for 40 seconds. Its captures cannot distinguish a passive
+wait, missing advancement, ownership of shared storage or a lane
+waiting for service. The lane budget starts after the shared workspace
+and lane are available. In a separate [host case](../../test/startup_checks_test.cpp)
+we kept a completed external discovery result across a node's return
+and advanced simulated time by 138 seconds. The wait remained
+`discovery` with its original timestamp and no further traffic.
+Releasing the external result let the check finish with acknowledgement
+required. This demonstrates a visible ownership wait. The original stall
+and run 727 still need the lane wait, owner times, last handoff and
+retained result identity at failure.
+
+Restarting startup after a loss could erase the unread lane 1 loss
+mask (2) and the request to stop its peer (1). `StartupChecks::begin`
+now refuses while loss, return, reboot or peer stop notifications
+are unread. The existing owner consumes them explicitly.
+
+The bench defaults omit panic on task-watchdog timeout.
+`espCanResetTest` also requires a subscribed task. The host checks
+exercise the unavailable path. The synthetic S3 compile fixture sets
+`CONFIG_ESP_TASK_WDT_EN` and `CONFIG_ESP_TASK_WDT_PANIC` and checks the
+resolved values. No deployed board defaults changed. A panic reset, its classification
+on the next boot and absence of replay still require an attended
+run on the intended image. No reset or deliberate stall was induced.
+
+## Storage
+
+The size check compiled arrays of `sizeof(T)` bytes for each type with
+the Xtensa 14.2.0 toolchain (`esp-14.2.0_20260121`, C++11, `-Os`)
+and read symbol sizes with `nm -S`. Sizes are bytes. Columns give the
+configured SDO channel count and PDO slot count.
+
+| Type | S2, 3 and 8 | S3, 2 and 8 |
+| --- | ---: | ---: |
+| `CanBusOwner` | 18,120 | 16,632 |
+| `SdoClient` | 12,728 | 11,136 |
+| `SdoClient` with seven PDO slots | 11,872 | 10,280 |
+| `PdoRoute` / `PdoRecord` | 156 / 832 | 156 / 832 |
+| 24 `Diagnostic` entries including their completions | 9,984 | 9,984 |
+| 24 `Completion` values within those entries | 6,528 | 6,528 |
+| `ReadContext` including 15 values | 1,936 | 1,936 |
+| `ReadValue` / `ReadProvenance` / `Binding` | 96 / 80 / 32 | 96 / 80 / 32 |
+| `ReadTarget` | 44 | 44 |
+
+The [owner regression](../../test/can_bus_health_test.cpp) drains the
+trace after two replies reused the same result slot and both results
+and their sequence were released. Both payloads, local identities and
+step numbers survived. The [state checks](../../test/drive_state_test.cpp)
+reject stale field provenance even when the enclosing read still looks
+current. Borrowing those objects would change their lifetime.
+The seven-slot comparison removes capacity and changes the
+client by 856 bytes. These nested sizes cannot be added as savings.
+No storage or capacity was removed. B06 and S65 still need stack,
+contiguous heap and service gaps on the loaded image.
+
+## Review and sources
+
+The pass used one checkout, one bench owner and three reviewers. All
+inherited the available model. The runtime exposed four concurrent
+slots and no separate effort selection for these shared-context reviews.
+
+| Responsibility | Scope and check |
+| --- | --- |
+| Firmware | Stop line, pin and clock checks, startup build profiles and their native and Python tests |
+| Evidence | Installed package consumer and independent blocked-output, permit and malformed STOP reproductions |
+| Recovery | Marker diagnosis, storage comparison and independent review of startup, supervisor, S15 and I02 |
+| Lead | Cross-checks, S2 runners and captures, grant ordering, startup, supervision, delayed deadline regression, trace lifetime, integration and verification |
+
+| Read-only comparison | Behavior checked |
+| --- | --- |
+| MotorControl-RS `c9a8e40`, 12 documentation paths dirty | `examples/common/RtuBusOwner.cpp`, `BusOwner::admit` and `release` reserve independent urgent result space and keep results until release. `examples/probe_cli/DiscoveryApp.h`, `discoverySettle` drains an outstanding operation once. `scripts/bench_link.py`, `post_boot` selects and probes afresh. Keep those ownership rules. The RS addresses, timing and transport do not apply. |
+| FieldCore-node `c41c7a91`, clean | `src/devices/rs485_motor/Rs485MotorModule.cpp`, `startMotor` and `takeMotorResult` keep unread results and copy before release. Preserve that lifetime in the installed consumer. No FieldCore dependency or integration change. |

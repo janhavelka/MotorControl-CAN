@@ -749,6 +749,7 @@ class ProbeConsole {
     bool motionValues(Operation& operation) noexcept;
     bool motionTerminal(Operation& operation) noexcept;
     void dispatchGroupStop(const ConsoleLine& line, uint64_t now) noexcept;
+    void dropRefusedStop(const ConsoleLine& line, uint64_t now) noexcept;
     MotorControlCAN::Status startGroupStop(bool json, uint32_t request,
                                            MotorControlCAN::LICHUAN_C::StopKind kind,
                                            GroupStopCause cause, uint64_t now) noexcept;

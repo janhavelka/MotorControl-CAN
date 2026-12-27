@@ -451,7 +451,14 @@ void laneEvents() {
     for (unsigned i = 0; i < 2000 && !lost.startup.report(1).rebooted; ++i) lost.turn();
     CHECK(lost.startup.report(1).rebooted && !lost.startup.allowsMotion(1));
     CHECK(!lost.startup.takeRebootMask() && !lost.startup.takeReturnMask());
-    CHECK(lost.startup.takeLossMask() == 2 && lost.startup.takeStopOthersMask() == 1);
+    if (lost.device.discovery().complete()) lost.device.discovery().release();
+    if (lost.app.readContext().state != M::ReadState::EMPTY) lost.app.releaseRead();
+    // A replacement recipe must not consume the previous recipe's notifications.
+    CHECK(!lost.startup.begin(lost.table, lost.now, 5, 10000, true, 120));
+    CHECK(lost.startup.takeLossMask() == 2);
+    CHECK(!lost.startup.begin(lost.table, lost.now, 5, 10000, true, 120));
+    CHECK(lost.startup.takeStopOthersMask() == 1);
+    CHECK(lost.startup.begin(lost.table, lost.now, 5, 10000, true, 120));
     scenario = "startup runtime";
 }
 // Backlog S74 (2026-12-16): each outage of a checked lane ends in exactly one return event, however many misses it
@@ -500,7 +507,7 @@ void laneLostTwice() {
 // A passed lane misses an explicit probe, then the owner's timeout marker, and then answers, with a boot-up or
 // without. The outage is announced once and ends once: drive_reboot when the boot-up was observed, else
 // lane_returned.
-void laneOutage(bool bootUp) {
+void laneOutage(bool bootUp, bool holdResult = false) {
     scenario = bootUp ? "outage ends at boot-up" : "outage ends at answer";
     Rig r;
     r.begin(); r.finish();
@@ -519,7 +526,7 @@ void laneOutage(bool bootUp) {
     CHECK(r.startup.takeLossMask() == 2 && r.startup.takeStopOthersMask() == 1);
     CHECK(!r.startup.takeRebootMask() && !r.startup.takeReturnMask());
     for (unsigned i = 0; i < 2000 && !r.device.discovery().complete(); ++i) r.turn();
-    CHECK(r.device.discovery().release()); // A retained scan result would hold the recheck (read_context).
+    if (!holdResult) CHECK(r.device.discovery().release());
     const unsigned probes = r.wire.uploads[1];
     for (unsigned i = 0; i < 2000; ++i) {
         r.turn();
@@ -536,6 +543,18 @@ void laneOutage(bool bootUp) {
     CHECK(r.startup.takeRebootMask() == (bootUp ? 2 : 0));
     CHECK(r.startup.takeReturnMask() == (bootUp ? 0 : 2));
     CHECK(!r.startup.takeLossMask());
+    if (holdResult) {
+        // A retained external result owns the workspace. Its wait is outside the axis check budget.
+        uint64_t since = 0, later = 0;
+        CHECK(r.startup.wait(1, r.now, since) == E::StartupWait::DISCOVERY);
+        const unsigned sent = r.wire.uploads[0] + r.wire.uploads[1];
+        r.now += 138000000;
+        r.turn();
+        CHECK(r.startup.busy() && r.startup.wait(1, r.now, later) == E::StartupWait::DISCOVERY);
+        CHECK(later == since && r.now - since >= 138000000 && r.device.discovery().complete());
+        CHECK(r.wire.uploads[0] + r.wire.uploads[1] == sent && !r.wire.writes[0] && !r.wire.writes[1]);
+        CHECK(r.device.discovery().release());
+    }
     // A boot-up lets the recheck send its own marker. Without one it waits for a marker nobody sends here and
     // ends unresolved at its budget.
     for (unsigned i = 0; i < 20000 && r.startup.busy(); ++i) r.turn();
@@ -1016,7 +1035,7 @@ int main() {
         startupReadRefusal(L::ReadKind::STATE, 2);
         startupReadRefusal(L::ReadKind::PROBE, 1);
         silentStartup(); namedStates(); skippedBindings(); unavailable(true); unavailable(false); laneEvents();
-        laneLostTwice(); laneOutage(false); laneOutage(true);
+        laneLostTwice(); laneOutage(false); laneOutage(true); laneOutage(true, true);
         mismatches(); evidenceAge();
         reboot(true); reboot(false);
         bootDuringStartup(); startupAfterInventory(); reviewRequired(); controllerLossDuringStartup();

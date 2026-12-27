@@ -746,6 +746,96 @@ void supervisorPrecedesOpeningConsoleReplySlot() {
     const auto reply = r.output.text.substr(offset,r.output.text.find('\n',offset)-offset);
     CHECK(reply.find("withdrawn") != std::string::npos);
 }
+void rejectedStopStillDropsLine() {
+    Fixture r;
+    bool run = false;
+    E::StopLinePins pins;
+    pins.context = &run;
+    pins.writeRun = [](void* context, bool high) {
+        *static_cast<bool*>(context) = high;
+        return M::Ok();
+    };
+    E::StopLine line(pins, E::StopLineConfig{});
+    CHECK(line.begin(r.now) && r.console.attachStopLine(line));
+    CHECK(line.service(r.now, true) && line.release(r.now));
+    r.line("@7 status");
+    r.line("@7 stopline stop"); // Duplicate while queued.
+    CHECK(!run && line.status().cause == E::StopLineCause::REQUEST);
+    CHECK(line.service(r.now, true) && line.release(r.now));
+    r.line("@8 stopline stop");
+    r.line("@9 stop all fast"); // The sole group text slot is occupied.
+    CHECK(!run && line.status().cause == E::StopLineCause::GROUP_STOP);
+    CHECK(!r.wire.sentCount);
+    for (unsigned i = 0; i < 250; ++i) r.tick();
+    CHECK(r.output.text.find("duplicate_id") != std::string::npos);
+    CHECK(r.output.text.find("runtime_control_held") != std::string::npos);
+    CHECK(!run && !r.wire.sentCount);
+    CHECK(line.service(r.now, true) && line.release(r.now));
+    r.line("@11 stop all deadline 1");
+    r.now += 6000; // A malformed suffix cannot expire the STOP before the parser sees it.
+    for (unsigned i = 0; i < 250; ++i) r.tick();
+    CHECK(r.output.text.find("invalid_group_stop_arguments") != std::string::npos);
+    CHECK(!run && line.status().cause == E::StopLineCause::GROUP_STOP && !r.wire.sentCount);
+    CHECK(line.service(r.now, true) && line.release(r.now));
+    E::CanRuntimeMotion::Board board;
+    board.check = [](void*, const E::CanCommand&, const E::ConsoleLine*, uint64_t, uint64_t&) {
+        return "board_refused";
+    };
+    r.executor.setBoard(board);
+    r.line("@10 stop all fast");
+    for (unsigned i = 0; i < 250; ++i) r.tick();
+    CHECK(r.output.text.find("board_refused") != std::string::npos);
+    CHECK(!run && line.status().cause == E::StopLineCause::GROUP_STOP && !r.wire.sentCount);
+}
+enum class ReleaseInterruption { DUPLICATE, STOP, TRIP, ALREADY_UNHEALTHY };
+void queuedReleaseNeedsNewIntent(ReleaseInterruption cause, bool initiallyRunning) {
+    Fixture r;
+    struct Pin { bool run; unsigned raises; } pin{false, 0};
+    E::StopLinePins pins;
+    pins.context = &pin;
+    pins.writeRun = [](void* context, bool high) {
+        auto& pin = *static_cast<Pin*>(context);
+        pin.run = high;
+        if (high) ++pin.raises;
+        return M::Ok();
+    };
+    E::StopLineConfig config;
+    config.tripGapUs = UINT64_MAX; // Health remains current through the reply backlog.
+    E::StopLine line(pins, config);
+    CHECK(line.begin(r.now) && r.console.attachStopLine(line));
+    CHECK(line.service(r.now, true));
+    if (initiallyRunning) CHECK(line.release(r.now));
+    const unsigned raises = pin.raises;
+    r.output.blocked = true;
+    r.line("@6 caps");
+    for (unsigned i = 0; i < 100; ++i) r.tick();
+    CHECK(r.console.stats().queued == E::ProbeConsole::ORDINARY_REPLIES);
+    if (cause == ReleaseInterruption::ALREADY_UNHEALTHY) CHECK(line.service(r.now, false));
+    r.line("@7 stopline release");
+    if (cause == ReleaseInterruption::DUPLICATE) {
+        r.line("@7 stopline stop"); // Same owner time, refused request, still a STOP.
+    } else {
+        r.tick(); // The ordinary release is deferred behind the full reply slots.
+        CHECK(pin.run == initiallyRunning);
+        if (cause == ReleaseInterruption::TRIP) {
+            CHECK(line.service(r.now, false));
+            CHECK(line.status().trips == (initiallyRunning ? 1u : 0u));
+        } else if (cause == ReleaseInterruption::STOP) {
+            r.line("@9 stopline stop");
+            r.tick();
+        }
+        CHECK(line.service(r.now, true)); // Return to health must not revive the command.
+    }
+    CHECK(!pin.run && pin.raises == raises);
+    r.output.blocked = false;
+    for (unsigned i = 0; i < 1000; ++i) r.tick();
+    CHECK(!pin.run && pin.raises == raises);
+    CHECK(r.output.text.find("\"detail\":7,\"error\":\"stopline_release_superseded\"") != std::string::npos);
+    if (cause == ReleaseInterruption::DUPLICATE) CHECK(r.output.text.find("duplicate_id") != std::string::npos);
+    r.line("@8 stopline release");
+    for (unsigned i = 0; i < 250; ++i) r.tick();
+    CHECK(pin.run && pin.raises == raises + 1 && !r.wire.sentCount);
+}
 void wiredStopRetainsItsResult(bool fail) {
     Fixture r;
     struct Pin { bool fail; unsigned writes; } pin{false, 0};
@@ -948,6 +1038,13 @@ int main() {
     positionalAndDefaultConsoleDeadlines();
     queuedReadKeepsTheSelectedNodeWithoutMotion();
     retainedBoardRefusal();
+    rejectedStopStillDropsLine();
+    for (bool running : {false, true}) {
+        queuedReleaseNeedsNewIntent(ReleaseInterruption::DUPLICATE, running);
+        queuedReleaseNeedsNewIntent(ReleaseInterruption::STOP, running);
+        queuedReleaseNeedsNewIntent(ReleaseInterruption::TRIP, running);
+    }
+    queuedReleaseNeedsNewIntent(ReleaseInterruption::ALREADY_UNHEALTHY, false);
     wiredStopRetainsItsResult(false);
     wiredStopRetainsItsResult(true);
     queuedGroupKeepsItsOriginalMembers(false);

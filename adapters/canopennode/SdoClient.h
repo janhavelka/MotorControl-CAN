@@ -442,6 +442,14 @@ public:
      * occupied terminal/active storage and cleanup. No state or output is changed.
      */
     bool checkAdmission(uint8_t slot, const SdoTransfer& transfer, uint64_t nowUs) const;
+    /** Inspect only the local history used by checkDrain. No traffic or state change.
+     * @param[in] slot Configured channel.
+     * @param[in] index Object index of a candidate marker.
+     * @param[in] subindex Object subindex of that marker.
+     * @return True for a retained pair or the last completed pair. False for other pairs,
+     * invalid or unconfigured slots. A false result alone grants no permission to transmit.
+     */
+    bool drainPairExcluded(uint8_t slot, uint16_t index, uint8_t subindex) const;
     /** Check one drain marker for an unresolved route (DEC-3, amended by prompt 55).
      * The marker is one accepted upload whose object differs from every pair retained on
      * this route and from the last completed pair. All local TX must be retired. It settles

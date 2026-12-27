@@ -21,6 +21,11 @@ retires the host assignment while the physical evidence remains open.
 
 ## Next ready
 
+The [residual software audit](../../reports/residual_software_audit.md)
+covers the shared S2 runners, stop line, startup, recovery, bench grant
+ordering, installed consumer and storage. The read-only two-drive
+baseline used the existing image. It changes no qualification count.
+
 [P4](../../reports/P4.md#integrated-verification) passed all ten host exit
 tests, full GCC verification and firmware builds for `f736110d`. Remote
 CI remains deferred. A released-axis trial needs independent timestamps

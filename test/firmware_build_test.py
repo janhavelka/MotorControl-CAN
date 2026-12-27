@@ -814,7 +814,7 @@ class FirmwareBuildTests(unittest.TestCase):
 
     def test_all_excludes_the_blocked_arduino_s2_and_the_explicit_console_image(self):
         self.assertEqual(set(checker.ALL_TARGETS),
-                         {"arduino", "idf", "idf-s2", "idf-s2-optak", "s2", "component",
+                         {"arduino", "idf", "idf-stopline", "idf-s2", "idf-s2-optak", "s2", "component",
                           "storage-s2", "storage-s2-psram", "storage-s3", "storage-s3-psram"})
         self.assertEqual(checker.ARDUINO_BUILDS["arduino-s2"], ("probe_cli_s2_compile", "esp32s2"))
         # Every gate is selectable; all is the CI set, which the bench-only console image is not part of.
@@ -920,6 +920,32 @@ class FirmwareBuildTests(unittest.TestCase):
         """A resolved sdkconfig that satisfies values: UNDECLARED keys are left out."""
         return "".join(("# {} is not set\n".format(key) if value is checker.NOT_SET else "{}={}\n".format(key, value))
                        for key, value in values.items() if value != checker.UNDECLARED)
+
+    def test_stopline_fixture_checks_all_pins_and_stays_disabled(self):
+        project = "examples/probe_idf"
+        fixture = checker.sdkconfig_values(ROOT / project / "sdkconfig.stopline_compile")
+        self.assertEqual(fixture, checker.STOPLINE_FIXTURE)
+        self.assertEqual(fixture["CONFIG_MOTORCONTROLCAN_COMPILE_FIXTURE"], "y")
+        self.assertEqual(fixture["CONFIG_ESP_TASK_WDT_EN"], "y")
+        self.assertEqual(fixture["CONFIG_ESP_TASK_WDT_PANIC"], "y")
+        target = "idf-stopline"
+        spec = checker.SHARED_IDF_BUILDS[target]
+        good = self.sdkconfig_text(spec["sdkconfig"])
+        options = {"linked": "esp32s3", "compiler": "xtensa-esp32s3-elf-g++"}
+        result, runner, calls, sdk = self.run_shared_cli(target, good, **options)
+        self.assertEqual(result, 0, runner.summary.get("error"))
+        self.assertEqual(sdk.call_args.kwargs["target"], "esp32s3")
+        (args, kwargs), = calls
+        self.assertEqual(kwargs["target"], "esp32s3")
+        self.assertEqual(args[6], ["-DSDKCONFIG_DEFAULTS=" + ";".join(
+            (self.root / project / name).as_posix() for name in ("sdkconfig.defaults", "sdkconfig.stopline_compile"))])
+        self.assertEqual(runner.summary["firmware_targets"], {target: "esp32s3"})
+        for key in fixture:
+            with self.subTest(key=key):
+                wrong = good.replace(f"{key}={fixture[key]}\n", f"# {key} is not set\n")
+                result, runner, _, _ = self.run_shared_cli(target, wrong, **options)
+                self.assertEqual(result, 1)
+                self.assertIn(key, runner.summary["error"])
 
     def test_shared_s2_fixture_builds_probe_idf_for_s2_without_bench_or_smoke(self):
         spec = checker.SHARED_IDF_BUILDS["idf-s2"]

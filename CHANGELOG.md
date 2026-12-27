@@ -17,6 +17,15 @@ distinguishes host checks from physical observations.
 
 ### Added
 
+- The `reuse` query reports `marker_pairs_exhausted` independently of the
+  route's stopped flag. The S3 compile fixture checks fitted stop pins.
+- A queued `stopline release` must still refer to the same healthy STOP.
+  A later STOP or trip supersedes it. Duplicate and malformed group stops
+  still drop the fitted line. Failed clock reads withhold the watchdog pulse.
+- Startup preserves unread notifications and peer stop requests. Node
+  supervision discards stale presence and fault evidence after recovery.
+  The one-shot S2 bench mapping now reserves grants above prior work.
+
 - The shared S2 runners accept the firmware reset reason after the inactive
   banner. They retain the diagnostic, enforce the original readiness deadline
   and reject extra output before sending a command.

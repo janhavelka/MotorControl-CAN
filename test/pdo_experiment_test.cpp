@@ -1227,6 +1227,45 @@ void continuationAfterHigherExperimentIds() {
     E::refreshExperimentIds(r.services, 2, operation, grant);
     CHECK(operation == UINT32_MAX && grant == UINT32_MAX);
 }
+void mapAfterRawInventory() {
+    Rig r;
+    E::RawEvidence raw(r.owner, r.services);
+    r.wire.raw = &raw;
+    E::RawEvidencePlan inventory;
+    inventory.review = r.plan().review;
+    inventory.review.plan.id = 8000;
+    inventory.slot = 0;
+    inventory.inventory = E::RawEvidenceInventory::PDO_RECORD;
+    inventory.firstAuthorizationId = 10001;
+    CHECK(raw.begin(inventory, r.now) == E::EvidenceAdmission::ACCEPTED);
+    for (unsigned turn = 0; turn < 100 && !raw.record()->terminal; ++turn) {
+        r.turn(r.now + 1);
+        CHECK(raw.service(r.now));
+    }
+    CHECK(raw.record()->terminal && raw.record()->failure == E::RawEvidenceFailure::NONE);
+    CHECK(raw.record()->terminalCount == 9 && raw.release());
+    r.wire.raw = nullptr;
+    uint32_t previous = 0, grant = 0;
+    CHECK(r.services.lastExperiment(0, grant, previous) && previous == 8000 && grant == 10009);
+    const unsigned transmitted = r.wire.transmitted;
+    uint32_t operation = previous, first = UINT32_MAX - 22;
+    CHECK(!E::reserveRawExperimentIds(r.services, 1, operation, first, 24));
+    CHECK(operation == previous && first == UINT32_MAX - 22 && r.wire.transmitted == transmitted);
+    first = 3000; // Former fixed grant. It cannot authorize the next upload.
+    CHECK(E::reserveRawExperimentIds(r.services, 1, operation, first, 24));
+    CHECK(operation == previous + 1 && first == grant + 1);
+    auto plan = r.plan();
+    plan.review.plan.id = operation;
+    plan.firstAuthorizationId = first;
+    CHECK(r.experiment.beginWithServiceAge(plan, r.now) == E::EvidenceAdmission::ACCEPTED);
+    r.wire.now = r.now + 1;
+    r.wire.heartbeat(0x7f, 1);
+    r.turn(r.now + 1);
+    r.finish();
+    CHECK(r.experiment.record()->failure == E::PdoExperimentFailure::NONE);
+    CHECK(r.experiment.record()->terminalCount == 24 && r.wire.downloads[1] == 6);
+    CHECK(r.services.lastExperiment(0, grant, previous) && previous == operation + 1 && grant == first + 23);
+}
 void rawContinuationAfterAnotherProducer() {
     Rig r;
     r.startTransmission(2, L::Tpdo1TransmissionTypeRaw::RAW_1, 9000);
@@ -1368,6 +1407,7 @@ int main() {
     serviceAgeOnlyForAdmission();
     transmissionExperimentAndRestoration();
     continuationAfterHigherExperimentIds();
+    mapAfterRawInventory();
     rawContinuationAfterAnotherProducer();
     transmissionExperimentRefusalsAndUnknownEffects();
     std::printf("pdo_experiment_test: %u checks passed\n", checks);

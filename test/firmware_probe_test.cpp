@@ -804,6 +804,10 @@ void boardChecks() {
         CHECK(E::firmwareSystemPin(E::FirmwareTarget::ESP32S2, gpio) == flash);
         CHECK(E::firmwareSystemPin(E::FirmwareTarget::ESP32S3, gpio) == (flash || gpio == 43));
         CHECK(!E::firmwareSystemPin(E::FirmwareTarget::UNSPECIFIED, gpio));
+        const bool sharedStrap = gpio == 0 || gpio == 45 || gpio == 46;
+        CHECK(E::firmwareStrappingPin(E::FirmwareTarget::ESP32S2, gpio) == sharedStrap);
+        CHECK(E::firmwareStrappingPin(E::FirmwareTarget::ESP32S3, gpio) == (sharedStrap || gpio == 3));
+        CHECK(!E::firmwareStrappingPin(E::FirmwareTarget::UNSPECIFIED, gpio));
     }
     using K = E::FirmwareConfigCheck;
     E::FirmwareConfig cfg;

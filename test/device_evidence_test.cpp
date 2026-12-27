@@ -530,6 +530,29 @@ void failedEvidenceAndNoReplay() {
         }
     CHECK(rawStale && stale.evidence.release());
 }
+void identityAfterExperimentGrant() {
+    Rig rig(E::EvidenceEnvironment::DEVICE);
+    rig.wire.identityFields = measured;
+    auto review = rig.experiment();
+    review.plan.options.identityWidths = L::IdentityWidths::MEASURED_U8;
+    const auto& plan = review.plan;
+    L::ReadContext earlier;
+    CHECK(L::prepareIdentity(earlier, plan.target, 9000, 0, plan.deadlineUs, plan.options));
+    L::PreparedRead work;
+    CHECK(L::nextRead(earlier, 0, work) && work.ready);
+    work.transfer.readEffect = C::SdoReadEffect::UNQUALIFIED;
+    CHECK(rig.services.authorizeUploadExperiment(0, work.transfer, plan.target.nodeGeneration, 12000, 0));
+    rig.services.clearUploadExperiment(0);
+    review.plan.id = 9001;
+    CHECK(rig.evidence.requestExperiment(review, 0) == E::EvidenceAdmission::ACCEPTED);
+    rig.finish();
+    const auto& result = *rig.evidence.record();
+    CHECK(result.experimental && result.read.state == M::ReadState::SUCCEEDED);
+    CHECK(result.terminalCount == 9 && rig.wire.transmitted == 9 && !result.evidenceLost);
+    // The typed identity path does not consume, reset or replay the earlier raw grant.
+    uint32_t grant = 0, operation = 0;
+    CHECK(rig.services.lastExperiment(0, grant, operation) && grant == 12000 && operation == 9000);
+}
 void experimentsInterruptAndReset() {
     Rig rig(E::EvidenceEnvironment::DEVICE);
     rig.wire.mode = Wire::Mode::SILENT;
@@ -1138,6 +1161,7 @@ int main() {
     passiveAndAdmission();
     exactSuccessAndRetention();
     failedEvidenceAndNoReplay();
+    identityAfterExperimentGrant();
     experimentsInterruptAndReset();
     interruptAfterReplyAndControllerLoss();
     stateAndScope();

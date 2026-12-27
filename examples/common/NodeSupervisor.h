@@ -115,7 +115,7 @@ struct NodeStatus {
     bool attemptKnown = false; ///< lastAttemptUs is valid, including zero.
     bool successKnown = false; ///< lastSuccessUs is valid, including zero.
     bool errorKnown = false; ///< lastErrorUs is valid, including zero.
-    bool seenKnown = false; ///< lastSeenUs applies to the current evidence generation.
+    bool seenKnown = false; ///< Last observation is known. A frozen display can predate the current generation.
     bool notObserved = false; ///< A bus-level fault freezes this row.
     bool stale = false; ///< Current affirmative evidence exceeds the configured age.
     bool fault = false; ///< An explicit drive or emergency fault is currently observed.
@@ -158,6 +158,7 @@ struct NodeSupervisorSlot {
     uint8_t eventsSeen = 0;
     bool pending = false, responseSeen = false, heartbeatSeen = false, bootSeen = false;
     bool heartbeatExpired = false, managed = false, probeKnown = false;
+    bool resetOnResume = false; // Discard frozen presence after a binding or generation change.
     /** @endcond */
 };
 /** Single-worker reference policy. It never schedules a second task or consumes CAN frames. */

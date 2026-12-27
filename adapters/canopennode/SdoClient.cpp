@@ -469,6 +469,15 @@ bool SdoClient::retainedFrame(const Channel& c, const Frame& f) {
 bool SdoClient::checkAdmission(uint8_t slot, const SdoTransfer& work, uint64_t now) const {
     return slot < CHANNELS && !channels_[slot].unresolved && checkWork(slot, work, now);
 }
+bool SdoClient::drainPairExcluded(uint8_t slot, uint16_t index, uint8_t subindex) const {
+    if (slot >= CHANNELS || !channels_[slot].configured) return false;
+    const Channel& c = channels_[slot];
+    if (c.lastCompletedValid && c.lastCompleted.index == index && c.lastCompleted.subindex == subindex)
+        return true;
+    for (uint8_t i = 0; i < c.retainedCount; ++i)
+        if (c.retained[i].index == index && c.retained[i].subindex == subindex) return true;
+    return false;
+}
 bool SdoClient::checkDrain(uint8_t slot, const SdoTransfer& work, const SdoDrainPremises& premises,
                            uint64_t now) const {
     if (slot >= CHANNELS || !premises.soleClient || !premises.orderedServer ||
@@ -479,10 +488,7 @@ bool SdoClient::checkDrain(uint8_t slot, const SdoTransfer& work, const SdoDrain
         work.readEffect != SdoReadEffect::ACCEPTED_UNQUALIFIED ||
         work.uploadSize != SdoUploadSize::EXACT || work.allowSegmentedUpload || work.size > 4 ||
         c.requalifications == UINT32_MAX) return false;
-    if (c.lastCompletedValid && c.lastCompleted.index == work.index &&
-        c.lastCompleted.subindex == work.subindex) return false;
-    for (uint8_t i = 0; i < c.retainedCount; ++i)
-        if (c.retained[i].index == work.index && c.retained[i].subindex == work.subindex) return false;
+    if (drainPairExcluded(slot, work.index, work.subindex)) return false;
     const int anchor = networkAnchor(slot);
     return anchor < 0 || !channels_[anchor].network.exhausted;
 }

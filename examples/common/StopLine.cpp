@@ -24,7 +24,12 @@ bool StopLine::configured() const noexcept {
     return config_.pulseHalfPeriodUs && config_.tripGapUs > config_.pulseHalfPeriodUs;
 }
 
+void StopLine::invalidateRelease() noexcept {
+    if (status_.stopGeneration != UINT64_MAX) ++status_.stopGeneration;
+}
+
 Status StopLine::write(bool run, uint64_t nowUs) noexcept {
+    if (!run) invalidateRelease(); // Even a failed or repeated STOP supersedes a queued release.
     if (!status_.timed || nowUs > status_.latestUs)
         status_.latestUs = nowUs;
     status_.timed = true;
@@ -65,8 +70,10 @@ Status StopLine::stop(StopLineCause cause, uint64_t nowUs) noexcept {
 }
 
 void StopLine::trip(StopLineCause cause, uint64_t nowUs) noexcept {
-    if (status_.state != StopLineState::RELEASED)
+    if (status_.state != StopLineState::RELEASED) {
+        invalidateRelease();
         return; // Already latched, or UNKNOWN and rewritten by service(); the first cause is kept.
+    }
     status_.trips = increment(status_.trips);
     (void)stop(cause, nowUs);
 }
@@ -78,7 +85,8 @@ Status StopLine::release(uint64_t nowUs) noexcept {
         return refuse(Err::INVALID_CONFIG, StopLineRefusal::NOT_STOPPED, "release needs a written stop first");
     if (!status_.serviced || !status_.healthy)
         return refuse(Err::INVALID_CONFIG, StopLineRefusal::UNHEALTHY, "release needs a healthy service");
-    if (nowUs < status_.latestUs || (config_.tripGapUs && nowUs - evidenceUs() >= config_.tripGapUs))
+    if (nowUs < status_.latestUs ||
+        (config_.tripGapUs ? nowUs - evidenceUs() >= config_.tripGapUs : nowUs != status_.lastServiceUs))
         return refuse(Err::INVALID_CONFIG, StopLineRefusal::TIME, "earlier than a previous call, or evidence too old");
     if (pins_.writePulse && status_.pulseRun < 3)
         return refuse(Err::INVALID_CONFIG, StopLineRefusal::PULSE, "watchdog pulse has not run two edges");
@@ -87,8 +95,10 @@ Status StopLine::release(uint64_t nowUs) noexcept {
         const Status read = pins_.readPermit(pins_.context, permit);
         status_.permitKnown = bool(read);
         status_.permit = read && permit;
-        if (!status_.permit)
+        if (!status_.permit) {
+            invalidateRelease();
             return refuse(Err::INVALID_CONFIG, StopLineRefusal::PERMIT, "permit readback does not allow run");
+        }
     }
     const Status raised = write(true, nowUs);
     if (raised) {

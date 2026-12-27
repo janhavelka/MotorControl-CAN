@@ -51,7 +51,8 @@ enum class StopLineRefusal : int32_t {
     UNHEALTHY,          ///< release() before a service, or the last service reported unhealthy.
     TIME,               ///< release() earlier than a previous call, or the trip gap after the last edge or service.
     PULSE,              ///< release() before two pulse edges after the baseline write.
-    PERMIT              ///< release() with the permit readback failed or at stop.
+    PERMIT,             ///< release() with the permit readback failed or at stop.
+    STALE_REQUEST       ///< Queued release predates a stop or trip, or has no usable generation.
 };
 /** Platform hooks; the board configuration maps logical levels to pins and electrical levels.
  * Each call is bounded and nonblocking. A failed write leaves its output level uncertain. */
@@ -72,8 +73,8 @@ struct StopLineConfig {
      * Required, greater than pulseHalfPeriodUs, and no longer than the chip's minimum timeout (1.00 s
      * for SP706R), so a chip timeout is always latched by the firmware before edges resume. Edges come
      * at services: keep pulseHalfPeriodUs plus the longest normal owner turn below it, or healthy turns
-     * trip. Without a pulse: a service gap at least this long latches STOP; zero disables the check,
-     * and then release() accepts the last healthy service at any age. */
+     * trip. Without a pulse, zero disables automatic gap trips. In that case release() needs
+     * a healthy service at the same supplied time. */
     uint64_t tripGapUs = 0;
 };
 /** Owned status snapshot. */
@@ -85,6 +86,8 @@ struct StopLineStatus {
     MotorControlCAN::Status lastWrite; ///< Last RUN write result (after a failed release, its stop write).
     uint32_t trips = 0;          ///< Stops of a released line not asked for (gap, health, readback,
                                  ///< pulse, time); saturates. An application watches it.
+    uint64_t stopGeneration = 0; ///< Advances on each STOP attempt and trip, even while stopped.
+                                 ///< UINT64_MAX is exhausted and cannot authorize a queued release.
     bool serviced = false;       ///< service() has run once.
     uint64_t lastServiceUs = 0;  ///< Its last supplied time.
     bool healthy = false;        ///< Health reported at the last service.
@@ -129,9 +132,18 @@ class StopLine {
      * Refused unless STOPPED after a successful write, time not earlier than any previous call, the
      * last service healthy and, with a trip gap, the last edge (or service) younger than it, with a
      * pulse two edges after its baseline, and with a readback the permit read now at run. A failed RUN
-     * write is followed by a stop write. Call it after this turn's service(), so its health is current.
+     * write is followed by a stop write. Without a trip gap, supply this turn's service() timestamp.
      * @param nowUs Supplied time. @return OK when RELEASED; otherwise the refusal or write failure. */
     MotorControlCAN::Status release(uint64_t nowUs) noexcept;
+    /** Capture the current STOP for a queued release without touching GPIOs.
+     * @return UINT64_MAX when the line lacks a qualified stop or the counter is exhausted.
+     * Otherwise compare the value with status().stopGeneration at dispatch. A match still
+     * requires release() to check current time, health, edges and permit. */
+    uint64_t releaseGeneration() const noexcept {
+        return status_.state == StopLineState::STOPPED && status_.driven && status_.healthy &&
+               (!pins_.writePulse || status_.pulseRun >= 3) && (!pins_.readPermit || status_.permit)
+                   ? status_.stopGeneration : UINT64_MAX;
+    }
     /** One turn from the owner task, with a fresh time, before work that can take long: checks time
      * and edge age, then health, then the readback, rewrites stop when UNKNOWN, then toggles the pulse
      * when due (healthy and not UNKNOWN only; the baseline write after the pulse stopped is immediate).
@@ -147,6 +159,7 @@ class StopLine {
   private:
     MotorControlCAN::Status write(bool run, uint64_t nowUs) noexcept;
     void enter(StopLineState state, uint64_t nowUs) noexcept;
+    void invalidateRelease() noexcept;
     void trip(StopLineCause cause, uint64_t nowUs) noexcept;
     uint64_t evidenceUs() const noexcept;
     StopLinePins pins_;

@@ -285,22 +285,26 @@ void NodeSupervisor::sample(unsigned slot, const CanRuntimeStatus& runtime, bool
         row.managed = false;
         row.heartbeatExpired = true;
         row.sinceUs = now;
-        if (!frozen) {
-            s.seenKnown = s.stale = s.fault = false;
-            s.consecutiveMisses = 0;
-        }
+        row.resetOnResume = true;
+    }
+    // Keep the last display during a bus outage. A frozen sample already updated
+    // the binding, so comparing only this turn's generation would miss the change.
+    const bool resetPresence = row.resetOnResume && !frozen;
+    if (resetPresence) {
+        row.resetOnResume = false;
+        s.seenKnown = s.stale = s.fault = false;
+        s.consecutiveMisses = 0;
     }
     s.binding = binding ? *binding : M::Binding();
     s.nodeGeneration = node ? node->route.generation : 0;
     if (!enabled) transition(slot, Presence::DISABLED, SupervisorCause::NONE, now);
     else if (s.presence == Presence::DISABLED) transition(slot, Presence::UNKNOWN, SupervisorCause::NONE, now);
     s.notObserved = frozen;
-    if (!binding) {
-        if (enabled && resetIdentity && !frozen) transition(slot, Presence::UNKNOWN, SupervisorCause::NONE, now);
+    O::Health h;
+    if (!binding || !owner_.health(*binding, h)) {
+        if (enabled && resetPresence) transition(slot, Presence::UNKNOWN, SupervisorCause::NONE, now);
         return;
     }
-    O::Health h;
-    if (!owner_.health(*binding, h)) return;
     row.active.responseTimeoutUs = h.timing.responseTimeoutUs;
     row.active.reusePolicy = h.reusePolicy;
     s.acceptedCorrelation = h.acceptedCorrelation;
@@ -315,8 +319,11 @@ void NodeSupervisor::sample(unsigned slot, const CanRuntimeStatus& runtime, bool
     const uint32_t misses = increase(h.noResponseGeneration, row.noResponses);
     const bool response = newer(h.lastResponseKnown, h.lastResponseUs, row.responseSeen, row.responseUs);
     const bool heartbeat = newer(h.lastHeartbeatKnown, h.lastHeartbeatUs, row.heartbeatSeen, row.heartbeatUs);
-    const bool boot = newer(h.lastBootUpKnown, h.lastBootUpUs, row.bootSeen, row.bootUs);
-    if (enabled && resetIdentity && !boot && !frozen) transition(slot, Presence::UNKNOWN, SupervisorCause::NONE, now);
+    // A boot observed before a later recovery cannot establish presence after it.
+    const bool boot = newer(h.lastBootUpKnown, h.lastBootUpUs, row.bootSeen, row.bootUs) &&
+                      node && node->nmtTime.present && node->nmtTime.generation == s.nodeGeneration &&
+                      h.lastBootUpUs >= node->boundaryUs;
+    if (enabled && resetPresence && !boot) transition(slot, Presence::UNKNOWN, SupervisorCause::NONE, now);
     const uint32_t emcys = node ? increase(node->emcyCount, row.emcys) : 0;
     baseline(row, h);
     row.heartbeatSeen = h.lastHeartbeatKnown;
@@ -330,6 +337,7 @@ void NodeSupervisor::sample(unsigned slot, const CanRuntimeStatus& runtime, bool
     }
     const bool emcyCurrent = node && node->emcyTime.present && node->emcyTime.generation == s.nodeGeneration;
     const bool runtimeFault = slot < CAN_RUNTIME_AXES && runtime.axes[slot].configured &&
+                              runtime.axes[slot].nodeGeneration == s.nodeGeneration &&
                               M::sameBinding(runtime.axes[slot].binding, s.binding) && runtime.axes[slot].fault;
     s.fault = runtimeFault || (emcyCurrent && node->emcy.errorCode);
     // Retired grouping owns physical SDO attempts and drain markers until it publishes its single terminal.
@@ -343,6 +351,10 @@ void NodeSupervisor::sample(unsigned slot, const CanRuntimeStatus& runtime, bool
     unsigned count = 0;
     const auto observe = [&](Observation::Kind kind, uint64_t at, uint32_t occurrences) {
         if (!occurrences || (node && at < node->boundaryUs)) return;
+        // A service reply must follow a strict boundary. A boot can establish that boundary itself.
+        const bool service = kind == Observation::RESPONSE || kind == Observation::OK ||
+                             kind == Observation::ERROR || kind == Observation::MISS;
+        if (service && node && node->strictBoundary && at == node->boundaryUs) return;
         unsigned i = count++;
         while (i && batch[i - 1].at > at) {
             batch[i] = batch[i - 1];

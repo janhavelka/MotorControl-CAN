@@ -263,7 +263,9 @@ void releasedTripWithFailedStop() {
 void timeAcrossCalls() {
     scenario = "time earlier than any previous call trips or refuses";
     Board b;
-    E::StopLine line(pins(b, false, false), E::StopLineConfig());
+    E::StopLineConfig config;
+    config.tripGapUs = 100;
+    E::StopLine line(pins(b, false, false), config);
     CHECK(line.begin(0) && line.service(100, true));
     CHECK(line.release(110) && b.run);
     CHECK(line.service(105, true) && !b.run && line.status().cause == E::StopLineCause::TIME);
@@ -273,6 +275,45 @@ void timeAcrossCalls() {
     const unsigned raises = b.runRaises;
     CHECK(refusal(line.release(150)) == int32_t(E::StopLineRefusal::TIME));
     CHECK(b.runRaises == raises);
+}
+void releaseWithoutGapNeedsCurrentHealth() {
+    scenario = "without a configured age limit, a past service cannot authorize RUN";
+    Board b;
+    E::StopLine line(pins(b, false, false), E::StopLineConfig());
+    CHECK(line.begin(1) && line.service(2, true));
+    CHECK(refusal(line.release(3)) == int32_t(E::StopLineRefusal::TIME));
+    CHECK(!b.run && !b.runRaises);
+    // The ESP owner rechecks a healthy no-gap line at command dispatch in the same pass.
+    CHECK(line.service(3, true, false) && line.release(3) && b.run);
+    CHECK(line.stop(E::StopLineCause::REQUEST, 4));
+    CHECK(refusal(line.release(4)) == int32_t(E::StopLineRefusal::TIME));
+    CHECK(!b.run && b.runRaises == 1);
+}
+void queuedReleaseGeneration() {
+    scenario = "STOP attempts and failed permit samples supersede queued RUN";
+    Board b;
+    E::StopLine line(pins(b), timing());
+    CHECK(line.begin(0) && line.service(0, true));
+    CHECK(line.releaseGeneration() == UINT64_MAX); // No two WDI edges yet.
+    const auto now = warm(line, HALF);
+    const auto first = line.releaseGeneration();
+    CHECK(first != UINT64_MAX);
+    b.permit = false;
+    CHECK(line.service(now, true) && line.releaseGeneration() == UINT64_MAX);
+    b.permit = true;
+    CHECK(line.service(now, true) && line.releaseGeneration() != first);
+    const auto next = line.releaseGeneration();
+    b.runFails = true;
+    CHECK(!line.stop(E::StopLineCause::GROUP_STOP, now));
+    CHECK(line.status().stopGeneration != next && line.releaseGeneration() == UINT64_MAX);
+    b.runFails = false;
+    const auto later = warm(line, now);
+    CHECK(line.releaseGeneration() != UINT64_MAX && !b.runRaises);
+    // Seed the last usable generation on the non-const test object.
+    const_cast<E::StopLineStatus&>(line.status()).stopGeneration = UINT64_MAX - 1;
+    CHECK(line.stop(E::StopLineCause::REQUEST, later) && line.releaseGeneration() == UINT64_MAX);
+    CHECK(line.stop(E::StopLineCause::REQUEST, later) && line.releaseGeneration() == UINT64_MAX);
+    CHECK(!line.status().trips && !b.runRaises);
 }
 void edgeAge() {
     scenario = "an old last edge trips although each service gap is short";
@@ -317,6 +358,8 @@ int main() {
     begunUnknown();
     releasedTripWithFailedStop();
     timeAcrossCalls();
+    releaseWithoutGapNeedsCurrentHealth();
+    queuedReleaseGeneration();
     edgeAge();
     names();
     std::printf("stop line: %u checks passed\n", checks);

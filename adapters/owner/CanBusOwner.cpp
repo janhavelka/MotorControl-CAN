@@ -349,6 +349,16 @@ bool CanBusOwner::sdoReuse(const Binding& binding, SdoReuse& output) const noexc
     output = resync_[c].reuse;
     return true;
 }
+bool CanBusOwner::markerPairsExhausted(const Binding& binding) const noexcept {
+    const int c = channel(binding);
+    if (c < 0 || !services_.unresolved(uint8_t(c))) return false;
+    const auto& reuse = resync_[c].reuse;
+    for (unsigned i = 0; i < reuse.markerCount; ++i) {
+        const auto& marker = reuse.markers[i];
+        if (!services_.drainPairExcluded(uint8_t(c), marker.index, marker.subindex)) return false;
+    }
+    return true;
+}
 bool CanBusOwner::reacceptReuse(const Binding& binding, uint64_t now) noexcept {
     const int c = channel(binding);
     if (entered_ || c < 0 || now < lastUs_ || resync_[c].reuse.policy == SdoReusePolicy::NONE)

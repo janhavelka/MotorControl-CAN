@@ -126,6 +126,7 @@ jobs:
         run: |
           . .build/esp-idf/export.sh
           python scripts/check_firmware.py --target idf --build-dir .build/firmware-idf
+          python scripts/check_firmware.py --target idf-stopline --build-dir .build/firmware-idf-stopline
           python scripts/check_firmware.py --target idf-s2 --build-dir .build/firmware-idf-s2
           python scripts/check_firmware.py --target idf-s2-optak --build-dir .build/firmware-idf-s2-optak
           python scripts/check_firmware.py --target s2 --build-dir .build/firmware-s2
@@ -148,6 +149,9 @@ jobs:
             .build/firmware-idf/**/*.json
             .build/firmware-idf/**/*.elf
             .build/firmware-idf/**/*.bin
+            .build/firmware-idf-stopline/**/*.log
+            .build/firmware-idf-stopline/**/*.json
+            .build/firmware-idf-stopline/**/sdkconfig
             .build/firmware-idf-s2/**/*.log
             .build/firmware-idf-s2/**/*.json
             .build/firmware-idf-s2/**/*.elf

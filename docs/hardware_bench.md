@@ -1109,10 +1109,11 @@ operation numbering started below `K`'s. Each route now raises its sessions abov
 granted operation at admission and draws its grant identity above the channel's last one, and the
 image continues the `K` and `H` counters from the channel's last grant (above).
 Raw inventories and PDO `R`/`W` use `reserveRawExperimentIds`. The typed
-`E` path also accounts for earlier grants. The `m` plan still starts at
-authorization 3000, so earlier work can leave that range unusable.
-Check `m` and `DeviceEvidence` separately after a route on the same node
-([S15](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/backlog.md#runners-timing-and-memory)).
+`E` path also accounts for earlier grants. The one-shot `m` plan now reserves
+24 consecutive grants on node 1 above prior work and room for both operations.
+It refuses if either range cannot fit. Only admission advances the local
+counters. Typed identity reads through `DeviceEvidence` leave the raw grant
+unchanged. See the [S15 regression and live limits](reports/residual_software_audit.md#bench-grants).
 
 `trial-abort` sends `A`: a local withdrawal, with no stop sent. A request on its way settles first,
 an active enable ends through `cancelEnable`, an active move through `cancelMove` and an active clear

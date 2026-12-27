@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "CanRuntimeMotion.h"
+#include "ApplicationIo.h"
 #include "HeadlessJob.h"
 #include "ProbeConsoleText.h"
 #include <cstring>
@@ -140,6 +141,8 @@ void CanRuntimeMotion::submitLine(const ConsoleLine& line, const char* bytes, si
         }
     }
     const auto reject = [&](const char* reason) {
+        if (c.priority == CanPriority::GROUP_STOP)
+            console_.dropRefusedStop(line, now);
         const auto drops = console_.stats_.outputDropped;
         console_.error(line.id, line.json, name, reason, c.priority != CanPriority::ORDINARY);
         if (console_.stats_.outputDropped != drops) canRuntimeNoteOutputLoss(ingress_, true);
@@ -207,6 +210,11 @@ void CanRuntimeMotion::submitLine(const ConsoleLine& line, const char* bytes, si
     receiver->id = assigned;
     receiver->estimatedChannel = estimatedChannel;
     textOwners_[slot] = assigned.token;
+    if (slot < ORDINARY_LINES && is(name, "stopline") && is(first, "release")) {
+        // A release cannot acquire a line or wait out failed health or a pressed stop button.
+        releaseGeneration_[slot] = console_.stopLine_ && (!console_.boardIo_ || console_.boardIo_->stopButtonClear())
+            ? console_.stopLine_->releaseGeneration() : UINT64_MAX;
+    }
     receiver->json = line.json;
     if (row) {
         receiver->name = row->name;
@@ -343,15 +351,26 @@ bool CanRuntimeMotion::startLine(const CanCommand& c, Line& pending, ConsoleLine
     }
     const char* blocked = !console_.startupAllowsDispatch(c, &line) ? "startup_check_required" :
         board_.check ? board_.check(board_.context, c, &line, now, out.guardUs) : nullptr;
+    // Compare after the board guard and any deferral. Ingress and STOP may share a timestamp.
+    if (!blocked && console_.stopLine_ && line.count == 2 && is(name, "stopline") && is(line.token(1), "release") &&
+        (slot >= ORDINARY_LINES || releaseGeneration_[slot] == UINT64_MAX ||
+         releaseGeneration_[slot] != console_.stopLine_->status().stopGeneration)) {
+        out.outcome = CanOutcome::REFUSED;
+        out.status = M::Status(M::Err::INVALID_CONFIG, int32_t(StopLineRefusal::STALE_REQUEST),
+                               "stopline_release_superseded");
+        return true;
+    }
     const auto drops = console_.stats_.outputDropped;
     pending.dispatched = true;
     textOwners_[slot] = 0;
     console_.dispatchError_ = false;
     lineStopExecuted_ = false;
     const uint32_t previous = console_.nextOperation_;
-    if (blocked) console_.error(line.id, line.json, name, blocked, false, M::Err::INVALID_CONFIG, 0,
-                                out.guardUs ? blocked : nullptr, out.guardUs);
-    else {
+    if (blocked) {
+        console_.dropRefusedStop(line, now);
+        console_.error(line.id, line.json, name, blocked, false, M::Err::INVALID_CONFIG, 0,
+                       out.guardUs ? blocked : nullptr, out.guardUs);
+    } else {
         console_.queuedUs_ = now - c.submittedUs;
         console_.queuedDeadlineUs_ = c.deadlineUs;
         console_.executingLine_ = c.id;

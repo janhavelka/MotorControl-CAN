@@ -124,6 +124,7 @@ It does not fetch remote pages.
 | Arduino firmware compile | `python scripts/check_firmware.py --target arduino` | Explicit SDK gate and Arduino CI job; PlatformIO 6.1.19, pioarduino 55.03.311 / Arduino 3.3.11 / IDF 5.5.5; S3 fixture ELF/BIN, `xtensa-esp32s3-elf-` compiler and the exact checkout compiler inputs (inventory, core, `examples/probe_cli/main.cpp`) |
 | Arduino S2 firmware compile | `python scripts/check_firmware.py --target arduino-s2` | **Blocked**, not part of `all` or CI: the pinned `framework-arduinoespressif32-libs` esp32s2 `sdkconfig` enables the UART0 console (`CONFIG_ESP_CONSOLE_UART`), which the S2 platform's exclusive-UART0 guard refuses. Reports status `blocked` on that guard and fails otherwise ([firmware guide](firmware_examples.md)) |
 | Native-IDF standalone firmware, S3 | `python scripts/check_firmware.py --target idf` | Explicit SDK gate and IDF CI job; original source hashes, exact IDF 5.5.5, S3 ELF/BIN, target, compiler, resolved `sdkconfig` (8 MB flash, console none, no PSRAM component) and exact checkout compiler inputs |
+| S3 fitted stop-line compile fixture | `python scripts/check_firmware.py --target idf-stopline` | Checks resolved RUN, WDI and permit macros, pin assertions and the task-watchdog panic branch in linked firmware. The synthetic board leaves CAN disabled and installs no GPIO assignments. |
 | Native-IDF standalone firmware, S2 fixture | `python scripts/check_firmware.py --target idf-s2` | Explicit SDK gate and IDF CI job; the same shared application for esp32s2: 4 MB DIO, UART0 platform, no smoke or bench source |
 | Shared S2 OPTAK image with the smoke hook | `python scripts/check_firmware.py --target idf-s2-optak` | Explicit SDK gate and IDF CI job; every board and smoke value of `sdkconfig.optak_s2*`, `FirmwareSmoke.cpp` compiled, no bench source. A linked image is not a smoke result |
 | Special S2 bench image | `python scripts/check_firmware.py --target s2` | Explicit SDK gate and IDF CI job; esp32s2 target, compiler and resolved `sdkconfig`, bench entry and raw collector, exact checkout inputs outside `examples/s2_bench` |
@@ -171,7 +172,7 @@ quick checks listed above. Full success still establishes host evidence only.
 arguments, bounded subprocesses and nonzero unavailable/failure results. Native
 quick/full remain SDK-free. The workflow defines separate Arduino and IDF compile
 and link jobs. `check_firmware.py --target all` covers `arduino`,
-`idf`, `idf-s2`, `idf-s2-optak`, `s2`, `component` and the four `storage` builds
+`idf`, `idf-stopline`, `idf-s2`, `idf-s2-optak`, `s2`, `component` and the four `storage` builds
 (S2 and S3 with and without PSRAM). Run the two `check_bus_firmware.py`
 consumer builds separately. `arduino-s2` remains blocked and
 `idf-s2-optak-console` is an explicit bench image outside `all`.
