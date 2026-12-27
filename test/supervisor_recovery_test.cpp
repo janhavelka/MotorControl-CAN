@@ -440,6 +440,88 @@ void unresolvedRouteProbe() {
     // so further work follows the application's next explicit selection.
     CHECK(node.acceptedCorrelation && ordinary() == sent && !f.drive.words && !f.drive.edges);
 }
+void runtimeResponseAfterBoot() {
+    scenario = "runtime presence requires a capture after the boot boundary";
+    Fixture f;
+    f.keepQuarantine();
+    f.later(frame(0x701, 1));
+    f.tick();
+    const uint64_t boundary = f.now;
+    CHECK(f.services.node(0)->strictBoundary && f.services.node(0)->boundaryUs == boundary);
+    const auto reply = OwnerRig::uploadReply4(0x581, 0x1000, 0, 1);
+    f.wire.push(reply, boundary, f.owner.controllerEpoch());
+    f.tick();
+    const auto stale = E::canRuntimeStatus(f.ingress).axes[0];
+    CHECK(stale.responseUs == f.now && !stale.responseKnown);
+    f.later(reply);
+    f.tick();
+    const auto current = E::canRuntimeStatus(f.ingress).axes[0];
+    CHECK(current.responseKnown && current.responseUs == f.now);
+    CHECK(f.services.unresolved(0) && !f.wire.sentCount);
+}
+void exhaustedProbeSchedule() {
+    scenario = "a due probe cannot send an excluded marker or bypass Stopped";
+    Fixture f;
+    auto p = *f.nodes.policy(0);
+    p.probeIntervalUs = 80 * TICK;
+    p.responseTimeoutUs = 10000;
+    f.set(p);
+    const auto binding = f.live.channel.binding;
+    O::SdoReuse reuse;
+    reuse.markerCount = 3; // The lost read and three lost markers fill the retained list.
+    CHECK(f.owner.setSdoReuse(binding, reuse, f.now));
+    const auto& node = *f.nodes.status(0);
+    f.drive.answer = false;
+    CHECK(f.settle(f.send(E::CanCommandKind::READ_STATE)).outcome == E::CanOutcome::FAILED);
+    for (unsigned i = 0; i < 1000 && node.misses < 4; ++i) f.tick();
+    CHECK(node.misses == 4 && node.presence == E::Presence::DEGRADED && !node.reuseStopped);
+    CHECK(f.owner.markerPairsExhausted(binding) && f.wire.sentCount == 8);
+    CHECK(uploadAt(f, 2, 0x1000) && uploadAt(f, 4, 0x1018, 1) && uploadAt(f, 6, 0x1018, 2));
+    CHECK(f.sentAt[6] - f.sentAt[4] == p.probeIntervalUs);
+    for (unsigned i = 0; i < 8; i += 2) {
+        const auto& request = f.wire.sent[i];
+        CHECK(request.id == 0x601 && request.data[0] == 0x40);
+        CHECK(OwnerRig::isTimeoutAbort(f.wire.sent[i + 1], 0x601,
+                                      frameIndex(request), request.data[3]));
+    }
+
+    f.drive.answer = true;
+    auto heartbeat = frame(0x701, 1);
+    heartbeat.data[0] = 5;
+    f.later(heartbeat);
+    f.tick(5 * p.probeIntervalUs);
+    CHECK(node.presence == E::Presence::ONLINE && f.services.unresolved(0));
+    CHECK(f.owner.markerPairsExhausted(binding) && !node.reuseStopped && !node.resyncPending);
+    CHECK(!f.nodes.probeDue(0, f.now + p.probeIntervalUs - 1));
+    CHECK(f.nodes.probeDue(0, f.now + p.probeIntervalUs));
+    f.tick(p.probeIntervalUs);
+    CHECK(f.wire.sentCount == 8 && !f.transfers[0].busy() && node.misses == 4);
+
+    // A boot retires the pairs. The next scheduled probe still needs NMT eligibility.
+    const auto generation = node.nodeGeneration;
+    heartbeat.data[0] = 0;
+    f.later(heartbeat);
+    f.tick();
+    CHECK(node.nodeGeneration != generation && node.presence == E::Presence::ONLINE);
+    CHECK(node.lastSeenUs == f.now && f.services.node(0)->boundaryUs == f.now);
+    CHECK(!f.owner.markerPairsExhausted(binding) && f.services.unresolved(0));
+    heartbeat.data[0] = 4;
+    f.later(heartbeat);
+    f.tick(p.probeIntervalUs);
+    CHECK(f.wire.sentCount == 8 && !f.transfers[0].busy());
+    const auto next = f.now + p.probeIntervalUs;
+    heartbeat.data[0] = 5;
+    f.later(heartbeat);
+    f.tick(p.probeIntervalUs - 1);
+    CHECK(f.wire.sentCount == 8 && !f.transfers[0].busy());
+    f.tick(1);
+    CHECK(f.now == next && f.transfers[0].busy());
+    f.tick();
+    CHECK(f.wire.sentCount == 9 && uploadAt(f, 8, 0x1000));
+    f.tick();
+    CHECK(!f.services.unresolved(0) && !node.acceptedCorrelation && !node.repeats);
+    CHECK(f.wire.sentCount == 9 && !f.repairs.clearsBoot && !f.owner.stats().recoveriesStarted);
+}
 // Backlog S59 (S2 bench, image P, 2026-12-11): after an unplug and one link-watch restart, a TX expiry stayed pending
 // for the next restart. With the schedule disabled, the bench default, nothing takes it, and its open episode kept the
 // executor busy for the rest of the boot: `u` answered console=kept:runtime while both nodes answered, until an
@@ -561,6 +643,8 @@ int main() {
     conflictingEmergencyBlocksClear();
     incidentHistoryIsNeverRepeated();
     unresolvedRouteProbe();
+    runtimeResponseAfterBoot();
+    exhaustedProbeSchedule();
     unscheduledCauseHoldsNoWork();
     scheduledRestartHoldsTheExecutor();
     std::printf("%u supervisor recovery checks\n", checks);

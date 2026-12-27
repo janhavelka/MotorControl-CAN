@@ -667,6 +667,79 @@ void presenceOfTwoNodes() {
     }
 }
 
+// The peer stays available while a lost synthetic download and the only
+// configured marker time out. Reopening cannot settle the retained write.
+void exhaustedMarkerWithUncertainWrite(bool boot) {
+    if (!PAIRED_CHANNELS) return;
+    Rig r;
+    const auto binding = route(1).binding;
+    O::SdoReuse reuse;
+    reuse.markerCount = 1;
+    CHECK(r.owner.setSdoReuse(binding, reuse, 0));
+    r.push(r.heartbeat(1, 5));
+    r.turn(0);
+    auto work = r.read(r.reserve(1), 1, 0x2345);
+    work.transfer.direction = C::SdoDirection::DOWNLOAD;
+    work.transfer.data[0] = 0x77;
+    const auto lost = r.admit(work);
+    r.turn(1);
+    r.turn(2);
+    r.turn(1001);
+    CHECK(r.wire.sentCount == 2 && frameIs(r.wire.sent[0], 0x601, 0x2b, 0x2345));
+    CHECK(OwnerRig::isTimeoutAbort(r.wire.sent[1], 0x601, 0x2345));
+    CHECK(r.done(lost).service.effectUncertain && r.health(1).resyncPending);
+    r.turn(1002);
+    r.turn(1003);
+    r.turn(2002);
+    r.turn(2003);
+    CHECK(r.wire.sentCount == 4 && OwnerRig::isMarkerRead(r.wire.sent[2], 0x601));
+    CHECK(OwnerRig::isTimeoutAbort(r.wire.sent[3], 0x601, 0x1000));
+    CHECK(r.health(1).consecutiveNoResponse == 2 && r.owner.markerPairsExhausted(binding));
+    CHECK(!r.health(1).reuseStopped && !r.health(1).resyncPending);
+
+    const auto peer = r.admit(r.read(r.reserve(2), 2));
+    r.turn(2004);
+    CHECK(r.wire.sentCount == 5 && frameIs(r.wire.sent[4], 0x602, 0x40, 0x6041));
+    r.push(r.upload(2, 0x6041, 0x0237));
+    r.push(r.heartbeat(1, 5));
+    r.turn(2005);
+    CHECK(r.done(peer).service.outcome == C::SdoOutcome::SUCCESS);
+    CHECK(!r.health(1).consecutiveNoResponse && r.services.unresolved(0));
+    CHECK(!r.services.unresolved(1) && !r.health(2).totalFailures);
+    CHECK(r.owner.markerPairsExhausted(binding) && r.owner.reacceptReuse(binding, r.now));
+    r.turn(2006);
+    CHECK(r.steps[unsigned(O::ResyncStep::MARKER_UNAVAILABLE)] == 1);
+    CHECK(r.services.unresolved(0) && r.wire.sentCount == 5);
+
+    if (boot) {
+        r.push(r.heartbeat(1, 0));
+        r.turn(2007);
+        CHECK(r.health(1).bootUps == 1 && !r.owner.markerPairsExhausted(binding));
+    } else {
+        CHECK(OwnerRig::keepQuarantine(r.owner, route(1), r.now));
+        CHECK(!r.owner.reacceptReuse(binding, r.now));
+        reuse.policy = O::SdoReusePolicy::ACCEPTED_RISK_WITHOUT_MARKER;
+        CHECK(r.owner.setSdoReuse(binding, reuse, r.now));
+    }
+    r.turn(5000);
+    CHECK(r.wire.sentCount == 5 && r.services.unresolved(0) && !r.health(1).resyncPending);
+    CHECK(r.owner.reacceptReuse(binding, r.now));
+    r.turn(5001);
+    if (boot) {
+        CHECK(r.wire.sentCount == 6 && OwnerRig::isMarkerRead(r.wire.sent[5], 0x601));
+        r.push(r.upload(1, 0x1000, 0x00020192, 4));
+    }
+    r.turn(5002);
+    CHECK(!r.services.unresolved(0) && r.health(1).acceptedCorrelation == !boot);
+    CHECK(r.wire.sentCount == (boot ? 6u : 5u) && r.owner.stats().recoveriesStarted == 0);
+    const auto& original = r.done(lost).service;
+    CHECK(original.outcome == C::SdoOutcome::TIMEOUT && original.completedUs == 1001);
+    CHECK(original.transmissionConfirmed && original.effectUncertain);
+    CHECK(!original.protocolAcknowledged);
+    CHECK(r.done(peer).service.data[0] == 0x37 && r.done(peer).service.data[1] == 0x02);
+    CHECK(r.owner.release(lost) && r.owner.release(peer));
+}
+
 // Boot-up still invalidates the binding, its reservations and the accepted-correlation mark.
 void bootUpInvalidation() {
     Rig r;
@@ -977,6 +1050,8 @@ int main() {
     causesDuringRecovery();
     noMarkerReopensAfterRestart();
     presenceOfTwoNodes();
+    exhaustedMarkerWithUncertainWrite(false);
+    exhaustedMarkerWithUncertainWrite(true);
     bootUpInvalidation();
     stopsGoBeforeTheOwnersMarker();
     stopEndsResync();

@@ -28,7 +28,7 @@ void baseline(NodeSupervisorSlot& row, const O::Health& h) {
     row.successes = h.successGeneration;
     row.errors = h.errorGeneration;
     row.noResponses = h.noResponseGeneration;
-    row.responseSeen = h.lastResponseKnown;
+    row.responseSeen = h.lastResponseKnown && h.lastResponseBoundaryMet;
     row.responseUs = h.lastResponseUs;
 }
 bool newer(bool known, uint64_t time, bool oldKnown, uint64_t oldTime) {
@@ -314,10 +314,13 @@ void NodeSupervisor::sample(unsigned slot, const CanRuntimeStatus& runtime, bool
         s.attemptKnown = true;
         s.lastAttemptUs = h.lastAttemptUs;
     }
-    const uint32_t ok = increase(h.successGeneration, row.successes);
-    const uint32_t errors = increase(h.errorGeneration, row.errors);
+    // A reply can settle the SDO yet have been captured on the recovery
+    // boundary. Its later processing time cannot establish current presence.
+    const uint32_t ok = h.lastOkBoundaryMet ? increase(h.successGeneration, row.successes) : 0;
+    const uint32_t errors = h.lastErrorBoundaryMet ? increase(h.errorGeneration, row.errors) : 0;
     const uint32_t misses = increase(h.noResponseGeneration, row.noResponses);
-    const bool response = newer(h.lastResponseKnown, h.lastResponseUs, row.responseSeen, row.responseUs);
+    const bool response = newer(h.lastResponseKnown && h.lastResponseBoundaryMet, h.lastResponseUs,
+                                row.responseSeen, row.responseUs);
     const bool heartbeat = newer(h.lastHeartbeatKnown, h.lastHeartbeatUs, row.heartbeatSeen, row.heartbeatUs);
     // A boot observed before a later recovery cannot establish presence after it.
     const bool boot = newer(h.lastBootUpKnown, h.lastBootUpUs, row.bootSeen, row.bootUs) &&
@@ -500,13 +503,26 @@ bool NodeSupervisor::endManaged(unsigned slot, O::EvidenceClass evidence, M::Sta
         !owner_.health(route->binding, h)) return false;
     baseline(row, h);
     if (!h.notObserved) {
+        const bool answered = evidence == O::EvidenceClass::ANSWERED ||
+                              evidence == O::EvidenceClass::ANSWERED_WITH_ERROR;
+        const bool response = h.lastResponseKnown && h.lastResponseBoundaryMet &&
+                              h.lastResponseUs >= row.managedStartUs;
         uint64_t completed = now;
         if (evidence == O::EvidenceClass::NO_ANSWER && h.noResponseGeneration &&
             h.lastNoResponseUs >= row.managedStartUs) completed = h.lastNoResponseUs;
         else if (evidence == O::EvidenceClass::ANSWERED && h.lastOkKnown &&
-                 h.lastOkUs >= row.managedStartUs) completed = h.lastOkUs;
-        else if (evidence == O::EvidenceClass::ANSWERED_WITH_ERROR && h.lastErrorKnown &&
-                 h.lastErrorUs >= row.managedStartUs) completed = h.lastErrorUs;
+                 h.lastOkUs >= row.managedStartUs) {
+            if (!h.lastOkBoundaryMet) return true;
+            completed = h.lastOkUs;
+        } else if (evidence == O::EvidenceClass::ANSWERED_WITH_ERROR && h.lastErrorKnown &&
+                   h.lastErrorUs >= row.managedStartUs) {
+            if (!h.lastErrorBoundaryMet) return true;
+            completed = h.lastErrorUs;
+        } else if (answered && node->strictBoundary && !response) {
+            // A typed rejection can follow an SDO success without a native error.
+            return true;
+        }
+        if (answered && node->strictBoundary && completed <= node->boundaryUs) return true;
         const bool seenBefore = row.state.seenKnown;
         const uint64_t lastSeen = row.state.lastSeenUs;
         account(slot, evidence, error, completed);
@@ -517,8 +533,7 @@ bool NodeSupervisor::endManaged(unsigned slot, O::EvidenceClass evidence, M::Sta
             add(row.state.timeouts);
         // Inspection can occur after the native terminal. Keep the actual SDO response time,
         // or a still newer independent heartbeat, for presence freshness.
-        if ((evidence == O::EvidenceClass::ANSWERED || evidence == O::EvidenceClass::ANSWERED_WITH_ERROR) &&
-            h.lastResponseKnown && h.lastResponseUs >= row.managedStartUs)
+        if (answered && response)
             row.state.lastSeenUs = seenBefore && lastSeen > h.lastResponseUs ? lastSeen : h.lastResponseUs;
     }
     return true;

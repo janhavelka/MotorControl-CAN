@@ -99,6 +99,13 @@ distinguishes host checks from physical observations.
 
 ### Fixed
 
+#### Route recovery
+
+- The supervisor and checked startup no longer report a node back on
+  the strength of an SDO response captured at a strict recovery boundary.
+  The owner keeps raw processing times and records which observations
+  met the boundary. An unresolved write still needs explicit review.
+
 #### Position preparation
 
 - An exact wrapped request for the current orientation could prepare a

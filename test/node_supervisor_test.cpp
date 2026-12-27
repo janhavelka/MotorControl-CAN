@@ -339,6 +339,100 @@ void lifecycleWhileFrozen() {
     r.turn(8);
     CHECK(r.row().presence == Presence::ONLINE && r.row().lastSeenUs == 6);
 }
+enum class Capture { EQUAL, STRADDLE, UNKNOWN, AFTER, AFTER_INTERVAL };
+void replyAtBoundary(Rig& r, Capture capture, bool abort = false) {
+    const uint64_t boundary = r.services.node(0)->boundaryUs;
+    const uint64_t first = capture == Capture::AFTER || capture == Capture::AFTER_INTERVAL
+                               ? boundary + 1 : boundary;
+    auto reply = OwnerRig::uploadReply4(0x581, 0x2345, 0, abort ? 0x06020000 : 22);
+    if (abort) reply.data[0] = 0x80;
+    r.wire.push(reply, first, r.owner.controllerEpoch());
+    auto& pending = r.wire.incoming[r.wire.rxWrite - 1];
+    pending.receivedTimeKnown = capture == Capture::EQUAL || capture == Capture::AFTER;
+    if (capture == Capture::STRADDLE || capture == Capture::AFTER_INTERVAL) {
+        pending.receiveBoundsKnown = true;
+        pending.receivedEarliestUs = first;
+        pending.receivedLatestUs = 6;
+    }
+}
+void delayedReplyAtBoundary(Capture capture) {
+    Rig r(true);
+    r.emergency(0x2310, 1);
+    auto& snapshot = r.state.axes[0];
+    snapshot.configured = snapshot.fault = true;
+    snapshot.binding = r.row().binding;
+    snapshot.nodeGeneration = r.row().nodeGeneration;
+    CHECK(r.row().presence == Presence::DEGRADED && r.row().fault && r.row().lastSeenUs == 1);
+    CHECK(r.owner.reportController(C::ControllerState::BUS_OFF, 2));
+    r.turn(2);
+    CHECK(r.row().notObserved && r.row().fault && r.row().presence == Presence::DEGRADED);
+    O::RecoveryId ticket;
+    CHECK(r.owner.recover(3, 20, ticket));
+    auto budget = OwnerRig::budget();
+    budget.recovery = 1;
+    CHECK(r.owner.service(4, budget) && r.owner.recoveryResult(ticket));
+    r.turn(5);
+    const auto* node = r.services.node(0);
+    CHECK(node->strictBoundary && node->boundaryUs == 3);
+    CHECK(node->route.generation != snapshot.nodeGeneration);
+    CHECK(!r.row().notObserved && !r.row().fault && !r.row().seenKnown);
+    CHECK(r.row().presence == Presence::UNKNOWN && !r.row().misses && !r.wire.sentCount);
+
+    // Delivery after recovery cannot make a capture tied to the boundary current.
+    replyAtBoundary(r, capture);
+    r.turn(6);
+    O::Health raw;
+    CHECK(r.owner.health(r.row().binding, raw) && raw.lastResponseKnown && raw.lastResponseUs == 6);
+    const bool current = capture == Capture::AFTER || capture == Capture::AFTER_INTERVAL;
+    CHECK(r.row().seenKnown == current);
+    CHECK(r.row().presence == (current ? Presence::ONLINE : Presence::UNKNOWN));
+    CHECK(!r.wire.sentCount && r.services.unresolved(0));
+}
+enum class Reply { SUCCESS, ABORT, TYPED_REJECTION };
+void settledReplyAtBoundary(Capture capture, bool managed, Reply result) {
+    Rig r(true);
+    CHECK(r.owner.reportController(C::ControllerState::BUS_OFF, 2));
+    O::RecoveryId ticket;
+    CHECK(r.owner.recover(3, 20, ticket));
+    auto budget = OwnerRig::budget();
+    budget.recovery = 1;
+    CHECK(r.owner.service(3, budget) && r.owner.recoveryResult(ticket));
+    r.turn(3);
+    CHECK(r.row().presence == Presence::UNKNOWN && r.services.node(0)->boundaryUs == 3);
+    O::SequenceId seq;
+    const auto id = r.start(seq, 3);
+    if (managed) CHECK(r.policy.beginManaged(0, 3));
+    r.turn(3);
+    CHECK(r.wire.sentCount == 1 && OwnerRig::sdoFrame(r.wire.sent[0], 0x601, 0x40, 0x2345, 0));
+    const bool abort = result == Reply::ABORT;
+    replyAtBoundary(r, capture, abort);
+    r.turn(6);
+    // See network_receive_time::recoveryClearsBoundedQualification. Settling
+    // the service need not qualify the response as current presence.
+    using O::EvidenceClass;
+    r.retire(id, seq, abort ? EvidenceClass::ANSWERED_WITH_ERROR : EvidenceClass::ANSWERED);
+    const bool failed = result != Reply::SUCCESS;
+    if (managed) {
+        M::Status error = M::Ok();
+        if (abort)
+            error = M::Status(M::Err::PROTOCOL_ERROR, int(C::SdoOutcome::SERVER_ABORT), "abort");
+        else if (failed)
+            error = M::Status(M::Err::INVALID_CONFIG, int(M::ReadError::STATE), "typed rejection");
+        const auto evidence = failed ? EvidenceClass::ANSWERED_WITH_ERROR : EvidenceClass::ANSWERED;
+        CHECK(r.policy.endManaged(0, evidence, error, 7));
+    }
+    r.turn(8);
+    O::Health raw;
+    CHECK(r.owner.health(r.row().binding, raw) && raw.lastResponseUs == 6);
+    CHECK(raw.totalSuccess == unsigned(!abort) && raw.totalErrors == unsigned(abort));
+    const bool current = capture == Capture::AFTER || capture == Capture::AFTER_INTERVAL;
+    CHECK(r.services.node(0)->sdo.present == current);
+    CHECK(r.row().seenKnown == current && r.row().success == unsigned(current && !failed));
+    CHECK(r.row().errors == unsigned(current && failed) && !r.row().misses);
+    const auto answered = failed ? Presence::DEGRADED : Presence::ONLINE;
+    CHECK(r.row().presence == (current ? answered : Presence::UNKNOWN));
+    CHECK(r.wire.sentCount == 1);
+}
 void runtimeFaultRequiresCurrentNode() {
     Rig r;
     r.heartbeat(5, 1);
@@ -349,9 +443,37 @@ void runtimeFaultRequiresCurrentNode() {
     r.heartbeat(0, 2);
     CHECK(r.row().nodeGeneration != snapshot.nodeGeneration);
     CHECK(!r.row().fault && r.row().presence == Presence::ONLINE);
+    CHECK(r.row().lastSeenUs == 2 && r.services.node(0)->boundaryUs == 2);
     snapshot.nodeGeneration = r.row().nodeGeneration;
+    ++snapshot.binding.bindingGeneration;
     r.turn(3);
+    CHECK(!r.row().fault && r.row().presence == Presence::ONLINE);
+    snapshot.binding = r.row().binding;
+    r.turn(4);
     CHECK(r.row().fault && r.row().presence == Presence::DEGRADED);
+    CHECK(!r.wire.sentCount);
+}
+void missedAfterUnobservedAbort() {
+    Rig r(true);
+    O::RecoveryId ticket;
+    CHECK(r.owner.recover(3, 20, ticket));
+    auto budget = OwnerRig::budget();
+    budget.recovery = 1;
+    CHECK(r.owner.service(3, budget) && r.owner.recoveryResult(ticket));
+    r.turn(3);
+    O::SequenceId seq;
+    auto id = r.start(seq, 3);
+    CHECK(r.owner.service(3, budget));
+    replyAtBoundary(r, Capture::EQUAL, true);
+    CHECK(r.owner.service(6, budget));
+    r.retire(id, seq, O::EvidenceClass::ANSWERED_WITH_ERROR);
+    // The supervisor first samples this abort after the next transfer times out.
+    id = r.start(seq, 7);
+    CHECK(r.owner.service(7, budget) && r.owner.service(8, budget));
+    r.turn(17);
+    r.retire(id, seq, O::EvidenceClass::NO_ANSWER);
+    CHECK(!r.row().seenKnown && r.row().presence == Presence::UNKNOWN);
+    CHECK(!r.row().errors && r.row().misses == 1 && r.row().timeouts == 1);
 }
 void skippedObservationBeforeRecovery(bool upload, bool sameTick) {
     Rig r(true);
@@ -648,7 +770,18 @@ int main() {
     serviceEvidenceAndLocalEnds();
     customPolicyAndStaging();
     lifecycleWhileFrozen();
+    const Capture captures[] = {Capture::EQUAL, Capture::STRADDLE, Capture::UNKNOWN,
+                                Capture::AFTER, Capture::AFTER_INTERVAL};
+    for (Capture capture : captures) {
+        delayedReplyAtBoundary(capture);
+        settledReplyAtBoundary(capture, true, Reply::TYPED_REJECTION);
+        for (unsigned managed = 0; managed < 2; ++managed) {
+            settledReplyAtBoundary(capture, managed, Reply::SUCCESS);
+            settledReplyAtBoundary(capture, managed, Reply::ABORT);
+        }
+    }
     runtimeFaultRequiresCurrentNode();
+    missedAfterUnobservedAbort();
     skippedObservationBeforeRecovery(false, false);
     skippedObservationBeforeRecovery(false, true);
     skippedObservationBeforeRecovery(true, false);

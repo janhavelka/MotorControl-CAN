@@ -119,6 +119,12 @@ struct Health {
     // nothing from them; times are owner processing times, never wire capture times.
     uint64_t lastResponseUs = 0; ///< Last frame received on this node's SDO response identifier, accepted or not.
     bool lastResponseKnown = false; ///< Makes lastResponseUs meaningful, including zero.
+    /** At delivery the latest raw response met any strict node boundary. Its exact capture
+     * or entire receive interval had to follow that boundary. A later invalidation still
+     * retires this evidence. The owner records raw responses and service totals either way. */
+    bool lastResponseBoundaryMet = false;
+    bool lastOkBoundaryMet = false; ///< Latest success met the same capture rule at delivery.
+    bool lastErrorBoundaryMet = false; ///< At last failure the response met any strict boundary.
     uint64_t lastHeartbeatUs = 0; ///< Last heartbeat (not boot-up) the adapter accepted for this node.
     bool lastHeartbeatKnown = false; ///< Makes lastHeartbeatUs meaningful, including zero.
     uint32_t bootUps = 0; ///< Saturating boot-up frames the adapter accepted; each still invalidates the node as before.

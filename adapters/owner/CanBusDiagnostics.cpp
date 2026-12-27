@@ -164,6 +164,11 @@ void CanBusOwner::observePresence(const ReceivedFrame& input, bool accepted, uin
             if (response) {
                 health.lastResponseUs = now;
                 health.lastResponseKnown = true;
+                const bool timed = input.receivedTimeKnown || input.receiveBoundsKnown;
+                const uint64_t first = input.receivedTimeKnown ? input.receivedUs
+                                                               : input.receivedEarliestUs;
+                health.lastResponseBoundaryMet = !node || !node->strictBoundary ||
+                                                 (timed && first > node->boundaryUs);
                 health.consecutiveNoResponse = 0;
             } else if (f.data[0] == 0) {
                 detail::add(health.bootUps);
@@ -231,12 +236,18 @@ void CanBusOwner::recordTerminal(Slot& slot) noexcept {
     const int index = healthSlot(completion.service.transfer.channel.binding);
     if (index >= 0 && completion.evidence != EvidenceClass::LOCAL_END) {
         Health& health = health_[index].value;
+        // Keep the terminal's capture decision even if another frame arrives
+        // before the supervisor samples the raw response identifier.
+        const auto* node = services_.node(uint8_t(index));
+        const bool currentReply = !node || !node->strictBoundary ||
+            (health.lastResponseBoundaryMet && health.lastResponseUs > node->boundaryUs);
         if (completion.evidence == EvidenceClass::ANSWERED) {
             detail::add(health.successGeneration);
             detail::add(health.totalSuccess);
             health.consecutiveFailures = 0;
             health.lastOkUs = completion.service.completedUs;
             health.lastOkKnown = true;
+            health.lastOkBoundaryMet = currentReply;
         } else {
             if (completion.evidence == EvidenceClass::ANSWERED_WITH_ERROR) detail::add(health.errorGeneration);
             detail::add(completion.evidence == EvidenceClass::NO_ANSWER ? health.totalMisses
@@ -245,6 +256,9 @@ void CanBusOwner::recordTerminal(Slot& slot) noexcept {
             detail::add(health.consecutiveFailures);
             health.lastErrorUs = completion.service.completedUs;
             health.lastErrorKnown = true;
+            // A later miss updates lastErrorUs but cannot validate an earlier
+            // response when both arrive between two supervisor samples.
+            health.lastErrorBoundaryMet = currentReply;
             health.lastError = failure(completion.service.outcome);
         }
         // The miss streak is the node's: peers on the same node share it.

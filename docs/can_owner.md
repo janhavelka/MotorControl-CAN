@@ -1043,6 +1043,17 @@ A monitor-only entry allows explicitly requested bounded, reviewed SDO uploads. 
 
 `NodeSupervisor` samples the existing owner's service evidence and controller diagnostics in the CAN worker. The application supplies the slots, monotonic time and bounded event ring. Each supervised operation retains its attempt history. Its terminal accounts for one operation even if it used several attempts. A responding server abort or malformed reply is an error. A local refusal or cancellation contributes no miss. Bus-off, RX loss and the owner's no-listener condition freeze node observations.
 
+During a bus outage read the frozen row with `notObserved` set. After
+recovery, `Health::lastResponseUs` still reports the processing time of
+the last frame on the response identifier. Use `lastResponseBoundaryMet`,
+`lastOkBoundaryMet` and `lastErrorBoundaryMet` to distinguish that history
+from evidence eligible at delivery. After a strict boundary the capture
+time or the lower bound of its receive interval must be later than the
+boundary. An unknown time cannot establish this. A reply can settle a
+service without establishing current presence. A current boot-up may
+itself establish the boundary. Recheck the binding and generation when
+using the observation. A later recovery retires it.
+
 `SupervisedTransfer` waits for eligible route reuse before admitting another attempt. The original operation cutoff limits backoff and each repeat. A repeated DEC-1 read retains its accepted-unqualified effect. W uses native readback and only repeats a download proved unsent. Motion, enabling, homing, saving and NMT keep their original result. An independently identified quick stop has its own outcome.
 
 `SupervisorRecovery` submits through the ordinary command ingress and the reserved stop and controller lanes. It consumes the owner's latched causes and failed-install indication. A scheduled restart has one result, bounded backoff and per-window and per-boot limits. A server timeout alone does not arm it. [Policy commands](cli_contract.md#reference-repair-policy)

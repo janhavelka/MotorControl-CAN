@@ -521,7 +521,7 @@ void CanRuntimeMotion::snapshot(uint64_t, CanRuntimeStatus& out) noexcept {
         axis.bootUs = health.lastBootUpUs;
         axis.heartbeatKnown = health.lastHeartbeatKnown;
         axis.heartbeatUs = health.lastHeartbeatUs;
-        axis.responseKnown = health.lastResponseKnown;
+        axis.responseKnown = health.lastResponseKnown && health.lastResponseBoundaryMet;
         axis.responseUs = health.lastResponseUs;
         axis.noResponseGeneration = health.noResponseGeneration;
         axis.noResponseKnown = health.noResponseGeneration != 0;

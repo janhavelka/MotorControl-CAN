@@ -1203,7 +1203,10 @@ Startup will not begin another pass while a loss, return, reboot or peer
 stop notification awaits its owner. Starting a pass cannot acknowledge
 any of them. A lifecycle change during a bus outage invalidates the
 old presence when observation resumes. A new Online indication requires
-evidence from the current node generation.
+evidence from the current node generation. An SDO response captured on
+a strict recovery boundary cannot announce a return, even if the worker
+processes it later. The [owner history](can_owner.md#application-presence-and-repair)
+still shows the frame and any terminal result.
 
 ### Startup activity
 

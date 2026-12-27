@@ -192,11 +192,11 @@ struct CanAxisStatus {
     bool bootKnown = false; ///< Boot-up processing time available, including zero.
     bool noResponseKnown = false; ///< No-response terminal processing time available.
     bool heartbeatKnown = false; ///< Native heartbeat observed.
-    bool responseKnown = false; ///< Native SDO response observed.
+    bool responseKnown = false; ///< Latest SDO response met any strict node boundary at delivery.
     uint64_t bootUs = 0; ///< Most recent observed boot-up.
     uint64_t noResponseUs = 0; ///< Most recent native no-response terminal.
     uint64_t heartbeatUs = 0; ///< Most recent observed heartbeat.
-    uint64_t responseUs = 0; ///< Most recent native response.
+    uint64_t responseUs = 0; ///< Raw response processing time. Use responseKnown for presence.
     uint32_t faultGeneration = 0; ///< Saturating fault occurrence count or observed rising edges.
     uint32_t noResponseGeneration = 0; ///< Native no-response occurrences, independent of resettable diagnostic totals.
     uint32_t uncertaintyGeneration = 0; ///< Saturating count of uncertain terminals affecting this lane, read-only ones included.

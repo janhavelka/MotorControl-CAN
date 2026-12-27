@@ -497,7 +497,9 @@ void StartupChecks::observe(uint64_t, const CanRuntimeStatus& status) noexcept {
             axis.bootKnown = health.lastBootUpKnown; axis.bootUs = health.lastBootUpUs;
             axis.noResponseKnown = health.noResponseGeneration != 0;
             axis.noResponseGeneration = health.noResponseGeneration; axis.noResponseUs = health.lastNoResponseUs;
-            axis.responseKnown = health.lastResponseKnown; axis.responseUs = health.lastResponseUs;
+            // A late delivery from the recovery boundary cannot end a newer outage.
+            axis.responseKnown = health.lastResponseKnown && health.lastResponseBoundaryMet;
+            axis.responseUs = health.lastResponseUs;
             axis.heartbeatKnown = health.lastHeartbeatKnown; axis.heartbeatUs = health.lastHeartbeatUs;
             observedBoot = health.bootUps > previousBootUps_[ch];
             previousBootUps_[ch] = health.bootUps;

@@ -636,10 +636,12 @@ void missWhilePeerRecheckQueued() {
 // A passed lane misses an explicit probe, then the owner's timeout marker, and then answers, with a boot-up or
 // without. The outage is announced once and ends once: drive_reboot when the boot-up was observed, else
 // lane_returned.
-void laneOutage(bool bootUp, bool holdResult = false) {
+void laneOutage(bool bootUp, bool holdResult = false, bool delayedReply = false) {
     scenario = bootUp ? "outage ends at boot-up" : "outage ends at answer";
     Rig r;
-    r.begin(); r.finish();
+    r.begin();
+    if (delayedReply) r.boot(2);
+    r.finish();
     CHECK(r.startup.report(1).outcome == E::StartupOutcome::PASSED);
     r.wire.silent[1] = true;
     const uint8_t slot = 1;
@@ -666,6 +668,21 @@ void laneOutage(bool bootUp, bool holdResult = false) {
     r.turn();
     CHECK(!r.startup.takeLossMask() && !r.startup.takeStopOthersMask());
     CHECK(!r.startup.takeRebootMask() && !r.startup.takeReturnMask());
+    if (delayedReply) {
+        // A late frame captured on the earlier boot cannot end this outage
+        // or consume the one return notification due on a fresh heartbeat.
+        const auto* node = r.services.node(1);
+        CHECK(node->strictBoundary && node->boundaryUs == 1);
+        r.wire.push(OwnerRig::uploadReply4(0x582, 0x1000, 0, 1),
+                    node->boundaryUs, r.owner.controllerEpoch());
+        r.turn();
+        CHECK(r.owner.health(target.channel.binding, health));
+        CHECK(health.lastResponseKnown && health.lastResponseUs == r.now);
+        CHECK(!health.lastResponseBoundaryMet && r.services.unresolved(1));
+        CHECK(!r.startup.takeReturnMask() && !r.startup.busy());
+        CHECK(!r.startup.takeStopOthersMask() && !r.startup.allowsMotion(1));
+        CHECK(r.wire.uploads[1] == probes + 1);
+    }
     r.wire.silent[1] = false;
     if (bootUp) r.boot(2); else r.beat(2);
     r.turn();
@@ -1203,6 +1220,7 @@ int main() {
         silentStartup(); namedStates(); skippedBindings(); unavailable(true); unavailable(false); laneEvents();
         queuedBehindExpiringLane(); laneReturnsDuringPeerRead(); missWhilePeerRecheckQueued();
         laneLostTwice(); laneOutage(false); laneOutage(true); laneOutage(false, true); laneOutage(true, true);
+        laneOutage(false, false, true);
         mismatches(); evidenceAge();
         reboot(true); reboot(false);
         bootDuringStartup(); startupAfterInventory(); reviewRequired(); controllerLossDuringStartup();
