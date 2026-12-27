@@ -393,5 +393,6 @@ record-size reasons.
 | Leave checked startup | `ProbeConsole::endStartup`, `StartupChecks::end` | `startup end` |
 | Why release evidence holds or fails (flash-write gate) | `StartupChecks::releaseCheck`, `startupReleaseName` | refusal of `startup end`, `config save`, `log save`, `log reset-test`, `record save` |
 | What a startup lane waits for | `StartupChecks::wait`, `passiveUs`, `startupWaitName` | `startup show AXIS wait` |
+| Startup worker, current check and shared results | `StartupChecks::activity`, `CanBusOwner::health`, `DiscoveryScan::ownsRead` | [`startup show AXIS activity`](cli_contract.md#startup-activity) |
 | Application axis table | `AxisSettingsStore::load/save`, `validAxisSettings` | `config show/set/save/load/defaults` |
 | Application event history | `ApplicationEventLog::append/recordReset/event/clear/save` | `log show/clear/save` |

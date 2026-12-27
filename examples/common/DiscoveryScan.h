@@ -168,6 +168,8 @@ class DiscoveryScan {
     bool cancel(uint64_t nowUs) noexcept;
     /** @return True while scan is active, including cancellation settlement. */
     bool active() const noexcept { return active_; }
+    /** @return True only while this scan owns the application's current read. */
+    bool ownsRead() const noexcept { return startedRead_; }
     /** @param slot Zero-based logical slot. @return Whether a queued target or retained finding still owns it. */
     bool holdsSlot(unsigned slot) const noexcept {
         if (!occupied_) return false;

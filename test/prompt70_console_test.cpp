@@ -164,6 +164,7 @@ struct Rig {
     uint64_t now = 0;
     // Firmware services the owner before it samples the console time; model that gap.
     uint64_t ownerLagUs = 0;
+    bool supervise = true;
     uint32_t grants[2] = {};
     explicit Rig() : platform(callbacks()), owner(services, wire.transport(), 137), app(owner, platform),
         device(app, owner, services), console(app, owner, platform), job(ingress), executor(console, owner, ingress, job),
@@ -204,7 +205,10 @@ struct Rig {
         CHECK(app.service(now - ownerLagUs));
         platform.service();
         console.service(now);
-        CHECK(E::canRuntimeService(ingress, executor.executor(), now));
+        auto worker = executor.executor();
+        if (!supervise)
+            worker.supervise = nullptr;
+        CHECK(E::canRuntimeService(ingress, worker, now));
         wire.compact();
     }
     void send(const char* line) {
@@ -345,6 +349,111 @@ void memoryConsole() {
     r.includes("@39 memory node 1 blocks", "\"placed_total\":2314");
     CHECK(r.wire.uploads == 0);
 }
+void startupWorkerActivity() {
+    Rig r;
+    r.send("@7 startup show 0 activity");
+    CHECK(!E::canRuntimeLaneInFlight(r.ingress, 0));
+    r.turn();
+    r.drain();
+    r.send("@8 startup ack 0");
+    CHECK(E::canRuntimeLaneInFlight(r.ingress, 0));
+    r.turn();
+    r.drain();
+    r.includes("@1 startup show 0 activity", "\"advance_us\":null,\"since_us\":null");
+    r.includes("startup show 1 activity", "handoff_us=unknown");
+    r.includes("@2 startup show 2 activity", "invalid_arguments");
+    r.includes("@3 startup show 0 activity extra", "invalid_arguments");
+    r.includes("@4 startup start continue", "\"ok\":true");
+    uint64_t since = 0;
+    CHECK(r.startup.wait(0, r.now, since) == E::StartupWait::PASSIVE);
+    const auto last = r.startup.activity();
+    CHECK(last.advanced && last.lastAdvanceUs == r.now);
+    // Continue dispatching and serving the owner, but omit the recipe callback.
+    r.supervise = false;
+    r.now = since + 500000;
+    r.ownerLagUs = 1;
+    const std::string first = r.command("@4294967295 startup show 0 activity");
+    const std::string clocks = "\"wait\":\"advance\",\"now_us\":\"" + std::to_string(since + 501000) +
+        "\",\"owner_us\":\"" + std::to_string(since + 500999) + "\",\"advance_us\":\"" +
+        std::to_string(last.lastAdvanceUs) + "\",\"since_us\":\"" + std::to_string(since + 500000) + "\"";
+    CHECK(first.find(clocks) != std::string::npos);
+    CHECK(first.find("\"active_axis\":null") != std::string::npos);
+    CHECK(first.find("cutoff_us") == std::string::npos);
+    r.includes("startup show 1 activity", "wait=advance");
+    CHECK(r.owner.lastTimeUs() > last.lastAdvanceUs && !r.wire.uploads &&
+          r.startup.activity().lastAdvanceUs == last.lastAdvanceUs);
+    r.supervise = true;
+    r.includes("@5 startup show 1 activity", "\"active_axis\":0,\"cutoff_us\":");
+    CHECK(!r.storage.settingsWrites && !r.storage.eventWrites);
+}
+
+void startupDiscoveryActivity() {
+    Rig r;
+    // Exercise full-width timestamps and the largest request ID on a real formatted reply.
+    r.now = UINT64_C(9000000000000000000);
+    r.includes("@1 startup start continue", "\"ok\":true");
+    for (unsigned i = 0; i < 1800 && r.startup.busy(); ++i)
+        r.turn();
+    CHECK(r.startup.ready());
+    CHECK(r.device.selectSlot(0));
+    r.includes("@2 discover passive 500 0", "\"operation_id\":1");
+    // Inject a foreign read during a passive scan. Although the scan requires exclusive
+    // use, it never started this read. Its ID must not be offered as a handle for it.
+    CHECK(r.app.requestState(r.now, r.now + 100000, r.device.readOptions(L::ReadKind::STATE, false),
+                             uint8_t(1u << unsigned(L::StateBlock::STATUS))));
+    for (unsigned i = 0; i < 50 && r.app.readContext().state == M::ReadState::ACTIVE; ++i) {
+        r.turn();
+        if (r.owner.result(r.app.pendingRequest()))
+            CHECK(r.app.advanceRead(r.now));
+    }
+    CHECK(r.device.discovery().active() && r.app.readContext().state == M::ReadState::SUCCEEDED);
+    const uint32_t scan = r.device.discoveryOperation();
+    CHECK(scan > 1); // Startup's own probes have separate native serials.
+    const unsigned uploads = r.wire.uploads;
+    auto boot = OwnerRig::frame(0x702, 1);
+    boot.data[0] = 0;
+    r.wire.push(boot, r.now + 1000, r.owner.controllerEpoch());
+    r.turn();
+    const auto read = r.command("@9 startup show 1 activity");
+    CHECK(read.find("\"wait\":\"read_context\"") != std::string::npos);
+    CHECK(read.find("\"read_id\":" + std::to_string(r.app.readContext().operation) +
+                    ",\"retained\":true,\"operation_id\":null}") != std::string::npos);
+    CHECK(r.app.releaseRead());
+    for (unsigned i = 0; i < 600 && r.device.discovery().active(); ++i)
+        r.turn();
+    r.drain();
+    CHECK(r.device.discovery().complete());
+    r.now += 138000000;
+    const std::string held = r.command("@4294967295 startup show 1 activity");
+    CHECK(held.size() < E::ProbeConsole::RECORD_CAPACITY && held.back() == '\n');
+    CHECK(held.find("\"wait\":\"discovery\"") != std::string::npos);
+    CHECK(held.find("\"handoff_accepted\":true,\"discovery_id\":" + std::to_string(scan) +
+                    ",\"retained\":true,\"operation_id\":1}") != std::string::npos);
+    r.includes("startup show 1 activity", "retained=true operation_id=1");
+    CHECK(r.wire.uploads == uploads && r.device.discovery().complete());
+    r.supervise = false;
+    r.includes("@3 release 1", "\"ok\":true");
+    CHECK(!r.device.discovery().complete());
+    r.supervise = true;
+    r.turn();
+    const auto marker = r.startup.activity().marker;
+    CHECK(marker.generation && marker.owner == &r.owner);
+    r.supervise = false;
+    const std::string pending = r.command("@4294967295 startup show 1 activity");
+    CHECK(pending.size() < E::ProbeConsole::RECORD_CAPACITY && pending.back() == '\n');
+    CHECK(pending.find("\"wait\":\"marker\"") != std::string::npos);
+    CHECK(pending.find("\"slot\":" + std::to_string(marker.slot) +
+                       ",\"generation\":" + std::to_string(marker.generation) +
+                       ",\"marker_done\":false}") != std::string::npos);
+    r.includes("@4294967295 startup show 1 activity", "\"marker_done\":true}");
+    CHECK(r.owner.result(marker) && r.wire.uploads == uploads + 1);
+    r.supervise = true;
+    for (unsigned i = 0; i < 1800 && r.startup.busy(); ++i)
+        r.turn();
+    CHECK(!r.owner.result(marker) && !r.startup.busy());
+    CHECK(r.startup.report(1).outcome == E::StartupOutcome::ACK_REQUIRED);
+}
+
 void startupRefusalDetails() {
     Rig r;
     r.includes("@1 startup start continue", "\"ok\":true");
@@ -589,6 +698,8 @@ void configNamesRoundTrip() {
 }
 } // namespace
 int main() {
+    startupWorkerActivity();
+    startupDiscoveryActivity();
     startupRefusalDetails();
     configAndLog(0);
     configAndLog(1);

@@ -207,6 +207,8 @@ bool StartupChecks::begin(const AxisSettingsTable& table, uint64_t now, uint64_t
     // boot-up observed since this begin ends it.
     outage_ &= checkedLanes_;
     pending_ = checkedLanes_;
+    advanced_ = false;
+    commissioningNode_ = 0;
     lastUs_ = startedUs_ = now;
     controllerEpoch_ = owner_.controllerEpoch();
     passiveUntil_ = now + passiveUs;
@@ -247,11 +249,15 @@ uint64_t StartupChecks::serviceAge(unsigned ch) const noexcept {
     const auto* node = ch < AXIS_SETTINGS_CAPACITY ? services_.node(uint8_t(ch)) : nullptr;
     return node ? node->maximumEvidenceAgeUs : 0;
 }
+bool StartupChecks::checkingLane() const noexcept {
+    // START_AXIS can wait indefinitely for shared storage. channel_ still names
+    // the previous check there, so a new miss on that lane belongs to supervision.
+    return phase_ == Phase::WAIT_STEP || phase_ == Phase::DRAIN ||
+           phase_ == Phase::DISCOVERY || phase_ == Phase::READBACK;
+}
 bool StartupChecks::holdsNode(unsigned channel) const noexcept {
     if (!started_ || channel >= AXIS_SETTINGS_CAPACITY) return false;
-    return (pending_ & bit(channel)) || (channel_ == channel &&
-        (phase_ == Phase::WAIT_STEP || phase_ == Phase::DRAIN || phase_ == Phase::DISCOVERY ||
-         phase_ == Phase::READBACK));
+    return (pending_ & bit(channel)) || (checkingLane() && channel_ == channel);
 }
 void StartupChecks::nodeEdited(unsigned ch, const RuntimeNodeEntry& after) noexcept {
     if (!started_ || holdsNode(ch) || !setAxisSettingsNode(table_, ch, after) || ch >= AXIS_SETTINGS_CAPACITY) return;
@@ -410,6 +416,21 @@ StartupWait StartupChecks::wait(unsigned ch, uint64_t now, uint64_t& sinceUs) co
     sinceUs = current == waits_[ch] ? waitSinceUs_[ch] : lastUs_;
     return current;
 }
+StartupActivity StartupChecks::activity() const noexcept {
+    StartupActivity result;
+    result.advanced = advanced_;
+    if (advanced_) {
+        result.lastAdvanceUs = lastUs_;
+        result.commissioningNode = commissioningNode_;
+    }
+    if (checkingLane()) {
+        result.activeLane = int8_t(channel_);
+        result.cutoffUs = cutoffUs_;
+        if (phase_ == Phase::DRAIN)
+            result.marker = marker_;
+    }
+    return result;
+}
 void StartupChecks::invalidateRelease(unsigned ch) noexcept {
     if (ch < AXIS_SETTINGS_CAPACITY)
         reports_[ch].released = false;
@@ -533,7 +554,7 @@ void StartupChecks::observe(uint64_t, const CanRuntimeStatus& status) noexcept {
         if (boot || controllerChanged || lifecycleChanged) {
             reports_[ch].heard |= boot;
             reboot(ch, true, boot ? LaneEvent::BOOT : LaneEvent::NONE);
-        } else if (miss && !(busy() && ch == channel_)) {
+        } else if (miss && !(checkingLane() && ch == channel_)) {
             const bool afterMiss = returned && ((axis.responseKnown && axis.responseUs > axis.noResponseUs) ||
                                                (axis.heartbeatKnown && axis.heartbeatUs > axis.noResponseUs));
             if (afterMiss)
@@ -857,6 +878,8 @@ void StartupChecks::finishReadback(uint64_t now) noexcept {
 void StartupChecks::advance(uint64_t now, const CanRuntimeStatus& status, uint32_t commissioningNode) noexcept {
     if (!started_ || now < lastUs_ || now != owner_.lastTimeUs())
         return;
+    advanced_ = true;
+    commissioningNode_ = commissioningNode;
     lastUs_ = now;
     run(now, status, commissioningNode);
     noteWaits(now);

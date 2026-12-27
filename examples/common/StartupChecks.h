@@ -106,7 +106,7 @@ enum class StartupWait : uint8_t {
     READ_CONTEXT, ///< The next check, or the end of the pass, waits for the application's shared read context to be
                   ///< empty: another owner's read runs, or its retained result has not been released.
     DISCOVERY,    ///< The same wait for a discovery scan that is active or holds a completed, unreleased result.
-    QUEUED,       ///< Scheduled behind another lane's check.
+    QUEUED,       ///< Scheduled but not started. Check the active lane and commissioning owner.
     STEP,         ///< The lane's check waits before its next request: an axis session settles, a known Stopped state
                   ///< keeps the node from SDO service, or a quarantined route awaits its timeout resync, another
                   ///< owner's marker, or local work that refuses this check's marker for now. A route that no marker
@@ -118,6 +118,15 @@ enum class StartupWait : uint8_t {
 /** @param wait Lane wait. @return Stable report name: "none", "passive", "advance", "read_context", "discovery",
  * "queued", "step", "marker", "probe" or "read". */
 const char* startupWaitName(StartupWait wait) noexcept;
+/** Cached worker evidence for the last successful begin(). No clocks or I/O. */
+struct StartupActivity {
+    bool advanced = false; ///< At least one advance() accepted since begin().
+    uint64_t lastAdvanceUs = 0; ///< Owner time of that call if advanced, including zero.
+    uint32_t commissioningNode = 0; ///< Node reserved at that call, zero for none.
+    int8_t activeLane = -1; ///< Zero-based lane under its own budget, or -1 between checks.
+    uint64_t cutoffUs = 0; ///< Exclusive deadline in owner microseconds for activeLane only.
+    RequestId marker; ///< Exact owner request while the active lane awaits its explicit marker.
+};
 /** Largest explicit evidence-age cap, 100 s in microseconds. It covers the automatic rule's largest value,
  * 1.5 times the largest 1017:00 producer time (65,535 ms), 98.3 s. A larger cap would keep a boot-up or
  * heartbeat observation current for minutes. */
@@ -234,6 +243,8 @@ class StartupChecks {
      * @param[out] sinceUs When the lane entered the wait (for ADVANCE, the end of the passive window); zero for NONE.
      * @return The lane's current wait. */
     StartupWait wait(unsigned channel, uint64_t nowUs, uint64_t& sinceUs) const noexcept;
+    /** @return Current recipe activity. Reading it never advances a lane or takes a result. */
+    StartupActivity activity() const noexcept;
     /** @return The passive listening window of the last successful begin(), microseconds; zero before it. Only a
      * boot-up or heartbeat in this window, or one the lane's own probe or check observes, sets
      * StartupAxisReport::heard, so a producer heartbeat period longer than the window can leave it false. */
@@ -289,6 +300,8 @@ class StartupChecks {
     } previous_;
     uint32_t previousBootUps_[AXIS_SETTINGS_CAPACITY] = {};
     Phase phase_ = Phase::IDLE;
+    bool advanced_ = false;
+    uint32_t commissioningNode_ = 0;
     bool started_ = false, initial_ = true, initialReady_ = false, stopOthers_ = true;
     uint8_t channel_ = 0, step_ = 0, pending_ = 0, lost_ = 0, stopMask_ = 0, rebootMask_ = 0, lossMask_ = 0;
     uint8_t returnMask_ = 0;
@@ -311,6 +324,7 @@ class StartupChecks {
     // Each lane's wait as the last begin() or advance() saw it, and since when (wait()).
     StartupWait waits_[AXIS_SETTINGS_CAPACITY] = {};
     uint64_t waitSinceUs_[AXIS_SETTINGS_CAPACITY] = {};
+    bool checkingLane() const noexcept;
     StartupWait laneWait(unsigned channel) const noexcept;
     void noteWaits(uint64_t nowUs) noexcept;
     void run(uint64_t nowUs, const CanRuntimeStatus& status, uint32_t commissioningNode) noexcept;

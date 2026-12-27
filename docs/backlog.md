@@ -149,8 +149,8 @@ Run numbers below refer to that campaign unless another source is linked.
 | IDs | Observation | Remaining work |
 | --- | --- | --- |
 | S50, S51 | The [7 December replug](bench/20261207-attended/README.md) left a node Degraded. On image N, 330 showed Degraded and 331 showed Offline. On image O, run 348 reached Online after explicit `reuse accept`. | [The reuse query](reports/residual_software_audit.md#route-recovery) now shows marker exhaustion. Decide when policy should stop probing. [Automatic recovery and sustained operation](reports/prompt_74.md) remain unproven. |
-| S31, S32, S74 | Startup now reports waits. The [5 December image A stall](reports/prompt_66.md) and lane 0 failure in 727 lack a cause. The latter did not recur in 735. The tested watchdog configuration could not demonstrate a panic reset. | Isolate the stalls. Decide reset classification and automatic writes at startup, and verify any configured watchdog path on the selected image. See [prompt 70](reports/prompt_70.md). |
-| S35, S59 | [5 December runs 080 and 115](bench/20261205-p66/runs.zip) both requested start with `reset=false` and captured a power-on diagnostic. Runs 592 and 594 saw renewed silence. | [Step 02](prompts/driver/02_startup.md) separates controller and restart evidence. Neither restart has an established cause. The captures do not identify a cable fault. |
+| S31, S32, S74 | [Startup activity](cli_contract.md#startup-activity) now distinguishes a shared wait from an active check. Fixed loss of a peer-stop request during a queued recheck. The [image A stall](reports/prompt_66.md) and lane 0 failure in 727 remain unexplained. | Capture worker, queue and bus timing at failure. Verify the subscribed panic image, next boot reason and absence of replay under attendance. Startup writes and reset policy are unchanged. See [prompt 70](reports/prompt_70.md). |
+| S35, S59 | [5 December runs 080 and 115](bench/20261205-p66/runs.zip) both requested start with `reset=false` and captured a power-on diagnostic. Runs 592 and 594 saw renewed silence. | Correlate UART, supply, reset lines, connector and bus evidence. Neither restart has an established cause. The captures do not identify a cable fault. An active fault episode alone permits console closure when no restart is owed and other owners are idle. |
 | S61 | Host fix for the [console refusal](audit/2026-12-26_finding_review.md#host-probes). Only [local record discard](cli_contract.md#measured-records-prompt-58) allows a changed node generation on the same unique axis and route. Other holds still block disarm. | Confirm cleanup in the attended pause005 recovery scenario. |
 | S62 | Stale limits correctly block motion. A separate [host reproduction](reports/residual_software_audit.md#01) shows a stricter move age can also reject a velocity with valid observations. | [Step 03](prompts/driver/03_recovery.md) corrects the age selection and checks explicit refresh after resync and separately after TPDO setup. |
 
@@ -159,7 +159,9 @@ Run numbers below refer to that campaign unless another source is linked.
 **Shared image boot banner.** Both runners now recognize the
 [firmware diagnostic](firmware_examples.md#shared-image-smoke-check-test-only).
 [Offline tests](reports/residual_software_audit.md#shared-image-startup)
-cover refusal and timing. A live shared-image boot remains separate from the S2 bench.
+cover refusal and timing. Late boot evidence stops further console writes.
+The [flash guard](hardware_bench.md) checks both nodes for raw boot evidence
+and exact read age. A live shared-image boot remains separate from the S2 bench.
 
 | IDs | Observation | Remaining work |
 | --- | --- | --- |

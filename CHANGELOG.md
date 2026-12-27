@@ -17,6 +17,10 @@ distinguishes host checks from physical observations.
 
 ### Added
 
+- `startup show AXIS activity` reports cached worker progress, the active
+  check, commissioning ownership and shared operation IDs. Owner health
+  retains the last SDO handoff time and transport acceptance per route.
+
 - The `reuse` query reports `marker_pairs_exhausted` independently of the
   route's stopped flag. The S3 compile fixture checks fitted stop pins.
 - A queued `stopline release` must still refer to the same healthy STOP.
@@ -102,6 +106,10 @@ distinguishes host checks from physical observations.
   that rounding with `AxisError::AMBIGUOUS` and leaves the output unchanged.
 
 #### Startup, drive state and bench tools
+
+- Startup reports a missed response and requests the configured peer stop
+  even when the previous lane's check finished and a new check is waiting
+  for shared storage.
 
 - The S2 runners reject malformed and late startup evidence. An observed
   restart stops subsequent console writes and breaks the byte accounting

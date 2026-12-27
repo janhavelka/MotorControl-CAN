@@ -247,8 +247,11 @@ void cachedStateAndKnownZero() {
     CHECK(!r.owner.driverState(missing, state) && state == O::DriverState::OFFLINE);
     const auto sequence = r.sequence();
     const auto id = r.admit(r.request(sequence));
+    CHECK(r.health().lastAttemptKnown && !r.health().lastHandoffKnown);
     r.turn(0);
     CHECK(r.owner.stats().txFrames == 0 && r.fake.sentCount == 1);
+    CHECK(r.health().lastHandoffKnown && r.health().lastHandoffUs == 0 &&
+          r.health().lastHandoffAccepted);
     r.fake.push(reply(), 0);
     r.turn(0, budget(1, 0, 0, 0));
     const auto h = r.health();
@@ -358,6 +361,7 @@ void abortFailureThenIndependentRead() {
           failedHistory.completion.service.outcome == C::SdoOutcome::SERVER_ABORT);
     CHECK(r.owner.clearStats());
     h = r.health();
+    CHECK(h.lastHandoffKnown && h.lastHandoffUs == 2 && h.lastHandoffAccepted);
     CHECK(h.state == O::DriverState::READY && h.totalSuccess == 0 && h.totalFailures == 0);
     CHECK(h.totalErrors == 0 && h.abortsReceived == 0 && h.lastAbortReceivedUs == 0 &&
           r.owner.stats().abortsReceived == 0);
@@ -703,6 +707,8 @@ void exactIngressEnqueueAndAdmissionBoundaries() {
     denied.turn(0);
     CHECK(denied.done(failed).service.outcome == C::SdoOutcome::TRANSPORT_ERROR);
     CHECK(denied.owner.stats().txRejected == 1 && denied.owner.stats().txFrames == 0);
+    CHECK(denied.health().lastHandoffKnown && denied.health().lastHandoffUs == 0 &&
+          !denied.health().lastHandoffAccepted);
     denied.fake.reportTx(0, false);
     denied.fake.reportTx(0, false);
     denied.turn(1, budget(0, 0, 8, 0));

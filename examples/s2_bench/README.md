@@ -94,7 +94,7 @@ until an explicit acquisition command. There is no retry or automatic recovery.
 | --- | --- |
 | `p` / runner `ping` | Cached image/base/SDK identity and local startup facts |
 | `c` / `start` | One local CAN initialization attempt; lower S18 on success, no device request |
-| `s` / `stats` | Cached controller/owner counters and task stack high-water mark, then three `TIMING` lines (below) |
+| `s` / `stats` | Cached controller/owner counters and task stack high-water mark, then four `TIMING` lines, `CAN_TASK` and six `CAN_QUEUE` records (the timing windows restart) |
 | `M` | PONG `pdo=4`: one `HEAP` line, internal heap totals and regions, the boot reservation, the record arena's occupant and the `RouteWork` bytes held (heap plan, below); sends nothing |
 | `1`, `2` / `identity1`, `identity2` | Typed nine-field identity plan, selecting `MEASURED_U8` because `DECLARED_U16` fails on these specimens |
 | `3`, `4` / `raw1`, `raw2` | Upload-only raw experiment on node 1/2, with the fixed 26-field inventory below |
@@ -1062,7 +1062,14 @@ boot-up a retained `read` result holds the recheck as `wait=read_context` until 
 record prints `passive_ms` (500), the window that `heard` covers: with 1017 = 1000 ms a drive can stay silent through
 it, so `heard=false` with `answered=true` is expected. Host-tested in `test/prompt70_console_test.cpp` and
 `testStartupWaitNamesRetainedRead`; not yet run on the bench.
-The record also prints `marker_unavailable` (image X, 2026-12-15): `true` means the lane's route was quarantined and
+For a stalled lane with startup already attached, repeat `@ID startup show L activity`
+with fresh IDs. Compare the owner and recipe times, active axis, deadline,
+commissioning reservation and last SDO handoff. A shared result shows its
+[operation identity](../../docs/cli_contract.md#startup-activity) when available.
+The query neither places the recipe nor releases a result. A silent console
+requires an independent UART, power and bus capture.
+
+The wait record also prints `marker_unavailable` (image X, 2026-12-15): `true` means the lane's route was quarantined and
 no reuse marker could reopen it, so the check ended `unresolved` at once instead of waiting 10 s as `wait=step`. On
 image X node 2, powered off through a `@ID startup start continue` and switched on again, had all four marker objects
 retained (the recipe's probe, the owner's marker and two presence probes); its boot-up kept them, `startup end` stayed

@@ -306,6 +306,7 @@ void startupReadRefusal(L::ReadKind kind, uint32_t step) {
           r.startup.report(1).outcome == E::StartupOutcome::PASSED);
     CHECK(r.app.readContext().state == M::ReadState::EMPTY && !r.device.discovery().complete());
     r.begin();
+    CHECK(!r.startup.activity().advanced);
     CHECK(!r.startup.report(0).refusal.step &&
           r.startup.report(0).readOutcome == M::ReadOutcome::NONE);
     r.beat(1);
@@ -378,6 +379,54 @@ void namedStates() {
     } else {
         CHECK(check.state == E::StartupRelease::RELEASED);
     }
+}
+void queuedBehindExpiringLane() {
+    scenario = "passive window and per-lane cutoff";
+    Rig r;
+    const uint64_t passive = 20000, budget = 10000;
+    CHECK(r.startup.begin(r.table, r.now, passive, budget, true, 30000));
+    uint64_t since = 1;
+    CHECK(!r.startup.activity().advanced);
+    E::CanRuntimeStatus status;
+    status.controllerReady = true;
+    CHECK(r.app.service(0) && r.device.advance(0));
+    r.startup.advance(0, status);
+    CHECK(r.startup.activity().advanced && r.startup.activity().lastAdvanceUs == 0);
+    r.startup.advance(1, status, 2); // Ahead of the owner, so neither the time nor ownership may change.
+    CHECK(r.startup.activity().lastAdvanceUs == 0 && !r.startup.activity().commissioningNode);
+    r.now = passive - 2;
+    r.turn();
+    CHECK(r.startup.wait(0, r.now, since) == E::StartupWait::PASSIVE && since == 0);
+    CHECK(r.startup.activity().activeLane == -1 && r.startup.activity().lastAdvanceUs == r.now);
+    CHECK(!r.wire.uploads[0] && !r.wire.uploads[1]);
+
+    // Keep lane 0 ineligible throughout its budget while lane 1 waits for the shared recipe.
+    auto stopped = OwnerRig::frame(0x701, 1);
+    stopped.data[0] = 4;
+    r.wire.push(stopped, passive, r.owner.controllerEpoch());
+    r.turn();
+    CHECK(r.startup.wait(0, r.now, since) == E::StartupWait::STEP && since == passive);
+    CHECK(r.startup.wait(1, r.now, since) == E::StartupWait::QUEUED && since == passive);
+    const auto busy = r.startup.activity();
+    CHECK(busy.activeLane == 0 && !busy.commissioningNode && busy.cutoffUs == passive + budget);
+    r.now = passive + budget - 2;
+    r.turn();
+    CHECK(r.startup.wait(0, r.now, since) == E::StartupWait::STEP && since == passive);
+    CHECK(r.startup.activity().cutoffUs == busy.cutoffUs);
+    r.beat(1); // Eligibility restored at equality cannot rescue the expired check.
+    r.turn();
+    CHECK(r.startup.report(0).outcome == E::StartupOutcome::UNRESOLVED);
+    CHECK(!r.startup.holdsNode(0) && r.startup.holdsNode(1));
+    CHECK(r.startup.activity().activeLane == -1 && !r.startup.activity().commissioningNode);
+    CHECK(r.startup.wait(1, r.now, since) == E::StartupWait::QUEUED && since == passive);
+    CHECK(!r.wire.uploads[0] && !r.wire.uploads[1]);
+    r.turn();
+    CHECK(r.startup.wait(1, r.now, since) == E::StartupWait::PROBE && since == r.now);
+    CHECK(r.startup.activity().activeLane == 1 && r.startup.activity().cutoffUs == r.now + budget);
+    r.finish();
+    CHECK(r.startup.report(1).outcome == E::StartupOutcome::PASSED && !r.startup.ready());
+    CHECK(!r.wire.uploads[0] && r.wire.uploads[1] && !r.wire.writes[0] && !r.wire.writes[1]);
+    scenario = "startup runtime";
 }
 void skippedBindings() {
     for (unsigned type = 0; type < 3; ++type) {
@@ -504,6 +553,86 @@ void laneLostTwice() {
     CHECK(!r.startup.takeReturnMask() && !r.startup.takeRebootMask() && !r.startup.takeLossMask());
     scenario = "startup runtime";
 }
+void laneReturnsDuringPeerRead() {
+    scenario = "return while the peer retains a state read";
+    Rig r;
+    r.wire.silent[1] = true;
+    CHECK(r.startup.begin(r.table, r.now, 5, 10000, true, 120));
+    for (unsigned i = 0; i < 2000 && !r.wire.uploads[1]; ++i) r.turn();
+    CHECK(r.wire.uploads[1] == 1);
+    r.wire.silent[1] = false; // The probe misses, but the owner's timeout marker will get an answer.
+    r.finish();
+    CHECK(r.startup.report(1).outcome == E::StartupOutcome::UNAVAILABLE);
+    CHECK(r.device.selectSlot(0));
+    CHECK(r.app.requestState(r.now, r.now + 10000, r.device.readOptions(L::ReadKind::STATE, false),
+                             MoveRig::bit(L::StateBlock::STATUS)));
+    const auto operation = r.app.readContext().operation;
+    for (unsigned i = 0; i < 100 && r.app.readContext().state == M::ReadState::ACTIVE; ++i) {
+        r.turn();
+        if (r.owner.result(r.app.pendingRequest())) CHECK(r.app.advanceRead(r.now));
+    }
+    L::StateObservation before, after;
+    CHECK(operation && r.app.getStateBlock(L::StateBlock::STATUS, r.now, 0, before));
+    uint64_t since = 0, later = 0;
+    CHECK(r.startup.wait(1, r.now, since) == E::StartupWait::READ_CONTEXT);
+    CHECK(r.startup.takeReturnMask() == 2 && !r.startup.takeRebootMask());
+    const unsigned sent = r.wire.uploads[0] + r.wire.uploads[1];
+    r.now += 40000000;
+    r.beat(2);
+    r.turn();
+    CHECK(r.startup.busy() && r.startup.wait(1, r.now, later) == E::StartupWait::READ_CONTEXT);
+    CHECK(r.startup.activity().activeLane == -1 && r.startup.activity().lastAdvanceUs == r.now);
+    CHECK(later == since && r.now - since >= 40000000 && r.wire.uploads[0] + r.wire.uploads[1] == sent);
+    CHECK(r.app.readContext().operation == operation && r.app.getStateBlock(L::StateBlock::STATUS, r.now, 0, after));
+    CHECK(after.statusword == before.statusword && after.window.earliestUs == before.window.earliestUs);
+    CHECK(!r.startup.takeReturnMask() && r.startup.takeStopOthersMask() == 1);
+    CHECK(r.app.releaseRead());
+    r.turn();
+    CHECK(r.startup.wait(1, r.now, since) == E::StartupWait::PROBE && since == r.now);
+    CHECK(r.startup.activity().activeLane == 1 && r.startup.activity().cutoffUs == r.now + 10000);
+    r.finish();
+    CHECK(r.startup.report(1).outcome == E::StartupOutcome::ACK_REQUIRED && !r.startup.allowsMotion(1));
+    CHECK(!r.startup.takeReturnMask() && !r.startup.takeRebootMask() && !r.startup.takeLossMask());
+    CHECK(!r.startup.takeStopOthersMask() && !r.wire.writes[0] && !r.wire.writes[1]);
+    scenario = "startup runtime";
+}
+// The last lane checked is not still running when a peer's recheck waits on external discovery.
+void missWhilePeerRecheckQueued() {
+    scenario = "external probe misses during a queued peer recheck";
+    Rig r;
+    r.begin(); r.finish();
+    CHECK(r.startup.ready());
+    const uint8_t slot = 1;
+    L::ReadTarget target;
+    O::Health health;
+    CHECK(r.device.target(slot, target) && r.owner.health(target.channel.binding, health));
+    const auto misses = health.noResponseGeneration;
+    r.wire.silent[slot] = true;
+    CHECK(r.device.discover(E::DiscoveryMode::PROBE, &slot, 1, r.now, r.now + 10000,
+                            r.device.readOptions(L::ReadKind::PROBE, false)));
+    const auto discovery = r.device.discoveryOperation();
+    r.boot(1);
+    r.turn();
+    uint64_t since = 0;
+    CHECK(r.startup.wait(0, r.now, since) == E::StartupWait::READ_CONTEXT);
+    const auto operation = r.app.readContext().operation;
+    CHECK(r.startup.activity().activeLane == -1 && r.startup.holdsNode(0) && !r.startup.holdsNode(1));
+    CHECK(r.startup.takeRebootMask() == 1 && r.startup.takeStopOthersMask() == 2);
+    for (unsigned i = 0; i < 2000 && !r.device.discovery().complete(); ++i) r.turn();
+    CHECK(r.owner.health(target.channel.binding, health) && health.noResponseGeneration == misses + 1);
+    CHECK(r.startup.wait(0, r.now, since) == E::StartupWait::DISCOVERY && r.startup.activity().activeLane == -1);
+    const auto* held = r.device.discovery().result(0);
+    CHECK(held && held->slot == slot && held->outcome == E::DiscoveryOutcome::NO_RESPONSE);
+    CHECK(operation && held->read.operation == operation);
+    CHECK(r.startup.takeLossMask() == 2 && r.startup.takeStopOthersMask() == 1);
+    CHECK(r.startup.report(1).outcome == E::StartupOutcome::UNAVAILABLE && !r.startup.allowsMotion(1));
+    r.turn();
+    CHECK(!r.startup.takeLossMask() && !r.startup.takeStopOthersMask());
+    CHECK(!r.startup.takeRebootMask() && !r.startup.takeReturnMask());
+    CHECK(r.device.discoveryOperation() == discovery && r.device.discovery().release());
+    CHECK(!r.wire.writes[0] && !r.wire.writes[1]);
+    scenario = "startup runtime";
+}
 // A passed lane misses an explicit probe, then the owner's timeout marker, and then answers, with a boot-up or
 // without. The outage is announced once and ends once: drive_reboot when the boot-up was observed, else
 // lane_returned.
@@ -547,22 +676,54 @@ void laneOutage(bool bootUp, bool holdResult = false) {
         // A retained external result owns the workspace. Its wait is outside the axis check budget.
         uint64_t since = 0, later = 0;
         CHECK(r.startup.wait(1, r.now, since) == E::StartupWait::DISCOVERY);
+        const auto discovery = r.device.discoveryOperation();
+        const auto* held = r.device.discovery().result(0);
+        CHECK(discovery && held && held->read.operation && held->outcome == E::DiscoveryOutcome::NO_RESPONSE);
+        const auto operation = held->read.operation;
         const unsigned sent = r.wire.uploads[0] + r.wire.uploads[1];
         r.now += 138000000;
         r.turn();
         CHECK(r.startup.busy() && r.startup.wait(1, r.now, later) == E::StartupWait::DISCOVERY);
+        CHECK(r.startup.activity().activeLane == -1 && !r.startup.activity().marker.owner);
         CHECK(later == since && r.now - since >= 138000000 && r.device.discovery().complete());
+        held = r.device.discovery().result(0);
+        CHECK(r.device.discoveryOperation() == discovery && held && held->read.operation == operation);
+        CHECK(held->outcome == E::DiscoveryOutcome::NO_RESPONSE && held->slot == slot);
         CHECK(r.wire.uploads[0] + r.wire.uploads[1] == sent && !r.wire.writes[0] && !r.wire.writes[1]);
         CHECK(r.device.discovery().release());
+        r.turn();
     }
     // A boot-up lets the recheck send its own marker. Without one it waits for a marker nobody sends here and
     // ends unresolved at its budget.
+    const auto check = r.startup.activity();
+    CHECK(check.activeLane == 1 && check.cutoffUs == r.now + 10000);
+    uint64_t since = 0;
+    if (bootUp) {
+        CHECK(r.startup.wait(1, r.now, since) == E::StartupWait::MARKER && since == r.now);
+        CHECK(check.marker.owner == &r.owner && check.marker.generation && !r.owner.result(check.marker));
+        CHECK(r.owner.health(target.channel.binding, health) &&
+              health.lastAttemptKnown && health.lastAttemptUs == r.now);
+        CHECK(health.lastHandoffKnown && health.lastHandoffUs < health.lastAttemptUs);
+        r.turn();
+        CHECK(r.owner.mayHaveTransmitted(check.marker));
+        CHECK(r.owner.health(target.channel.binding, health) &&
+              health.lastHandoffKnown && health.lastHandoffAccepted && health.lastHandoffUs == r.now);
+    } else if (holdResult) {
+        CHECK(r.startup.wait(1, r.now, since) == E::StartupWait::STEP && !check.marker.owner);
+        r.now = check.cutoffUs - 2;
+        r.turn();
+        CHECK(r.startup.holdsNode(1) && r.startup.activity().cutoffUs == check.cutoffUs);
+        r.turn();
+        CHECK(!r.startup.holdsNode(1) && r.startup.report(1).outcome == E::StartupOutcome::UNRESOLVED);
+    }
     for (unsigned i = 0; i < 20000 && r.startup.busy(); ++i) r.turn();
+    CHECK(r.startup.activity().activeLane == -1 && !r.startup.activity().marker.owner);
     CHECK(!r.startup.busy());
     CHECK(r.startup.report(1).outcome == (bootUp ? E::StartupOutcome::ACK_REQUIRED : E::StartupOutcome::UNRESOLVED));
     r.beat(2);
     r.turn();
     CHECK(!r.startup.takeRebootMask() && !r.startup.takeReturnMask() && !r.startup.takeLossMask());
+    CHECK(!r.startup.takeStopOthersMask() && !r.wire.writes[0] && !r.wire.writes[1]);
     scenario = "startup runtime";
 }
 void mismatches() {
@@ -973,15 +1134,20 @@ void configurationDuringStartupSupervision() {
         if (r.wire.mapReads && helper.active()) {
             uint64_t since = 0;
             queued |= r.startup.wait(0, r.now, since) == E::StartupWait::QUEUED;
+            const auto activity = r.startup.activity();
+            CHECK(activity.activeLane == -1 && activity.commissioningNode == r.table.axes[0].nodeId);
+            CHECK(activity.lastAdvanceUs == r.now && since <= activity.lastAdvanceUs);
             CHECK(!r.startup.allowsMotion(0) && !r.startup.report(0).released);
         }
     }
     CHECK(helper.rpdo() && helper.rpdo()->mapConfirmed && !helper.rpdo()->uncertain);
     CHECK(queued && r.wire.writes[0] == 7 && r.wire.mapReads == 5);
+    CHECK(!r.startup.activity().commissioningNode);
     CHECK(!r.startup.allowsMotion(0));
     for (unsigned i = 0; i < 2000 && r.startup.busy(); ++i) r.tick();
     CHECK(r.startup.report(0).outcome == E::StartupOutcome::ACK_REQUIRED);
     CHECK(!r.startup.allowsMotion(0) && r.startup.allowsMotion(1));
+    CHECK(r.wire.writes[0] == 7 && !r.wire.writes[1]);
     scenario = "startup runtime";
 }
 void rebootWhileMoving(bool stopOthers) {
@@ -1035,7 +1201,8 @@ int main() {
         startupReadRefusal(L::ReadKind::STATE, 2);
         startupReadRefusal(L::ReadKind::PROBE, 1);
         silentStartup(); namedStates(); skippedBindings(); unavailable(true); unavailable(false); laneEvents();
-        laneLostTwice(); laneOutage(false); laneOutage(true); laneOutage(true, true);
+        queuedBehindExpiringLane(); laneReturnsDuringPeerRead(); missWhilePeerRecheckQueued();
+        laneLostTwice(); laneOutage(false); laneOutage(true); laneOutage(false, true); laneOutage(true, true);
         mismatches(); evidenceAge();
         reboot(true); reboot(false);
         bootDuringStartup(); startupAfterInventory(); reviewRequired(); controllerLossDuringStartup();

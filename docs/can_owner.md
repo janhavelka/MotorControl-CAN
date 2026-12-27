@@ -755,6 +755,13 @@ currently qualified PDO delivered after its capture-age limit still updates
 `lastSeenUs`; it cannot establish READY. Unqualified, revoked-map, malformed and
 unknown-capture PDO samples cannot update that delivery history.
 
+For startup diagnosis, `lastAttemptUs` records SDO admission and `lastHandoffUs`
+records the latest SDO frame offered to this route's transport, including segments,
+markers and aborts. Check `lastAttemptKnown` and `lastHandoffKnown` separately.
+`lastHandoffAccepted` is meaningful only with a known handoff. It records the
+enqueue callback's answer. TX confirmation and a drive reply each need separate
+evidence. The times survive `clearStats()` and can predate the current operation.
+
 One SDO upload/download counts once at its terminal, including every
 segment, by its evidence class (`Completion::evidence`, guide rule C3). A
 multi-object read or motion operation adds no extra owner total. Owner

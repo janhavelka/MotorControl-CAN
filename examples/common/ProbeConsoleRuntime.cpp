@@ -107,6 +107,7 @@ void CanRuntimeMotion::submitLine(const ConsoleLine& line, const char* bytes, si
                           is(name,"reuse") || is(name,"txlifetime") ||
                           (is(name,"startup") && (is(first,"show") || is(first,"age")));
     c.passiveQuery = is(name,"status") || is(name,"health") || is(name,"result") ||
+        (is(name,"startup") && is(first,"show") && is(line.token(3),"activity")) ||
         (is(name,"job") && is(first,"status")) || (is(name,"log") && is(first,"show")) ||
         (is(name,"repair") && (is(first,"status") || is(first,"queue") || is(first,"bus") ||
          is(first,"event") || is(first,"event-status") || is(first,"get") || is(first,"controller") ||

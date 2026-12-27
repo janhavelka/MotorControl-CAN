@@ -331,10 +331,87 @@ void ProbeConsole::observeApplication(const CanRuntimeStatus& status, const CanT
             eventLog_->append(ApplicationEventKind::STOP, now, terminal.channel, unsigned(terminal.outcome));
     }
 }
+void ProbeConsole::startupActivity(ConsoleText& text, bool json, unsigned lane,
+                                   uint64_t now) const noexcept {
+    uint64_t since = 0;
+    const StartupWait wait = startup_->wait(lane, now, since);
+    const auto activity = startup_->activity();
+    text.add(json ? ",\"ok\":true,\"axis\":%u,\"section\":\"activity\",\"wait\":\"%s\""
+                  : "axis=%u section=activity wait=%s", lane, startupWaitName(wait));
+    const auto time = [&](const char* name, bool known, uint64_t value) {
+        if (known)
+            text.add(json ? ",\"%s\":\"%llu\"" : " %s=%llu", name, (unsigned long long)value);
+        else
+            text.add(json ? ",\"%s\":null" : " %s=unknown", name);
+    };
+    const auto number = [&](const char* name, bool known, uint32_t value) {
+        if (known)
+            text.add(json ? ",\"%s\":%lu" : " %s=%lu", name, (unsigned long)value);
+        else
+            text.add(json ? ",\"%s\":null" : " %s=unknown", name);
+    };
+    time("now_us", true, now);
+    time("owner_us", true, owner_.lastTimeUs());
+    time("advance_us", activity.advanced, activity.lastAdvanceUs);
+    time("since_us", wait != StartupWait::NONE, since);
+    number("active_axis", activity.activeLane >= 0, uint8_t(activity.activeLane));
+    if (activity.activeLane >= 0)
+        time("cutoff_us", true, activity.cutoffUs);
+    // Sampled by advance(), before a later commissioning completion can hide the reservation.
+    const bool reserved = activity.commissioningNode &&
+                          startup_->table().axes[lane].nodeId == activity.commissioningNode;
+    text.add(json ? ",\"commissioning\":%s" : " commissioning=%s",
+             !activity.advanced ? (json ? "null" : "unknown") : reserved ? "true" : "false");
+
+    MotorControlCANOwner::Health health;
+    const auto* node = device_ ? device_->nodeAt(uint8_t(lane)) : nullptr;
+    const bool handed = node && owner_.health(node->route.binding, health) && health.lastHandoffKnown;
+    time("handoff_us", handed, health.lastHandoffUs);
+    if (handed)
+        text.add(json ? ",\"handoff_accepted\":%s" : " handoff_accepted=%s",
+                 health.lastHandoffAccepted ? "true" : "false");
+
+    if (wait == StartupWait::MARKER) {
+        number("slot", true, activity.marker.slot);
+        number("generation", true, activity.marker.generation);
+        text.add(json ? ",\"marker_done\":%s" : " marker_done=%s",
+                 owner_.result(activity.marker) ? "true" : "false");
+    } else if (wait == StartupWait::READ_CONTEXT || wait == StartupWait::DISCOVERY) {
+        // A running discovery can itself own the shared read. Only a matching console
+        // operation has a result ID. Never offer the native serial as a release handle.
+        const bool scan = wait == StartupWait::DISCOVERY ||
+                          (device_ && device_->discovery().ownsRead());
+        const auto& read = app_.readContext();
+        const uint32_t native = scan ? (device_ ? device_->discoveryOperation() : 0) : read.operation;
+        const bool retained = scan ? device_ && device_->discovery().complete()
+                                   : read.state != M::ReadState::ACTIVE;
+        number(scan ? "discovery_id" : "read_id", native != 0, native);
+        if (native)
+            text.add(json ? ",\"retained\":%s" : " retained=%s", retained ? "true" : "false");
+        uint32_t id = 0;
+        for (const auto& op : operations_) {
+            if (op.used && native && (scan ? op.discovery && op.nativeOperation == native
+                                          : op.readOperation == native)) {
+                id = op.id;
+                break;
+            }
+        }
+        number("operation_id", id != 0, id);
+    }
+}
 void ProbeConsole::dispatchStartup(const ConsoleLine& line, uint64_t now) noexcept {
     const char* command = line.token(0);
     const char* action = line.token(1);
-    if (!is(command, "log") && !startup_ && placeStartup_)
+    const bool show = is(command, "startup") && is(action, "show");
+    const bool activity = show && is(line.token(3), "activity");
+    int64_t lane = 0;
+    // Validate before lazy S2 placement, which can load settings and reserve storage.
+    if (show && (line.count > 4 || (line.count >= 3 && !integer(line.token(2), 0, 1, lane)) ||
+                 (line.count == 4 && !activity && !is(line.token(3), "wait")))) {
+        error(line.id, line.json, command, "invalid_arguments");
+        return;
+    }
+    if (!is(command, "log") && !activity && !startup_ && placeStartup_)
         placeStartup_(startupPlacement_);
     if (!eventLog_ || (!is(command, "log") && (!startup_ || !axisSettings_ || !axisSettingsStore_))) {
         error(line.id, line.json, command, "startup_not_attached"); return;
@@ -353,7 +430,6 @@ void ProbeConsole::dispatchStartup(const ConsoleLine& line, uint64_t now) noexce
     StartupReleaseCheck release;
     const char* const flashRefusal = releaseRefusal(false, release);
     const auto refuseFlash = [&]() { refuseRelease(line.id, line.json, command, flashRefusal, release, M::Err::ILLEGAL_VALUE); };
-    int64_t lane = 0;
     if (is(command, "config")) {
         if (is(action, "show") && line.count == 4 && integer(line.token(2), 0, 1, lane)) {
             const auto& row = axisSettings_->axes[lane];
@@ -498,7 +574,9 @@ void ProbeConsole::dispatchStartup(const ConsoleLine& line, uint64_t now) noexce
         text.add(line.json ? ",\"ok\":true,\"index\":%u,\"subindex\":%u,\"policy\":\"%s\",\"expected\":%lu,\"maximum\":%lu,\"observed\":%lu" :
                  "index=%04x:%02x policy=%s expected=%lu maximum=%lu observed=%lu", unsigned(m.index), unsigned(m.subindex),
                  expectPolicyName(m.policy), (unsigned long)m.expected, (unsigned long)m.maximum, (unsigned long)m.observed);
-    } else if (is(action, "show") && line.count == 4 && integer(line.token(2), 0, 1, lane) && is(line.token(3), "wait")) {
+    } else if (activity) {
+        startupActivity(text, line.json, unsigned(lane), now);
+    } else if (show && line.count == 4) {
         // Backlog S63/S31 (2026-12-15): what the lane waits for and since when, the passive window that `heard`
         // covers, and the outcome, in a record of its own: the full `startup show` record has no room left. Since
         // image X (2026-12-15) also whether the check ended because no reuse marker could reopen its route.
@@ -512,7 +590,7 @@ void ProbeConsole::dispatchStartup(const ConsoleLine& line, uint64_t now) noexce
                  (unsigned long long)(startup_->passiveUs() / 1000), r.heard ? "true" : "false",
                  r.markerUnavailable ? "true" : "false");
         text.readRefusal(line.json, r.refusal);
-    } else if (is(action, "show") && (line.count == 2 || (line.count == 3 && integer(line.token(2), 0, 1, lane)))) {
+    } else if (show) {
         text.add(line.json ? ",\"ok\":true,\"ready\":%s,\"busy\":%s,\"axis\":%ld,\"motion_allowed\":%s,\"engaged\":%s" :
                  "ready=%s busy=%s axis=%ld motion_allowed=%s engaged=%s", startup_->ready() ? "true" : "false", startup_->busy() ? "true" : "false", long(lane),
                  startup_->allowsMotion(unsigned(lane)) ? "true" : "false", startupEngaged_ ? "true" : "false");

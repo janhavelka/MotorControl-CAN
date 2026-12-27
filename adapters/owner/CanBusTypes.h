@@ -96,7 +96,10 @@ struct SdoReuse {
 struct Health {
     MotorControlCAN::TimingPolicy timing; ///< Current timing configuration for this binding.
     uint64_t lastAttemptUs = 0; ///< Processing time of the latest admitted SDO, ordinary or urgent; survives clearStats.
+    uint64_t lastHandoffUs = 0; ///< Latest SDO frame offered to transport on this route, in owner microseconds.
     bool lastAttemptKnown = false; ///< Admission time is valid, including time zero.
+    bool lastHandoffKnown = false; ///< Handoff time and acceptance are known, including time zero. Survives clearStats.
+    bool lastHandoffAccepted = false; ///< Transport accepted that enqueue. No TX report or drive reply implied.
     uint32_t totalSuccess = 0;  ///< Saturating ANSWERED services, not frames.
     uint32_t totalErrors = 0;   ///< Saturating ANSWERED_WITH_ERROR services.
     uint32_t totalMisses = 0;   ///< Saturating NO_ANSWER services.

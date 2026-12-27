@@ -621,6 +621,7 @@ class ProbeConsole {
     CanAxisStatus eventAxes_[CAN_RUNTIME_AXES];
     bool eventLost_[CAN_RUNTIME_AXES] = {};
     void dispatchStartup(const ConsoleLine&, uint64_t) noexcept;
+    void startupActivity(struct ConsoleText&, bool json, unsigned lane, uint64_t now) const noexcept;
     // The one gate of `startup end`, the flash writes and the reset test (backlog S31): null when every
     // condition holds, else the reason; release fills the lane fields for a releaseCheck reason.
     const char* releaseRefusal(bool ending, StartupReleaseCheck& release) const noexcept;

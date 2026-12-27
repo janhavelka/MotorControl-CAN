@@ -1070,6 +1070,12 @@ bool CanBusOwner::transmit(uint8_t c, uint64_t now) noexcept {
     external_[c].abort = frame.payloadLength == 8 && frame.data[0] == 0x80;
     const bool accepted = transport_.transmit(transport_.context, frame, TransportTxId::fromSdo(id), controllerEpoch_);
     external_[c].rejected = !accepted;
+    // Keep the latest attempt after the TX report retires the frame. Startup diagnostics
+    // can then read it without consuming the trace or treating queue admission as a handoff.
+    Health& health = health_[c].value;
+    health.lastHandoffUs = now;
+    health.lastHandoffAccepted = accepted;
+    health.lastHandoffKnown = true;
     if (!accepted)
         detail::add(stats_.txRejected);
     Diagnostic diagnostic;

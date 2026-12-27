@@ -3498,6 +3498,12 @@ void testStartupWaitNamesRetainedRead() {
         std::fprintf(stderr, "%s\n", reply.c_str());
     CHECK(has(reply, "\"busy\":true") && has(reply, "\"wait\":\"read_context\""));
     const unsigned long long first = waitMs(reply);
+    const std::string activity = r->command("@4294967295 startup show 1 activity", 60);
+    CHECK(activity.size() < E::ProbeConsole::RECORD_CAPACITY && activity.back() == '\n');
+    const size_t id = held.find("\"operation_id\":");
+    CHECK(has(activity, "\"wait\":\"read_context\"") && has(activity, "\"read_id\":"));
+    CHECK(has(activity, "\"retained\":true,") &&
+          activity.find(held.substr(id, held.find_first_of(",}", id) - id) + "}") != std::string::npos);
     r->turns(1000);
     reply = r->command("@7 startup show 1 wait", 20);
     CHECK(has(reply, "\"wait\":\"read_context\"") && waitMs(reply) >= first + 1000);
@@ -3844,6 +3850,9 @@ void testStartupEndLetsConsoleClose() {
         drive.monitor = uint16_t(drive.monitor | L::MONITOR_RELEASED);
     }
     E::BenchConsole* const first = r->live;
+    CHECK(has(r->command("@99 startup show 0 activity", 60), "startup_not_attached"));
+    CHECK(has(r->command("@98 startup show 0 activity extra", 60), "invalid_arguments"));
+    CHECK(!p->placed && !p->recipe);
     // `startup show` places the recipe; one that was never engaged does not keep the console.
     CHECK(has(r->command("@1 startup show 0", 60), "\"engaged\":false") && p->placed == 1 && p->recipe);
     CHECK(!r->live->closeRefusal() && !r->live->console().startupKeeps());
@@ -3888,6 +3897,49 @@ void testStartupEndLetsConsoleClose() {
     CHECK(r->driver.requests.size() == sent);
     wholeLines(r->uart.output);
 }
+// A pending controller cause can outlive the console (S59). A scheduled restart needs
+// the executor even in the turn before the supervisor sees the cause.
+void testCloseWithControllerEpisode() {
+    scenario = "console close with and without a scheduled restart";
+    const size_t bytes = sizeof(E::ProbeDevice) + sizeof(E::ProbeConsole) + sizeof(E::BenchConsole);
+    PoolHeap heap(bytes + 3 * 64);
+    const E::BenchAllocator allocator = heap.allocator();
+    std::unique_ptr<Rig> r(new Rig(false, &allocator));
+    std::unique_ptr<RuntimeLanes> lanes(new RuntimeLanes(*r, true));
+    r->open();
+    PlacedRecipe p(*r);
+    p.install();
+    CHECK(has(r->command("@1 startup show 0", 60), "\"engaged\":false") && p.recipe);
+    CHECK(has(r->command("@2 repair schedule enabled 1", 20), "\"value\":1"));
+    CHECK(!r->live->closeRefusal());
+
+    auto& owner = r->firmware.owner();
+    auto& recovery = lanes->recovery;
+    E::BenchConsole* const first = r->live;
+    CHECK(owner.receiveOverflow(r->uart.now));
+    CHECK(!recovery.controller().episode && recovery.restartOwed());
+    const char* refusal = E::BenchConsole::close(r->live);
+    CHECK(refusal && !std::strcmp(refusal, "runtime") && r->live == first);
+    r->turn();
+    CHECK(has(r->command("@3 repair controller", 20), "\"episode\":true"));
+    const uint64_t due = recovery.controller().dueUs;
+    CHECK(r->uart.now < due && recovery.restartOwed());
+    refusal = E::BenchConsole::close(r->live);
+    CHECK(refusal && !std::strcmp(refusal, "runtime") && r->live == first);
+    CHECK(p.recipe && !p.released && heap.used.size() == 3);
+
+    CHECK(has(r->command("@4 repair schedule enabled 0", 20), "\"value\":0"));
+    CHECK(has(r->command("@5 repair controller", 20), "\"episode\":true"));
+    CHECK(r->uart.now < due && !recovery.restartOwed() && lanes->runtime.idle());
+    CHECK(!E::BenchConsole::close(r->live) && !r->live && heap.used.empty());
+    r->runtime = nullptr;
+    r->uart.now = due;
+    r->turn();
+    CHECK(!p.recipe && p.released == 1 && !p.storage.settingsWrites && !p.storage.eventWrites);
+    CHECK(owner.pendingRecoveryCauses().receiveLost && recovery.controller().episode);
+    CHECK(!recovery.controller().attemptsBoot && !owner.stats().recoveriesStarted);
+    CHECK(r->driver.requests.empty());
+}
 int main() {
     testTwoArmedAxes();
     testCommissioningAttachment();
@@ -3909,6 +3961,7 @@ int main() {
     testStartupLaneReturned(false);
     testStartupLaneReturned(true);
     testStartupEndLetsConsoleClose();
+    testCloseWithControllerEpisode();
     testGate();
     testInputAndOutput();
     testInputLoss();

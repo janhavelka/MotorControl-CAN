@@ -1146,6 +1146,7 @@ interface facts. The table projection is pending until a checked startup uses it
 | `startup start [stop\|continue]` | Start the bounded read-only recipe; default stop-other-axis reboot policy. Engages checked startup until `startup end` and sets each controlled lane's host evidence-age cap (below). |
 | `startup show [AXIS]` | Ready, busy, per-axis outcome, heard/answered, unresolved/released, heartbeat as found, firmware difference, `mismatch_count` (every listed difference) and `blocking_count` (the `exact` and `range` ones), then `engaged`, `age_source` (`auto-quiet`, `auto-heartbeat`, `set`, or `none` when the startup does not set the lane's cap), `age_cap_us` (the cap the owner applies, a decimal string; 18446744073709551615 is lifecycle-only validity) and `age_set_ms` (the explicit setting, 0 for automatic). |
 | `startup show AXIS wait` | What the lane waits for, in a record of its own: `axis`, `section` (`wait`), `busy`, `outcome`, `wait`, `wait_ms` (how long that wait has lasted, 0 for `none`), `passive_ms` (the passive window that `heard` covers), `heard` and `marker_unavailable` (below). A local read refusal adds `admission` and `step` for that lane. Sends nothing. |
+| `startup show AXIS activity` | Worker and lane evidence for axis 0 or 1. See Startup activity below. Reads cached state only. Returns `startup_not_attached` if the recipe is absent. |
 | `startup age AXIS auto\|MS` | RAM-only evidence-age cap for one lane: MS from 1 to 100000 milliseconds, or `auto` for the derived rule. Kept by later `startup start`, lost at MCU reset. Applies at once while checked startup sets the lane's cap, otherwise at the next `startup start`. Replies `axis`, `age_set_ms`, `age_source` and `age_cap_us`; `invalid_arguments` or `age_refused` otherwise. Sends nothing. |
 | `startup end` | Leave checked startup (below). Sends nothing and enables nothing. |
 | `startup identity AXIS` | Retained observed product/firmware tuple and comparison. |
@@ -1204,14 +1205,42 @@ any of them. A lifecycle change during a bus outage invalidates the
 old presence when observation resumes. A new Online indication requires
 evidence from the current node generation.
 
-Startup waits (backlog S63, 2026-12-15). `startup show AXIS wait` names what the lane
+### Startup activity
+
+On a responsive console, take two samples with fresh request IDs. Use the
+same lane for both. The following example inspects lane 1.
+
+```text
+@11 startup show 1 wait
+@12 startup show 1 activity
+@13 startup show 1 activity
+```
+
+The activity reply contains the current `wait`. Each `_us` field uses the same
+monotonic clock and is a decimal string in JSON. Missing values print as
+`unknown` in text and `null` in JSON. A known zero is valid.
+
+| Field | How to read it |
+| --- | --- |
+| `now_us`, `owner_us`, `advance_us` | Console dispatch, the owner's cached time (initially zero) and the last accepted recipe advance since begin. If owner time advances while the recipe time stays behind, check the supervision callback. If only console time advances, check owner service and clock delivery. Equal times in one sample cannot establish a stall. |
+| `since_us` | Start of the reported wait. For `advance` this is the end of passive listening. A change between worker passes can be dated one pass early. Absent for `none`. |
+| `active_axis`, `cutoff_us` | The lane with a started check and its exclusive deadline. The deadline appears only when a lane is active and belongs to that lane alone. |
+| `commissioning` | Whether commissioning reserved the requested lane's node at the last advance. A queued lane can be behind a peer, reserved, or both. A retained reservation can span gaps between uploads. |
+| `handoff_us`, `handoff_accepted` | Latest SDO frame offered on the requested route and, if known, the transport's answer. This [history](can_owner.md) can predate the wait or belong to another operation. Correlate with the bus trace for transmission or a response. |
+| `read_id` or `discovery_id`, `retained`, `operation_id` | During a shared storage wait, the local operation and whether its result is complete. A scan can own the read. Only a matching console operation supplies `operation_id`. Inspect `result ID` before any explicit `release ID`. Never substitute the native serial. |
+| `slot`, `generation`, `marker_done` | For `marker`, the exact owner request and whether its terminal is awaiting collection. A terminal can record failure. Querying the marker leaves it in place. |
+
+Total silence needs an independent clock, UART, reset and bus capture.
+A console query needs a running dispatcher. It cannot diagnose a stopped
+dispatcher by itself.
+
+`startup show AXIS wait` names what the lane
 waits for: `none` (not checked by this startup, its check finished, or nothing is
 scheduled), `passive` (the passive window; nothing is sent), `advance` (the window has
 ended but the recipe has not been driven since, or the owner time it receives is still
 behind the time `startup start` received), `read_context` (the next check waits for the application's
 shared read context: another read runs or its retained result has not been released),
-`discovery` (the same for a discovery scan or its unreleased result), `queued` (behind
-another lane's check), then the lane's own check stages `step` (a session settles, a
+`discovery` (the same for a discovery scan or its unreleased result), `queued` (scheduled and waiting for a turn or for commissioning to finish), then the lane's own check stages `step` (a session settles, a
 known Stopped state keeps the node from SDO service, or a quarantined route awaits its
 resync, another owner's marker or local work), `marker` (the reuse marker's reply), `probe` (probe or identity read) and `read`
 (the state or configuration reads). Only the own stages run under the per-axis budget;
