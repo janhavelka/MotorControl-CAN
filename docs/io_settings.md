@@ -90,7 +90,11 @@ leave `wiringKnown`, `electricalLevelsKnown` and `outputMappingKnown` false.
 `getStopInputs` decodes origin, positive and negative limit, stop and emergency
 stop assignments. `getDriveInputFacts` joins that acquisition with the same
 axis's fresh `2101`, seven explicit `InputWiring` declarations and optional
-raw `60FD`. The two monitor ages remain independent. An open terminal with an
+raw `60FD`. The two monitor ages remain independent.
+For `getDriveInputFacts`, `getSoftLimitState` and `checkMotionLimits`, a
+positive `maximumAgeUs` includes equality. Zero disables only elapsed
+expiry. Future observations and evidence from a different target or
+generation still fail. Settings writes require a positive cap. An open terminal with an
 assigned function can still report effective, especially when inverted.
 
 `captureInputSettings` retains `2400:00..08` and the target and acquisition

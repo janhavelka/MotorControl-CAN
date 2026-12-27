@@ -99,6 +99,12 @@ distinguishes host checks from physical observations.
 
 ### Fixed
 
+#### Motion limit documentation
+
+- Corrected the zero age cap description for input and limit checks.
+  Clarified when position and velocity can start away from a held limit
+  and which stop inputs still block a start with the limit guard off.
+
 #### Wired stop and external watchdog
 
 - Board input sampling and queued dispatch require a working owner clock.

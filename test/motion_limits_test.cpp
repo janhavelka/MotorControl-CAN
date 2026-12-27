@@ -278,6 +278,36 @@ void malformedAndOverlappingEvidence() {
     }
 }
 
+void disabledAgeCapStillRequiresCurrentEvidence() {
+    const auto old = target();
+    auto current = old;
+    ++current.channel.binding.configurationGeneration;
+    const uint16_t functions[7] = {1, 2, 3};
+    const M::InputWiring wiring[7] = {M::InputWiring::CONNECTED, M::InputWiring::CONNECTED,
+                                      M::InputWiring::CONNECTED};
+    const auto io = readInputs(current, functions, 0);
+    const auto state = readState(current, 0, 0, 30);
+    const auto limits = readLimits(current, 0, 50);
+    L::DriveInputFacts inputs;
+    CHECK(L::getDriveInputFacts(io, state, current, wiring, 1000, 0, inputs));
+    L::DriveInputFacts projected;
+    CHECK(L::getDriveInputFacts(inputs.assignment, state, current, wiring, 1000, 0, projected));
+    CHECK(!L::getDriveInputFacts(inputs.assignment, state, current, wiring, 29, 0, projected));
+    L::MotionLimitOptions options;
+    options.inputs = &projected;
+    options.softLimits = &limits;
+    L::MotionInputAdmission out;
+    CHECK(L::checkMotionLimits(options, state, current, 1000, 0, 1, false, out));
+    CHECK(out.softLimits == L::SoftLimitState::KNOWN_DISABLED);
+    const Saved<L::MotionInputAdmission> admitted(out);
+    const auto previous = readLimits(old, 0, 50);
+    options.softLimits = &previous;
+    CHECK(!L::checkMotionLimits(options, state, current, 1000, 0, 1, false, out));
+    admitted.unchanged(out);
+    const auto previousIo = readInputs(old, functions, 0);
+    CHECK(!L::getDriveInputFacts(previousIo, state, current, wiring, 1000, 0, inputs));
+}
+
 void directionAndGuard() {
     const auto t = target();
     const auto disabled = readLimits(t, 0, 20);
@@ -444,6 +474,7 @@ void softLimitState() {
     home.referenceGeneration = axis.referenceGeneration;
     home.idle = home.stationary = home.nativeKnown = true;
     home.source = M::ScaleSource::QUALIFIED;
+    home.basis = M::RelativeBasis::ACTUAL;
     home.observedUs = 90;
     home.nowUs = 300;
     L::SoftLimitBinding proof;
@@ -455,6 +486,17 @@ void softLimitState() {
     };
     CHECK(classify(homed) == L::SoftLimitState::UNKNOWN);
     proof.domainQualified = true;
+    // This synthetic reference belongs to the new binding. Only the time changes.
+    home.observedUs = write.startedUs - 1;
+    CHECK(classify(homed) == L::SoftLimitState::BOUND);
+    home.observedUs = write.startedUs;
+    CHECK(classify(homed) == L::SoftLimitState::BOUND);
+    ++home.observedUs;
+    CHECK(classify(homed) == L::SoftLimitState::UNKNOWN);
+    home.observedUs = write.startedUs;
+    ++home.binding.bindingGeneration;
+    CHECK(classify(homed) == L::SoftLimitState::UNKNOWN);
+    home.binding = axis.binding;
     CHECK(classify(homed) == L::SoftLimitState::BOUND);
     CHECK(classify(released) == L::SoftLimitState::UNKNOWN);
     // The historical selector write stays proven in this epoch. Only the current selector and
@@ -477,6 +519,12 @@ void softLimitState() {
     const Saved<L::MotionInputAdmission> admitted(out);
     CHECK(!L::checkMotionLimits(options, homed, t, 300, 250, 0, true, out));
     admitted.unchanged(out);
+    // Even a bound window refuses home. The same acquisitions allow home with selector 0.
+    options.softLimits = &disabled;
+    L::MotionInputAdmission homeAdmission;
+    CHECK(L::checkMotionLimits(options, homed, t, 300, 250, 0, true, homeAdmission));
+    CHECK(homeAdmission.softLimits == L::SoftLimitState::KNOWN_DISABLED);
+    options.softLimits = &armed;
     write.uncertain = true; // Lost selector acknowledgement cannot bind this window.
     CHECK(classify(homed) == L::SoftLimitState::UNKNOWN);
     CHECK(!L::checkMotionLimits(options, homed, t, 300, 250, 1, false, out));
@@ -515,6 +563,7 @@ int main() {
     inputFacts();
     staleAndMismatchedInputFacts();
     malformedAndOverlappingEvidence();
+    disabledAgeCapStillRequiresCurrentEvidence();
     directionAndGuard();
     homeInputs();
     softLimitState();

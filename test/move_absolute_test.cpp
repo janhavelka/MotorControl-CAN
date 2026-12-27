@@ -802,6 +802,148 @@ void awayStartRequiresActualEvidence() {
     CHECK(r.wire.sentCount == sent);
 }
 
+// The same positive absolute target can be on either side of the current position.
+void heldLimitAtMoveAdmission() {
+    scenario = "held limit at public move admission";
+    for (unsigned input = 1; input <= 2; ++input) {
+        Rig r;
+        const int away = input == 1 ? 1 : -1;
+        r.drive.position = TARGET - away;
+        r.drive.logicalInputs = uint16_t(1u << input);
+        r.ready();
+        const uint16_t functions[7] = {0, 2, 3};
+        M::InputWiring wiring[7] = {M::InputWiring::UNKNOWN, M::InputWiring::CONNECTED,
+                                    M::InputWiring::CONNECTED};
+        L::DriverContext configuration;
+        CHECK(MotionLimitsRig::readDefaults(configuration, r.current(),
+              L::DriverGroup::IO_INPUT_CONFIGURATION, r.state.startedUs, functions));
+        MotionLimitsRig::Evidence facts;
+        const auto policy = facts.attach(options(), r.state, &configuration, wiring);
+        L::LimitDirection direction;
+        direction.target = r.current();
+        direction.positiveToward = -1; // Synthetic reversed sign map.
+        direction.awayStartQualified = true;
+        facts.options.direction = &direction;
+        const auto actual = witness(r, r.drive.position);
+        const auto toward = witness(r, TARGET + away);
+        const auto submit = [&](const M::AxisReference* reference) {
+            return r.request(evidence(), moveRequest(), profile(), reference, axisConfig(), LEAD, policy);
+        };
+        const auto blocked = [&](const M::AxisReference* reference) {
+            const M::Status s = submit(reference);
+            CHECK(!s && s.detail == int32_t(M::ReadError::VALUE));
+            CHECK(std::strstr(s.msg, input == 1 ? "DI1" : "DI2"));
+        };
+        const unsigned sent = r.wire.sentCount;
+        const uint32_t next = r.a.nextOperation();
+        blocked(nullptr);
+        auto assumed = actual;
+        assumed.source = M::ScaleSource::ASSUMED;
+        blocked(&assumed);
+        auto readback = actual;
+        readback.source = M::ScaleSource::READBACK;
+        blocked(&readback);
+        auto commanded = actual;
+        commanded.basis = M::RelativeBasis::COMMANDED;
+        const auto status = submit(&commanded);
+        CHECK(!status && status.detail == int32_t(M::MoveError::REFERENCE));
+        blocked(&toward);
+        direction.awayStartQualified = false;
+        blocked(&actual);
+        direction.awayStartQualified = true;
+        ++direction.target.nodeGeneration;
+        blocked(&actual);
+        direction.target = r.current();
+        direction.positiveToward = 0;
+        blocked(&actual);
+        direction.positiveToward = -1;
+        wiring[input] = M::InputWiring::UNKNOWN;
+        facts.capture(r.state, &configuration, wiring);
+        blocked(&actual);
+        quiet(r, 2);
+        CHECK(!r.a.busy() && r.a.nextOperation() == next && r.wire.sentCount == sent);
+        wiring[input] = M::InputWiring::CONNECTED;
+        facts.capture(r.state, &configuration, wiring);
+        CHECK(submit(&actual));
+        CHECK(moveOf(r).displacement == M::MoveDisplacement::KNOWN &&
+              moveOf(r).displacementNative == away);
+        CHECK(moveOf(r).inputAdmission.startBlockedInputs == (input == 1 ? 4 : 2));
+        r.drive.logicalInputs = 0;
+        r.finishMove();
+        CHECK(moveOf(r).state == M::ActionState::SUCCEEDED);
+        CHECK(downloadAt(r, sent, 0x607a, 4, TARGET) && wordsFrom(r, sent, 0x001f) == 1);
+    }
+}
+
+void stopInputsOverrideMoveGuard() {
+    scenario = "held stop still blocks an unguarded move";
+    for (unsigned input = 5; input <= 6; ++input) {
+        Rig r;
+        r.drive.logicalInputs = uint16_t(1u << input);
+        r.ready();
+        const uint16_t functions[7] = {0, 0, 0, 0, 0, 5, 6};
+        M::InputWiring wiring[7] = {};
+        wiring[5] = wiring[6] = M::InputWiring::CONNECTED;
+        L::DriverContext configuration;
+        CHECK(MotionLimitsRig::readDefaults(configuration, r.current(),
+              L::DriverGroup::IO_INPUT_CONFIGURATION, r.state.startedUs, functions));
+        MotionLimitsRig::Evidence facts;
+        const auto policy = facts.attach(options(), r.state, &configuration, wiring);
+        const unsigned sent = r.wire.sentCount;
+        for (unsigned guard = 0; guard <= 1; ++guard) {
+            facts.options.inputGuard = guard != 0;
+            const auto s = r.request(evidence(), moveRequest(), profile(), nullptr, axisConfig(), LEAD, policy);
+            CHECK(!s && s.detail == int32_t(M::ReadError::VALUE));
+            CHECK(std::strstr(s.msg, input == 5 ? "DI5" : "DI6"));
+        }
+        quiet(r, 2);
+        CHECK(!r.a.busy() && r.wire.sentCount == sent);
+    }
+}
+
+void staleLimitsAfterBoot() {
+    scenario = "stale limits after boot and explicit fresh move";
+    Rig r;
+    r.ready();
+    MotionLimitsRig::Evidence prior;
+    prior.capture(r.state);
+    CHECK(r.a.close());
+    const unsigned marker = r.wire.sentCount;
+    r.later(frame(0x701, 1));
+    quiet(r, 2);
+    CHECK(r.current().nodeGeneration == prior.inputs.assignment.target.nodeGeneration + 1);
+    CHECK(r.services.unresolved(0) && r.owner.reacceptReuse(r.current().channel.binding, r.now));
+    r.steps(3);
+    CHECK(!r.services.unresolved(0) && r.wire.sentCount == marker + 1);
+    CHECK(OwnerRig::isMarkerRead(r.wire.sent[marker], 0x601));
+    r.ready(); // Independent fixture setup includes an explicit new 000F.
+    CHECK(wordsFrom(r, marker, 0x000f) == 1);
+    CHECK(!downloadsFrom(r, marker, 0x607a) && !wordsFrom(r, marker, 0x001f));
+    const unsigned sent = r.wire.sentCount;
+    const auto next = r.a.nextOperation();
+    CHECK(r.now - prior.inputs.assignment.window.earliestUs <= options().maximumAgeUs);
+    const auto request = [&](const L::MotionLimitOptions& limits, int target) {
+        auto policy = options();
+        policy.limits = &limits;
+        return r.request(evidence(), moveRequest(target), profile(), nullptr, axisConfig(), LEAD, policy);
+    };
+    const auto stale = request(prior.options, TARGET);
+    CHECK(!stale && stale.detail == int32_t(M::ReadError::TARGET));
+    MotionLimitsRig::Evidence fresh;
+    fresh.capture(r.state);
+    auto mixed = fresh.options;
+    mixed.softLimits = &prior.softLimits;
+    const auto partial = request(mixed, TARGET);
+    CHECK(!partial && partial.detail == int32_t(M::ReadError::STATE));
+    quiet(r, 4);
+    CHECK(!r.a.busy() && r.a.nextOperation() == next && r.wire.sentCount == sent);
+    CHECK(request(fresh.options, TARGET + 1));
+    r.finishMove();
+    CHECK(moveOf(r).state == M::ActionState::SUCCEEDED && r.wire.sentCount == sent + 20);
+    CHECK(downloadAt(r, sent, 0x607a, 4, TARGET + 1));
+    CHECK(downloadsFrom(r, sent, 0x607a) == 1 && wordsFrom(r, sent, 0x001f) == 1);
+}
+
 // 10. Each phase interrupted by cancel, fault, deadline, reboot and a stop.
 enum class Phase { PARAMETERS, TRIGGER, OBSERVING, WAITING, REARM };
 enum class Cut { CANCEL, FAULT, DEADLINE, REBOOT, STOP };
@@ -1779,6 +1921,9 @@ void runAll() {
     staleReports();
     switchAndSoftLimitOutcomes();
     awayStartRequiresActualEvidence();
+    heldLimitAtMoveAdmission();
+    stopInputsOverrideMoveGuard();
+    staleLimitsAfterBoot();
     interruptions();
     unconfirmedTriggerNotOffered();
     lostTrigger();

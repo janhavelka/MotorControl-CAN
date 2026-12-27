@@ -2,9 +2,13 @@
 
 Finite position starts also require same-epoch `MotionLimitOptions` containing
 decoded DI assignments, wiring and effective `2101`, plus checked drive
-soft-limit evidence. Unknown or active assigned limits refuse both directions
-until the axis has measured sign and away-start evidence. An absolute target
-without a usable current position witness cannot establish an away direction.
+soft-limit evidence. With `inputGuard` enabled, unknown limit wiring
+blocks both directions. Retreat from a held limit requires a measured
+`positiveToward` and `awayStartQualified` for this target. The sign comes
+from the effective displacement relative to a qualified `ACTUAL` witness
+observed at or after the latest acknowledged `000F`. A missing, assumed
+or commanded witness cannot establish retreat. Active stop assignments
+(functions 5 and 6) block admission even with the limit guard off.
 The host absolute window remains inclusive. It checks the destination so an
 inward target inside the window remains possible from outside it.
 

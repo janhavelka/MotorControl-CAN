@@ -5,6 +5,7 @@
 #include "CanBusOwner.h"
 #include <MotorControlCAN/Axis.h>
 #include <MotorControlCAN/profiles/lichuan_c/Settings.h>
+#include <MotorControlCAN/profiles/lichuan_c/MotionLimits.h>
 #include <MotorControlCAN/profiles/lichuan_c/Tuning.h>
 #include <cstdio>
 #include <cstdlib>
@@ -829,7 +830,12 @@ void softLimitStateRules() {
             if (stored != code)
                 CHECK(frameIs(b.wire.sent[first], 0x2b, 0x2202, 0, code));
         } else {
-            CHECK(b.wire.sentCount == first && b.drive.value(0x2202) == stored);
+            b.turn(b.now + 1);
+            b.checkSilentSince(first);
+            CHECK(!b.drive.downloads && b.drive.value(0x2202) == stored);
+            if (word == L::MONITOR_HOMING_COMPLETE)
+                CHECK(status.detail == int32_t(M::ReadError::STATE) &&
+                      std::strstr(status.msg, "homing complete"));
         }
         return bool(status);
     };
@@ -944,6 +950,13 @@ void measuredCountWidthSoftLimits() {
         CHECK(L::getDriver(c, b.wire.live, b.current(), b.now, AGE, seen));
         CHECK(seen.softLimitSelectorRaw == 1 && seen.softLimitEntries == 0 && seen.softLimitEntriesWidth == 2);
         CHECK(seen.minimumNative == INT32_MIN && seen.maximumNative == INT32_MAX);
+        // A later home report alone cannot establish the domain of the acknowledged limits.
+        b.renew();
+        b.drive.set(0x2100, 0, L::MONITOR_HOMING_COMPLETE);
+        b.readState(state);
+        CHECK(L::getSoftLimitState(c.readback, state, b.current(), b.now, AGE) ==
+              L::SoftLimitState::UNKNOWN);
+        CHECK(b.drive.downloads == 1);
     }
     {
         // The transaction's own options govern its readback: DECLARED_U8 there fails after the write.
@@ -982,6 +995,35 @@ void measuredCountWidthSoftLimits() {
             return s;
         });
     }
+}
+
+void lostSelectorAcknowledgement() {
+    Bench b;
+    b.keepQuarantine();
+    SelectorEvidence evidence(b);
+    L::DriverSettingsContext c;
+    CHECK(prepareLimit(c, b, evidence, 1));
+    b.wire.settings = &c;
+    b.drive.inject(Drive::LOST, 0x2202, 0, true);
+    L::PreparedRead next;
+    CHECK(L::nextDriver(c, b.wire.live, b.wire.current, b.now, next) && next.ready);
+    const unsigned first = b.mark();
+    const auto id = b.admit(next.transfer);
+    b.turn(b.now);
+    b.deliver();
+    CHECK(b.mark() == first + 1 && frameIs(b.wire.sent[first], 0x2b, 0x2202, 0, 1));
+    b.turn(b.now + next.transfer.responseTimeoutUs, budget(8, 0, 8, 0));
+    const auto* result = b.owner.result(id);
+    CHECK(result && result->service.outcome == C::SdoOutcome::TIMEOUT);
+    CHECK(L::advanceDriver(c, b.wire.live, b.wire.current, result->service, b.now));
+    CHECK(c.state == L::SettingsState::FAILED && c.outcome == M::ReadOutcome::SERVICE_TIMEOUT);
+    CHECK(c.uncertain && c.effectsPossible && !c.confirmed && !c.acknowledgedUs[0]);
+    CHECK(b.owner.release(id));
+    b.sendTimeoutAbort(0x2202);
+    b.turn(b.now + 1);
+    CHECK(b.services.unresolved(0) && b.mark() == first + 2);
+    CHECK(b.drive.value(0x2202) == 1 && b.drive.downloads == 1);
+    CHECK(b.drive.value(0x607d, 1) == 0x80000000u && b.drive.value(0x607d, 2) == 0x7fffffffu);
 }
 
 // Review finding D1. A frozen token and its old evidence agree with each other, and an unchanged
@@ -4877,6 +4919,7 @@ int main() {
     deadlineWins();
     generationsAndOldTargetAdmission();
     softLimitStateRules();
+    lostSelectorAcknowledgement();
     measuredCountWidthSoftLimits();
     frozenTokenCannotPrepareAFalseNoOp();
     diEveryCodeAndMaskOnTheWire();

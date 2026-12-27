@@ -28,9 +28,12 @@ the complete sequence; they establish no firmware or physical qualification.
 ## Admission and source boundary
 
 Finite velocity requires checked DI and drive soft-limit evidence before its
-first write. A guarded start refuses an unknown, stale or active assigned limit.
-A fresh connected stop input remains an admission check when the input-limit
-guard is explicitly off. The retained result records the opt-out. The existing
+first write. The input guard rejects unknown limit wiring. To start away
+from a held limit, the sign of the effective native rate must point away
+under the measured `positiveToward` mapping, with `awayStartQualified`
+for the same target. Active stop assignments (functions 5 and 6) block
+a start even with `inputGuard` off or a terminal declared unconnected.
+The retained result records the opt-out. The existing
 seven-exchange monitor cycle already includes `2101`, so checking inputs adds
 zero wire exchanges. A newly active protective input in the mode, word-six or
 word-seven report can still refuse the start before word fifteen. The observed moving-to-stationary transition and effective

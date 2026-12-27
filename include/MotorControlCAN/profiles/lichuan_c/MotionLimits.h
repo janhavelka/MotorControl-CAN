@@ -72,7 +72,7 @@ struct MotionInputAdmission {
  * @param[in] current Live route, configuration and boot epoch.
  * @param[in] wiring One explicit wiring declaration for each DI0..DI6.
  * @param[in] nowUs Current monotonic microseconds.
- * @param[in] maximumAgeUs Nonzero inclusive age bound for the acquisitions.
+ * @param[in] maximumAgeUs Inclusive age cap in microseconds. Zero disables only the age check.
  * @param[out] output Owned copy, unchanged on refusal and disjoint from inputs.
  * @return OK publishes observations, including unknown assignments or wiring. No wire work.
  */
@@ -83,7 +83,8 @@ Status getDriveInputFacts(const DriverContext& configuration, const ReadContext&
  * @param assignment Original checked assignment and acquisition window.
  * @param state Current checked state containing MONITORS, optionally INPUTS.
  * @param current Exact live target. @param wiring Caller declarations for DI0..DI6.
- * @param nowUs Supplied monotonic microseconds. @param maximumAgeUs Inclusive nonzero age.
+ * @param nowUs Supplied monotonic microseconds.
+ * @param maximumAgeUs Inclusive age cap in microseconds. Zero disables only the age check.
  * @param output Owned result, unchanged on refusal and disjoint from inputs.
  * @return OK with the original assignment and fresh raw levels. No wire work.
  */
@@ -100,7 +101,7 @@ Status getSoftLimitObservation(const DriverObservation& observation, SoftLimitOb
  * @param[in] state Current checked MONITORS read.
  * @param[in] current Live exact target.
  * @param[in] nowUs Monotonic time in microseconds.
- * @param[in] maximumAgeUs Nonzero inclusive age bound.
+ * @param[in] maximumAgeUs Inclusive age cap in microseconds. Zero disables only the age check.
  * @param[in] bound Optional qualified home, retained write and installed host bounds.
  * @return UNKNOWN on aged or conflicting evidence. BOUND needs independent domain evidence.
  */
@@ -110,7 +111,8 @@ SoftLimitState getSoftLimitState(const DriverContext& limits, const ReadContext&
 /** As getSoftLimitState, with a retained checked projection.
  * @param limits Original checked projection from getSoftLimitObservation.
  * @param state Current checked MONITORS read. @param current Exact live target.
- * @param nowUs Monotonic time in microseconds. @param maximumAgeUs Inclusive nonzero age.
+ * @param nowUs Monotonic time in microseconds.
+ * @param maximumAgeUs Inclusive age cap in microseconds. Zero disables only the age check.
  * @param bound Optional qualified home, retained write and installed bounds.
  * @return UNKNOWN on aged or conflicting evidence. BOUND needs independent domain evidence.
  */
@@ -122,7 +124,7 @@ SoftLimitState getSoftLimitState(const SoftLimitObservation& limits, const ReadC
  * @param[in] state Current checked state read for MONITORS and the effective 2101.
  * @param[in] target Exact target being admitted.
  * @param[in] nowUs Supplied monotonic microseconds.
- * @param[in] maximumAgeUs Inclusive nonzero freshness bound.
+ * @param[in] maximumAgeUs Inclusive age cap in microseconds. Zero disables only the age check.
  * @param[in] nativeDirection -1 or +1 for a proved native direction, 0 when unknown.
  * @param[in] home True for homing, which requires disabled drive soft limits.
  * @param[out] output Owned record, unchanged on refusal and disjoint from input.

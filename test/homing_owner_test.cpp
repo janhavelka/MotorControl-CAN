@@ -14,6 +14,7 @@ static const char* scenario = "";
     } while (false)
 #include "support/VelocityRig.h"
 #include "LichuanAxisProfile.h"
+#include "ProbeSettings.h"
 #include "support/MotionPdoRig.h"
 namespace {
 namespace M = MotorControlCAN;
@@ -30,7 +31,8 @@ const uint64_t DEADLINE = 300000;
 struct Drive {
     uint16_t monitor = 0, status = 7, inputs = 0;
     int32_t velocity = 0, position = 0;
-    unsigned cycle = 0;
+    unsigned cycle = 0, downloads = 0;
+    uint16_t selector = 0;
     bool triggered = false, complete = true, muteTrigger = false, muteStop = false;
     // Client aborts received (prompt 55's one 0x05040000 abort after a response timeout). An
     // abort is no download, and a server never answers one.
@@ -49,7 +51,11 @@ struct Drive {
         out.data[2] = sent.data[2];
         out.data[3] = sub;
         if (sent.data[0] != 0x40) {
-            if (index == 0x6040) {
+            ++downloads;
+            if (index == 0x2202) {
+                CHECK(sent.data[0] == 0x2b && !sub && valueOf(sent) <= 1);
+                selector = uint16_t(valueOf(sent));
+            } else if (index == 0x6040) {
                 const uint32_t word = valueOf(sent);
                 if (word == 0x001f) {
                     triggered = true;
@@ -141,6 +147,14 @@ struct Drive {
         case 0x2201:
             raw = 3200;
             break;
+        case 0x2202:
+            raw = selector;
+            break;
+        case 0x607d:
+            CHECK(sub <= 2);
+            size = sub ? 4 : 1;
+            raw = !sub ? 2 : sub == 1 ? uint32_t(-40) : 90;
+            break;
         case 0x2400:
             raw = !sub ? 16 : sub == 2 ? 1 : 0;
             break;
@@ -226,10 +240,13 @@ struct Rig {
     }
     void ready() {
         CHECK(session.open(target(), L::SettingsModel::CL86_C, 1, now));
+        homePrerequisites();
+    }
+    void homePrerequisites() {
         uint32_t op = session.beginOperation(now + DEADLINE, now);
         CHECK(op);
         C::SdoTransfer word;
-        word.channel = target().channel;
+        word.channel = current().channel;
         word.operation = word.request = op;
         word.step = 1;
         word.index = 0x6040;
@@ -341,6 +358,113 @@ struct Rig {
         return p;
     }
 };
+// Both orders use the same owner, actual acknowledged controlword and current input reads.
+// Substitute the acquired selector for the fixture's usual disabled-limit placeholder.
+L::DriverContext readSelector(Rig& r) {
+    L::DriverContext limits;
+    const auto op = r.session.beginOperation(r.now + DEADLINE, r.now);
+    CHECK(op && L::prepareDriverRead(limits, r.current(), op, r.now, r.now + DEADLINE, reads(),
+                                     L::DriverGroup::SOFT_LIMITS));
+    r.read(limits.read);
+    return limits;
+}
+M::Status homeWithSelector(Rig& r, const L::DriverContext& limits) {
+    const auto options = r.options();
+    r.limits.softLimits = limits;
+    return r.session.requestHome(r.state, r.identity, r.inputs, r.driver, r.evidence(), r.request(),
+                                 r.axis, r.reference, options, r.now + DEADLINE, r.now);
+}
+M::Status changeSelector(Rig& r, L::SoftLimitEnable enable) {
+    auto current = r.current();
+    E::ProbeSettings settings(r.owner, r.services, r.session, current);
+    const auto prior = readSelector(r);
+    r.readState();
+    CHECK(settings.setPrerequisites(prior, r.state, nullptr, L::SettingsModel::CL86_C, reads(),
+                                    DEADLINE));
+    L::SoftLimitSettings candidate;
+    candidate.enable = enable;
+    const unsigned first = r.wire.sentCount;
+    const auto status = settings.requestSoftLimits(candidate, r.now, r.now + DEADLINE);
+    if (!status) {
+        r.step();
+        CHECK(!settings.retained() && r.wire.sentCount == first);
+        return status;
+    }
+
+    struct Guard {
+        E::ProbeSettings& settings;
+        O::SequenceId sequence;
+    } guard{settings, r.session.sequence()};
+    r.wire.boardContext = &guard;
+    r.wire.boardAllowsDownload = [](void* context, const C::SdoTransfer& work, uint64_t now) {
+        auto& g = *static_cast<Guard*>(context);
+        return g.settings.preflight(g.sequence, work, now);
+    };
+    for (unsigned i = 0; i < 32 && settings.active(); ++i) {
+        CHECK(settings.service(r.now));
+        r.step();
+    }
+    r.wire.boardAllowsDownload = nullptr;
+    r.wire.boardContext = nullptr;
+    const auto& result = settings.context();
+    CHECK(result.state == L::SettingsState::SUCCEEDED && result.changed == 1 &&
+          result.confirmed == 1 && !result.uncertain);
+    CHECK(r.wire.sentCount == first + 5 && indexOf(r.wire.sent[first]) == 0x2202);
+    L::DriverObservation observed;
+    CHECK(L::getDriver(result, result.reservation, current, r.now, DEADLINE, observed));
+    CHECK(observed.softLimitSelectorRaw == uint16_t(enable) &&
+          observed.minimumNative == -40 && observed.maximumNative == 90);
+    CHECK(settings.finishBinding(r.now) && settings.release());
+    CHECK(!r.session.latestControl());
+    r.axis.binding = current.channel.binding;
+    r.reference = M::AxisReference();
+    return status;
+}
+void selectorAndHomeOrders() {
+    scenario = "completed home blocks selector arming";
+    {
+        Rig r;
+        r.ready();
+        const auto limits = readSelector(r);
+        CHECK(homeWithSelector(r, limits));
+        r.finish();
+        CHECK(r.session.homeAction().state == M::ActionState::SUCCEEDED);
+        CHECK(r.drive.monitor & L::MONITOR_HOMING_COMPLETE);
+        // One explicit 000F, five home parameters and the trigger preceded the refusal.
+        const auto earlier = r.drive.downloads;
+        CHECK(earlier == 7 && r.writes(0x6040, 15) == 1 && r.writes(0x6040, 31) == 1);
+        const auto refused = changeSelector(r, L::SoftLimitEnable::AFTER_HOMING);
+        CHECK(!refused && refused.detail == int32_t(M::ReadError::STATE));
+        CHECK(std::strstr(refused.msg, "homing complete"));
+        CHECK(!r.drive.selector && r.drive.downloads == earlier);
+    }
+    scenario = "armed selector blocks home until explicitly disabled";
+    Rig r;
+    CHECK(r.session.open(target(), L::SettingsModel::CL86_C, 1, r.now));
+    CHECK(changeSelector(r, L::SoftLimitEnable::AFTER_HOMING));
+    CHECK(r.drive.downloads == 1);
+    r.homePrerequisites();
+    const auto armed = readSelector(r);
+    CHECK(L::getSoftLimitState(armed, r.state, r.current(), r.now, DEADLINE) ==
+          L::SoftLimitState::UNKNOWN);
+    const auto first = r.wire.sentCount;
+    const auto refused = homeWithSelector(r, armed);
+    CHECK(!refused && refused.detail == int32_t(M::HomeError::INPUT));
+    CHECK(std::strstr(refused.msg, "soft limits"));
+    r.step();
+    CHECK(!r.session.homeActive() && r.wire.sentCount == first && r.drive.downloads == 2);
+    CHECK(changeSelector(r, L::SoftLimitEnable::LIMITS_OFF));
+    CHECK(r.drive.downloads == 3);
+    r.homePrerequisites();
+    const auto disabled = readSelector(r);
+    CHECK(L::getSoftLimitState(disabled, r.state, r.current(), r.now, DEADLINE) ==
+          L::SoftLimitState::KNOWN_DISABLED);
+    CHECK(r.drive.downloads == 4 && homeWithSelector(r, disabled));
+    CHECK(r.session.cancelHome(r.now));
+    r.finish();
+    CHECK(r.drive.downloads == 4 && r.writes(0x6040, 15) == 2 && !r.writes(0x6040, 31));
+}
+
 void commonHomingMatchesNative() {
     scenario = "common and native homing traffic and reference epochs";
     Rig direct, selected;
@@ -741,6 +865,7 @@ void deadlineAfterStartCannotPublishReference() {
 }
 } // namespace
 int main() {
+    selectorAndHomeOrders();
     commonHomingMatchesNative();
     completeHomeHasRealNewEpochEvidence();
     unboundedHomeExhaustsOwnerRequests();

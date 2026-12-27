@@ -2332,22 +2332,129 @@ void switchAndSoftLimitOutcomes() {
     }
 }
 
+void captureProtectiveInputs(Rig& r, M::InputWiring first = M::InputWiring::CONNECTED) {
+    const uint16_t functions[7] = {2, 3, 5, 6};
+    const M::InputWiring wiring[7] = {first, M::InputWiring::CONNECTED, M::InputWiring::CONNECTED,
+                                     M::InputWiring::CONNECTED};
+    L::DriverContext configuration;
+    CHECK(MotionLimitsRig::readDefaults(configuration, r.target,
+          L::DriverGroup::IO_INPUT_CONFIGURATION, r.initial.startedUs, functions));
+    r.limits.capture(r.initial, &configuration, wiring);
+}
+void refusedVelocityInput(Rig& r, const char* message, M::ReadError detail = M::ReadError::VALUE) {
+    const Saved<L::VelocityContext> before(r.context);
+    const auto status = r.prepare();
+    CHECK(!status && status.detail == int32_t(detail) && std::strstr(status.msg, message));
+    before.unchanged(r.context);
+}
+void heldInputsAtVelocityAdmission() {
+    // The requested motor rate stays positive. Reversing command polarity must exchange
+    // the two held-limit decisions and reverse the actual 60FF word.
+    for (int polarity : {1, -1}) {
+        Rig r;
+        r.axis.units.commandPolarity = int8_t(polarity);
+        r.request.velocity.frame = M::CoordinateFrame::MOTOR;
+        r.evidence.reverseQualified = true;
+        r.evidence.maximumReverseRpm = 3000;
+        L::LimitDirection direction;
+        direction.target = r.target;
+        direction.positiveToward = 1;
+        r.limits.options.direction = &direction;
+        const uint16_t toward = polarity > 0 ? 1 : 2;
+        const uint16_t away = polarity > 0 ? 2 : 1;
+        const char* held = away == 1 ? "DI0" : "DI1";
+        r.logicalInputs = away;
+        r.acquireInitial();
+        captureProtectiveInputs(r);
+        refusedVelocityInput(r, held); // Sign alone cannot qualify retreat.
+        direction.awayStartQualified = true;
+        direction.positiveToward = 0;
+        refusedVelocityInput(r, held);
+        direction.positiveToward = 1;
+        ++direction.target.nodeGeneration;
+        refusedVelocityInput(r, held);
+        direction.target = r.target;
+        CHECK(r.prepare() && r.context.rate.effectiveNative == polarity * 120);
+        const auto first = r.next(r.now);
+        CHECK(first.ready && first.transfer.index == 0x60ff && first.transfer.size == 4 &&
+              first.transfer.direction == C::SdoDirection::DOWNLOAD);
+        const uint32_t expected = uint32_t(polarity * 120);
+        for (unsigned i = 0; i < 4; ++i)
+            CHECK(first.transfer.data[i] == uint8_t(expected >> (8 * i)));
+
+        L::resetVelocity(r.context); // The prepared target was never handed off.
+        r.logicalInputs = toward;
+        r.acquireInitial();
+        captureProtectiveInputs(r);
+        refusedVelocityInput(r, toward == 1 ? "DI0" : "DI1");
+        r.logicalInputs = 0;
+        r.acquireInitial();
+        captureProtectiveInputs(r, M::InputWiring::UNKNOWN);
+        refusedVelocityInput(r, "DI0");
+        for (uint16_t active : {4, 8}) {
+            r.logicalInputs = active;
+            r.acquireInitial();
+            captureProtectiveInputs(r);
+            for (bool guard : {true, false}) {
+                r.limits.options.inputGuard = guard;
+                refusedVelocityInput(r, active == 4 ? "DI2" : "DI3");
+            }
+        }
+    }
+}
+
+void velocityNeedsNewEvidenceAndRequest() {
+    Rig old;
+    captureProtectiveInputs(old);
+    CHECK(old.prepare() && old.next(old.now).ready);
+    Rig r;
+    ++r.target.channel.binding.configurationGeneration;
+    r.live.target = r.identity.target = r.target;
+    r.axis.binding = r.target.channel.binding;
+    r.request.velocity.configurationGeneration = r.axis.binding.configurationGeneration;
+    r.setSubdivision(1000);
+    r.acquireInitial();
+    captureProtectiveInputs(r);
+    r.limits.options.inputs = &old.limits.inputs;
+    refusedVelocityInput(r, "DI0", M::ReadError::TARGET);
+    r.limits.options.inputs = &r.limits.inputs;
+    r.limits.options.softLimits = &old.limits.softLimits;
+    refusedVelocityInput(r, "soft limits", M::ReadError::STATE);
+    r.limits.options.softLimits = &r.limits.softLimits;
+
+    // Fresh reads do not revive the prepared download or create a new operation.
+    L::PreparedVelocity pending;
+    CHECK(!L::nextVelocity(old.context, old.observation, r.live, r.target, r.now, pending));
+    CHECK(!L::nextVelocity(r.context, r.observation, r.live, r.target, r.now, pending));
+    CHECK(!L::noteVelocityTransmission(old.context, r.live, r.target, r.axis, nullptr, 0, r.now));
+    CHECK(!old.context.effectsPossible && !r.context.operation && !r.control);
+    CHECK(L::prepareVelocity(r.context, r.live, r.target, r.initial, r.identity, r.evidence,
+                             r.request, r.profile, r.axis, 43, r.now, DEADLINE, r.options));
+    const auto first = r.next(r.now);
+    CHECK(first.ready && first.transfer.operation == 43 && first.transfer.index == 0x60ff &&
+          M::sameBinding(first.transfer.channel.binding, r.axis.binding));
+}
+
 void protectiveInputsDuringEnable() {
-    const uint16_t functions[7] = {2, 3, 5};
-    const M::InputWiring wiring[7] = {M::InputWiring::CONNECTED, M::InputWiring::CONNECTED,
-                                       M::InputWiring::CONNECTED};
-    struct Vector { uint16_t word, active; bool qualifiedAway, guardOff, starts; };
+    struct Vector { uint16_t word, active; bool qualifiedAway, guardOff, starts; int rpm; };
     const Vector vectors[] = {
-        {6, 1, false, false, false}, {7, 2, false, false, false},
-        {7, 1, true, false, false}, {7, 2, true, false, true},
-        {7, 1, false, true, true}, {7, 4, false, true, false},
+        {6, 1, false, false, false, 120}, {7, 2, false, false, false, 120},
+        {7, 1, true, false, false, 120}, {7, 2, true, false, true, 120},
+        {7, 1, false, true, true, 120}, {7, 4, false, true, false, 120},
+        {6, 2, true, false, false, -120}, {7, 2, true, false, false, -120},
+        {6, 1, true, false, true, -120}, {7, 1, true, false, true, -120},
+        {6, 4, true, false, false, 120}, {7, 8, true, false, false, -120},
+        {6, 4, true, true, false, -120}, {6, 8, true, true, false, -120},
+        {7, 8, true, true, false, 120},
     };
     for (const Vector& v : vectors) {
         Rig r;
-        L::DriverContext configuration;
-        CHECK(MotionLimitsRig::readDefaults(configuration, r.target,
-              L::DriverGroup::IO_INPUT_CONFIGURATION, r.initial.startedUs, functions));
-        r.limits.capture(r.initial, &configuration, wiring);
+        captureProtectiveInputs(r);
+        r.request.velocity.value = M::Rational(v.rpm);
+        if (v.rpm < 0) {
+            r.evidence.reverseQualified = true;
+            r.evidence.maximumReverseRpm = 3000;
+        }
         L::LimitDirection direction;
         direction.positiveToward = 1;
         direction.awayStartQualified = true;
@@ -2363,9 +2470,14 @@ void protectiveInputsDuringEnable() {
         }
         if (v.starts) {
             CHECK(r.control == 15 && r.context.firstFailure == M::ActionOutcome::NONE);
+            CHECK(r.context.commandEvidenceMask == 7);
         } else {
             CHECK(r.control == v.word && r.context.firstFailure == M::ActionOutcome::OBSERVATION_SCOPE);
-            CHECK(std::strstr(r.context.status.msg, v.active == 1 ? "DI0" : v.active == 2 ? "DI1" : "DI2"));
+            CHECK(r.context.setupEvidenceMask == 7 &&
+                  r.context.commandEvidenceMask == (v.word == 6 ? 1 : 3));
+            const char* terminal = v.active == 1 ? "DI0" : v.active == 2 ? "DI1" :
+                                   v.active == 4 ? "DI2" : "DI3";
+            CHECK(std::strstr(r.context.status.msg, terminal));
         }
     }
 }
@@ -2556,6 +2668,8 @@ int main() {
     reverseProbeScope();
     reverseProbeRuns();
     switchAndSoftLimitOutcomes();
+    heldInputsAtVelocityAdmission();
+    velocityNeedsNewEvidenceAndRequest();
     protectiveInputsDuringEnable();
     hostTravelGuard();
     std::printf("finite velocity: %u checks passed\n", checks);
