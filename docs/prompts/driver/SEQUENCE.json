@@ -151,6 +151,7 @@
       "title": "20 P1 Enable, release, mode selection and stops",
       "phase": "qualification",
       "legacy_id": "P1",
+      "kind": "physical",
       "archived": true,
       "v2": [
         31,
@@ -164,6 +165,7 @@
       "title": "21 P2 Position, velocity, ramps and changes during motion",
       "phase": "qualification",
       "legacy_id": "P2",
+      "kind": "physical",
       "v2": [
         33,
         47,
@@ -179,6 +181,7 @@
       "title": "22 P3 Node address, bitrate and persistence",
       "phase": "qualification",
       "legacy_id": "P3",
+      "kind": "physical",
       "v2": [
         48,
         57,
@@ -192,6 +195,7 @@
       "title": "23 P5 Faults, counter clear, communication loss and reboot",
       "phase": "qualification",
       "legacy_id": "P5",
+      "kind": "physical",
       "v2": [
         32,
         48,
@@ -206,6 +210,7 @@
       "title": "24 P4 PDO, synchronization and two drives",
       "phase": "qualification",
       "legacy_id": "P4",
+      "kind": "physical",
       "v2": [
         18,
         51,
@@ -219,6 +224,7 @@
       "title": "25 P6 Homing, limits, digital I/O and tuning",
       "phase": "qualification",
       "legacy_id": "P6",
+      "kind": "physical",
       "v2": [
         47,
         54,
@@ -232,12 +238,21 @@
       "title": "26 P8 Installed-package regression and firmware handoff",
       "phase": "qualification",
       "legacy_id": "P8",
+      "kind": "physical",
       "v2": [
         47,
         48,
         66,
         71
       ]
+    },
+    {
+      "id": "CI",
+      "file": "CI.md",
+      "title": "Verify the final candidate on the exact pushed commit",
+      "phase": "verification",
+      "kind": "ci",
+      "archived": true
     }
   ],
   "optional": [

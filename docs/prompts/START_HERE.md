@@ -46,7 +46,7 @@ published in `55e6532c`. Keep the old runner stopped during AgentCore runs.
 
 The [manifest](driver/SEQUENCE.json) keeps the seven packages at 20–26.
 The [P7 report](../reports/P7.md) holds the completed coverage inventory.
-Only P1 has `"archived": true`. The checker
+P1 is the only archived numbered step. The checker
 requires the exact sentence `Host pass recorded.` and a linked report
 in its evidence cell. Missing physical measurements keep P1 Partial.
 Run `python scripts/check_promptset.py`, `python scripts/check_promptset_test.py`
@@ -66,23 +66,29 @@ can pass a loader check while the editor registers 0.9.0. Use the project
 version for unattended work. A direct session can run one step while the
 version is being reconciled.
 
-The temporary remote CI deferral applies throughout the plan. While the verification
-workflow is disabled for this prompt set, record the exact implementation SHA
-and deferred checks. Preserve known failures and run all local checks and
-reviews. Do not trigger or wait for disabled jobs or report them as passed.
-This deferral alone does not require `CI_PENDING`. At prompt set completion
-the lead handles the return to normal verification and checks the final revision.
+The archived [CI handoff](driver/CI.md) tells AgentCore to defer remote CI
+throughout the plan, including earlier CI-only checkpoints. Record the exact
+implementation SHA, deferred checks and known failures. Run all local checks
+and reviews. Do not trigger or wait for disabled jobs or report them as
+passed. External blockers still stop the queue. The lead handles the return
+to normal verification and checks the final revision.
 
 1. Use AgentCore 0.8.1 on a clean `main` synchronized with `origin/main`.
-   Check that the scheduled task has stopped. AgentCore commits all changes
-   after a session, including interrupted work. Keep runner logs outside Git.
+   Keep the scheduled task stopped. If a run owns this checkout, even while
+   waiting for usage, let it finish before updating the checkout and making
+   a fresh selection. AgentCore commits all changes after a session, including
+   interrupted work. Keep runner logs outside Git.
 2. Select **AgentCore: Run Prompts** and **docs/prompts/driver**. Confirm
-   the manifest is present and the picker shows 07–19 and 21–26.
+   the manifest is present. The 19 selectable files start at `07_homing.md`.
+   The last host file is `19_candidate.md`, followed by `21_motion.md`.
    Without a manifest the loader can discover every numbered file.
    Use **Only the next prompt** when the path matches **Next ready**.
    Verify the path before starting. **Choose prompts** initially checks every
-   open item. Clear all but the assigned file. Avoid **All remaining**
+   open item. Clear all but the assigned file. Avoid **All remaining prompts**
    because it includes blocked packages and crosses the host boundary.
+   Before **Run**, check the summary for one prompt, the assigned filename,
+   `main`, pushes enabled and **Remote CI deferred**. If the selection is
+   stale, cancel before starting and reload the folder.
 3. Check required inputs before each procedure. Use **Choose prompts**
    for independent work after a blocker. Keep blocked entries and history
    intact. Follow [the step instructions](driver/README.md#select-one-stage).

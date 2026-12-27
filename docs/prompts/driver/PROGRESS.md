@@ -6,8 +6,10 @@
 
 Continue with **[07 · Establish the first homing observation path](07_homing.md)** on `main` tracking
 `origin/main`. Select [one step](../START_HERE.md#select-one-step) by
-filename. Check its inputs and the latest review for that path. After a
-blocker, choose the next independent step with adequate evidence.
+filename. For [AgentCore](../START_HERE.md#agentcore-in-vs-code), confirm
+**Only the next prompt** shows that file. Check its inputs and the latest
+review for that path. After a blocker, choose the next independent step
+with adequate evidence.
 Update this pointer and the relevant row when handing off.
 
 ## Host work

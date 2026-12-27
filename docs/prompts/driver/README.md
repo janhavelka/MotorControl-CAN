@@ -137,8 +137,10 @@ alone. Stop after the assigned stage.
 
 Use [qualification progress](PROGRESS.md#driver-qualification). Read the
 corresponding package report and the [earlier checkpoints](#earlier-paths)
-before treating a renamed path as new work. Only the P1 host handoff is
-archived. Verify each prerequisite at the point of use. For example, P2
+before treating a renamed path as new work. Of the seven packages, only
+P1 is archived. AgentCore uses `kind: physical` to select review effort.
+Unattended work still uses host checks and retained evidence only.
+Verify each prerequisite at the point of use. For example, P2
 uses P1 stops, and part of P1 requires a P3 restart. Keep independent
 procedures available. For P6 and P8 use the linked host steps as inputs.
 Route invalidated results through [Rework](#rework).

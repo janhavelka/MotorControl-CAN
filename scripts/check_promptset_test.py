@@ -457,7 +457,7 @@ class PromptSequenceTests(unittest.TestCase):
 
     def test_driver_order_and_coverage(self):
         plan = json.loads(SEQUENCE.read_text(encoding="utf-8"))
-        plan["prompts"].pop()
+        plan["prompts"] = [p for p in plan["prompts"] if p["id"] != "26"]
         self.assert_rejected({SEQUENCE: json.dumps(plan)}, "seven remaining CL86-C driver packages")
         plan = json.loads(SEQUENCE.read_text(encoding="utf-8"))
         next(p for p in plan["prompts"] if p["id"] == "20")["v2"].remove(31)
@@ -493,7 +493,20 @@ class PromptSequenceTests(unittest.TestCase):
         self.assertFalse(CHECKER.runner_progress_errors(marked, states))
         self.assertTrue(CHECKER.runner_progress_errors(marked.replace("[Homing]", "[Other](P7.md) [Homing]"), states))
 
-    def test_only_accepted_p1_can_leave_the_agentcore_queue(self):
+    def test_agentcore_deferral_requires_a_separate_archived_ci_handoff(self):
+        plan = json.loads(SEQUENCE.read_text(encoding="utf-8"))
+        *steps, ci = plan["prompts"]
+        self.assertTrue(CHECKER.manifest_errors(dict(plan, prompts=steps)))
+        self.assertTrue(CHECKER.manifest_errors(dict(plan, prompts=[*steps, ci, ci])))
+        for edit in ({"archived": False}, {"archived": 1}, {"kind": "work"},
+                     {"file": "20_enable_stop.md"}, {"phase": "qualification"}):
+            with self.subTest(edit=edit):
+                changed = [*steps, dict(ci, **edit)]
+                self.assertTrue(CHECKER.manifest_errors(dict(plan, prompts=changed)))
+        next(p for p in plan["prompts"] if p["id"] == "21")["kind"] = "ci"
+        self.assert_rejected({SEQUENCE: json.dumps(plan)}, "P2: driver qualification requires kind physical")
+
+    def test_only_accepted_p1_can_leave_the_numbered_queue(self):
         plan = json.loads(SEQUENCE.read_text(encoding="utf-8"))
         p1 = next(item for item in plan["prompts"] if item["id"] == "20")
         p1["archived"] = True
@@ -514,7 +527,7 @@ class PromptSequenceTests(unittest.TestCase):
 
     def test_p1_archive_requires_its_own_report_and_host_pass(self):
         driver = SEQUENCE.parent
-        item = {"id": "20", "legacy_id": "P1", "archived": True}
+        item = {"id": "20", "legacy_id": "P1", "kind": "physical", "archived": True}
         link = "[report](../../reports/P1.md)"
         evidence = link + " Host pass recorded."
         for state in ("Partial", "Blocked", "COMPLETE"):

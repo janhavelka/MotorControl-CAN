@@ -126,15 +126,14 @@ def driver_queue_errors(driver, item, state, evidence):
     """Only the P1 host handoff can retire a driver prompt from AgentCore."""
     key = item.get("legacy_id", "")
     archived = item.get("archived", False)
+    if item.get("kind") != "physical":
+        return [key + ": driver qualification requires kind physical"]
     if item.get("depends_on"):
         return [key + ": driver packages must remain independent"]
     if archived is False:
         return []
     if key != "P1" or archived is not True:
         return [key + ": keep every driver assignment selectable in manifest order except accepted P1"]
-    # Archiving a CI entry can defer post-push checks for the whole queue.
-    if item.get("kind") == "ci":
-        return ["P1: the driver handoff cannot defer CI"]
     reports = driver.parent.parent / "reports"
     report = reports / "P1.md"
     links = evidence_links(driver / "PROGRESS.md", evidence, reports)
@@ -250,15 +249,19 @@ def has_stage_evidence(text, key):
 
 
 def manifest_errors(plan):
-    """Check both phases before interpreting any package keys or paths."""
+    """Check both phases and the separate AgentCore CI handoff."""
     items = plan.get("prompts") if isinstance(plan, dict) else None
     if (not isinstance(items, list) or not all(isinstance(item, dict) for item in items)
-            or [item.get("id") for item in items] != [*ACTIVE_HOST, *DRIVER_STEPS]):
-        return ["Expected active host stages and seven remaining CL86-C driver packages in execution order"]
+            or [item.get("id") for item in items] != [*ACTIVE_HOST, *DRIVER_STEPS, "CI"]):
+        return ["Expected active host stages and seven remaining CL86-C driver packages followed by the CI handoff"]
     if type(plan.get("version")) is not int or plan["version"] != 4 or plan.get("scope") != "CL86-C":
         return ["Expected version 4 and CL86-C scope"]
+    ci = items[-1]
+    if (ci.get("kind") != "ci" or ci.get("archived") is not True
+            or ci.get("file") != "CI.md" or ci.get("phase") != "verification"):
+        return ["Keep CI.md archived with kind ci during the remote CI deferral"]
     errors = []
-    for item in items:
+    for item in items[:-1]:
         step = item["id"]
         if step in HOST_STEPS:
             phase, key = "host", HOST_STEPS[step][0]
@@ -707,7 +710,8 @@ def main():
     problems = manifest_errors(active)
     errors.extend(problems)
     steps = [] if problems else active["prompts"]
-    stages, packages = steps[:len(ACTIVE_HOST)], steps[len(ACTIVE_HOST):]
+    stages = [item for item in steps if item["phase"] == "host"]
+    packages = [item for item in steps if item["phase"] == "qualification"]
     counts["software_stages"] = len(HOST_STEPS)
     counts["active_host_stages"] = len(stages)
     counts["retired_host_stages"] = len(RETIRED_HOST)

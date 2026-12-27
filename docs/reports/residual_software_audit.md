@@ -1196,6 +1196,25 @@ No live procedure or runner was started. P6 remains partial.
 
 ## Numbered plan handoff
 
+### AgentCore check after retiring 01–06
+
+At `fd3c7724` neither published VSIX detected the documented CI deferral.
+In AgentCore 0.8.1 (`7e6fbfd1`) and 0.9.0 (`58758a34`), `src/sets.js`
+requires at least one CI entry and every CI entry must be archived.
+With the [CI handoff](../prompts/driver/CI.md), both loaders found the
+same 19 open prompts. Using Git history and progress, the next selection
+was `07_homing.md`. Both versions kept 09 and 18 as audits and selected
+deep review for 21–26. A simulated restart skipped a CI-only pause and
+preserved an external blocker. These read-only checks used the release
+packages locally. They did not inspect the LabPC session or run a step.
+
+MotorControl-RS `69b0427` had concurrent edits, including its
+`docs/prompts/ess_driver/README.md`. Follow its “AgentCore handoff”
+rule to make a fresh selection after the prior run ends. Keep the CAN
+prerequisites and P1 archive specific to this plan.
+
+### Migration checks
+
 The [single plan](../prompts/driver/PROGRESS.md#next-ready) replaces the
 two selections at `bc60d1a9`. [01](https://github.com/janhavelka/MotorControl-CAN/blob/ea106f5926852d7e0948adefe745e20366788833/docs/prompts/driver/01_claims.md) was the first assignment.
 Steps 01–19 carry forward the host assignments in order. Steps 20–26
