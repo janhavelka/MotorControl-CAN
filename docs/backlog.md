@@ -1,5 +1,8 @@
 # MotorControl-CAN audit findings
 
+The [27 December residual software review](reports/residual_software_audit.md)
+tracks the follow-up fixes, independent findings, bench captures and open checks.
+
 Original review on 26 December 2026 against [7dd59092](https://github.com/janhavelka/MotorControl-CAN/commit/7dd590923eb4dbcec178229db965bab4fa8fa60c).
 The [individual review](audit/2026-12-26_finding_review.md) gives a verdict
 and evidence for each ID. The [optional profile audits](audit/2026-12-26_optional_reviews.md)
@@ -149,15 +152,10 @@ Run numbers below refer to that campaign unless another source is linked.
 
 ### Runners, timing and memory
 
-**Shared image boot banner.** The [probe entry point](../examples/common/EspProbeMain.cpp)
-prints a reset reason after the inactive banner. Replaying that sequence
-with `MotorControl-CAN: reset reason=power_on raw=1` returns
-`ready_line_missing` from [s2_smoke.py](../scripts/s2_smoke.py) and
-`output_after_startup` from [s2_console.py](../scripts/s2_console.py).
-Both refuse before transmitting. Align the parsers with the
-[firmware output](firmware_examples.md#shared-image-smoke-check-test-only)
-and test extra, partial and duplicate boot lines before using these tools
-with the current shared image.
+**Shared image boot banner.** Both runners now recognize the
+[firmware diagnostic](firmware_examples.md#shared-image-smoke-check-test-only).
+[Offline tests](reports/residual_software_audit.md#shared-image-startup)
+cover refusal and timing. A live shared-image boot remains separate from the S2 bench.
 
 | IDs | Observation | Remaining work |
 | --- | --- | --- |

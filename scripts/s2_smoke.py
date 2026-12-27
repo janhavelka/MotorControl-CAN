@@ -2,9 +2,10 @@
 """One finite smoke check of the shared S2 image that s2_flash.py --app probe-idf-optak-smoke wrote.
 
 The image (examples/probe_idf with sdkconfig.optak_s2 and sdkconfig.optak_s2_smoke, see
-examples/common/FirmwareSmoke.h) prints two lines once per boot, then nothing until its trigger:
+examples/common/FirmwareSmoke.h) prints these lines once per boot, then waits for its trigger:
 
   MotorControl-CAN: board accepted; CAN inactive until explicit start.
+  MotorControl-CAN: reset reason=<name> raw=<number>       (absent on older images)
   SMOKE ready elf=<64 hex> idf=<version> project=<name>    (or: SMOKE ready identity=unconfigured)
 
 One byte G makes it print its identity again with the explicit start result, run one typed
@@ -16,7 +17,7 @@ identity read on each configured node, print each result and end with "SMOKE don
 2. requires the recorded ESP-Prog-2 uniquely on --port (s2_bench.py's rule) and opens it with DTR
    and RTS deasserted before opening, so that opening drives neither EN nor BOOT;
 3. captures for at most --boot-seconds and requires exactly that passive line, then within
-   READY_S the ready line as the very next line, with elf=, idf= and project= equal to the record,
+   READY_S the optional reset line and ready line, with elf=, idf= and project= equal to the record,
    then SETTLE_S with no further byte. Anything else sends nothing: a missed passive line, another
    first line (the bench image's S2_BENCH ready, a fixture or failure banner, a SMOKE line), a
    missing, malformed or unconfigured ready line, an identity mismatch or more output. The lines
@@ -52,6 +53,17 @@ from s2_bench import FIXTURE, Capture, RealBackend, RealClock, Refused, check_id
 
 SMOKE_APP = "probe-idf-optak-smoke"
 PASSIVE = "MotorControl-CAN: board accepted; CAN inactive until explicit start."
+# EspProbeMain prints mcuResetReasonName and the unsigned raw code once after PASSIVE.
+_RESET = re.compile(r"MotorControl-CAN: reset reason=(?:unknown|power_on|brownout|panic|task_watchdog|"
+                    r"interrupt_watchdog|software|other_watchdog|other) raw=(0|[1-9][0-9]{0,9})")
+
+
+def firmware_reset_line(text):
+    """Recognize only the complete shared-image diagnostic, including the uint32 range."""
+    match = _RESET.fullmatch(text)
+    return bool(match and int(match.group(1)) <= 0xffffffff)
+
+
 BENCH_READY = "S2_BENCH ready"  # The special bench image's first line: never sent a G.
 TRIGGER = b"G"
 # The ready line follows the passive line within a few owner turns of one scheduler tick each;
@@ -216,19 +228,19 @@ def evaluate(lines, expected):
             "ignored": done, "problems": problems}
 
 
-def line_from(capture, clock, index, seconds, predicate):
+def line_from(capture, clock, index, deadline, predicate):
     """Index of the first complete line at or after index that satisfies predicate, reading until
     the deadline; None at the deadline. Unlike Capture.until it also examines lines that arrived
     earlier in the same read, such as a ready line in the passive line's chunk."""
-    deadline = clock.monotonic() + seconds
-    while True:
+    # A read begun before the cutoff can finish too late. Keep the bytes, but
+    # never use them to grant a trigger or declare a timely completion.
+    while clock.monotonic() < deadline:
         for number in range(index, len(capture.lines)):
             if predicate(capture.lines[number]):
                 return number
         index = max(index, len(capture.lines))
-        if clock.monotonic() >= deadline:
-            return None
         capture.read()
+    return None
 
 
 def _after(capture, index):
@@ -275,22 +287,27 @@ def smoke(args, capture, clock, meta, expected):
 
     def startup(line):
         return "MotorControl-CAN:" in line or "SMOKE" in line or line.startswith(BENCH_READY)
-    index = line_from(capture, clock, 0, args.boot_seconds, startup)
+    index = line_from(capture, clock, 0, opened + args.boot_seconds, startup)
     meta["boot_lines"] = capture.lines[:index if index is not None else len(capture.lines)][-BOOT_LINES:]
     resets = [line for line in meta["boot_lines"] if line.startswith("rst:")]
     meta["reset_reason"] = resets[-1] if resets else None
     if index is None:
         meta["reason"] = "passive_state_missed"
         return
-    times["boot_line_s"] = clock.monotonic() - opened
+    passive_at = clock.monotonic()
+    times["boot_line_s"] = passive_at - opened
     boot = meta["boot_line"] = capture.lines[index]
     if boot != PASSIVE:
         meta["reason"] = ("bench_image" if boot.startswith(BENCH_READY) else
                           "ready_before_passive" if boot.startswith("SMOKE ready") else
                           "smoke_output_before_trigger" if "SMOKE" in boot else "not_passive")
         return
-    # The very next line must be the ready line; nothing may come between them.
-    ready = line_from(capture, clock, index + 1, READY_S, lambda line: True)
+    # The optional diagnostic shares the original deadline. Do not scan past other output.
+    cutoff = passive_at + READY_S
+    ready = line_from(capture, clock, index + 1, cutoff, lambda line: True)
+    if ready is not None and firmware_reset_line(capture.lines[ready]):
+        meta["firmware_reset_line"] = capture.lines[ready]
+        ready = line_from(capture, clock, ready + 1, cutoff, lambda line: True)
     if ready is None:
         meta["after_passive"] = _after(capture, index)
         meta["reason"] = "ready_line_missing"
@@ -317,7 +334,7 @@ def smoke(args, capture, clock, meta, expected):
     meta["sent"].append(TRIGGER.hex())
     end = None
     try:
-        end = line_from(capture, clock, first, args.seconds, terminal)
+        end = line_from(capture, clock, first, clock.monotonic() + args.seconds, terminal)
         if end is not None:
             times["terminal_s"] = clock.monotonic() - opened
             capture.until(TAIL_S, lambda line: False)
@@ -352,7 +369,7 @@ def dry_run(args, expected):
     print("  require USB %s %04X:%04X uniquely on %s; open with DTR and RTS deasserted (EN and BOOT not driven)" % (
         args.serial, FIXTURE["vid"], FIXTURE["pid"], args.port))
     print("  capture up to %s s for the line: %s" % (args.boot_seconds, PASSIVE))
-    print("    then within %s s as the next line: SMOKE ready elf=%s idf=%s project=%s" % (
+    print("    then within %s s, optional firmware reset reason followed by SMOKE ready elf=%s idf=%s project=%s" % (
         READY_S, expected["elf"], expected["sdk"], expected["project"]))
     print("    then %s s with no further byte; otherwise stop with nothing sent" % SETTLE_S)
     print("  then send once: %r; capture until a terminal SMOKE line, at most %s s, then %s s" % (

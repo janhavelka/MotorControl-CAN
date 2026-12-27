@@ -16,6 +16,7 @@ import s2_console as console  # noqa: E402
 
 SERIAL, PORT = console.FIXTURE["usb_serial"], console.FIXTURE["port"]
 PASSIVE = console.PASSIVE.encode("ascii") + b"\n"
+RESET = b"MotorControl-CAN: reset reason=power_on raw=1\n"
 ROM = b"ESP-ROM:esp32s2-rc4-20191025\r\nBuild:Oct 25 2019\r\nrst:0x1 (POWERON),boot:0x8 (SPI_FAST_FLASH_BOOT)\r\n"
 
 
@@ -501,6 +502,14 @@ class Session(Fixture):
     SCRIPT = ("# comment\n@1 version\n\n@2 help\n@3 recover\n@4 release {op}\nstatus\n"
               "!hex:40 35 20 76 65 72 73 69 6f 6e 0d 0a\n@6 config\n")
 
+    def test_reset_diagnostic_split_across_reads(self):
+        board = Board(self.clock, boot=ROM + PASSIVE + RESET[:17], boots_on_reset=False)
+        board.scheduled.append((0.3, RESET[17:]))
+        code = self.run_console(board, self.script("@1 version\n"), reset=False)
+        self.assertEqual(code, 0, self.text)
+        self.assertEqual(self.request()["firmware_reset_line"], RESET.decode().strip())
+        self.assertEqual(self.sent(board), b"@1 version\n")
+
     def test_full_session_passes_and_retains_every_artifact(self):
         board = Board(self.clock)
         code = self.run_console(board, self.script(self.SCRIPT))
@@ -669,6 +678,18 @@ class Refusals(Fixture):
             with self.subTest(reason=reason):
                 self.setUp()
                 self.refused(Board(self.clock, boot=boot), "--boot-seconds", "1", reason=reason)
+
+    def test_unexpected_boot_output_never_sends_script(self):
+        for suffix in (RESET * 2, RESET[:-1], RESET + b"partial", RESET + b"{}\n", b'{"ok":true}\n',
+                       RESET.replace(b"raw=1", b"raw=4294967296"), RESET.replace(b"power_on", b"bad")):
+            with self.subTest(suffix=suffix):
+                self.setUp()
+                self.refused(Board(self.clock, boot=ROM + PASSIVE + suffix), reason="output_after_startup")
+
+    def test_reset_starts_a_full_quiet_interval(self):
+        board = Board(self.clock, boot=ROM + PASSIVE, boots_on_reset=False)
+        board.scheduled.extend([(1.5, RESET), (2.5, b"SMOKE ready\n")])
+        self.refused(board, reset=False, reason="smoke_image")
 
     def test_no_reset_waits_for_a_boot_while_open(self):
         self.refused(Board(self.clock), "--boot-seconds", "1", reason="startup_line_missed", reset=False)

@@ -364,14 +364,12 @@ one-read form. On 2026-12-08 the bench `--stop-interval-ms` and `Tk` ran on node
 
 ## Shared-image smoke check (test-only)
 
-**Current S2 runner limitation.** [The shared entry](../examples/common/EspProbeMain.cpp)
-prints a reset reason after the inactive banner. [The smoke runner](../scripts/s2_smoke.py)
-expects `SMOKE ready` immediately after that banner. [The console runner](../scripts/s2_console.py)
-expects silence instead. With the reset line present, offline replay returns
-`ready_line_missing` and `output_after_startup` respectively. Both exit with
-status 2 before sending a trigger or script command. The tooling needs a
-matching boot-sequence check before the live procedures below can be used.
-Keep the image identity and quiet-interval checks in place.
+[The shared entry](../examples/common/EspProbeMain.cpp) prints a reset
+reason after the inactive banner. Both runners accept exactly one
+complete diagnostic there and retain it as `firmware_reset_line`.
+Older images omit it. The name must match `mcuResetReasonName` and
+the raw value must be an unsigned 32-bit decimal. Duplicate, malformed
+or partial lines refuse the run before any trigger or script command.
 
 `FirmwareSmoke` is a finite check of the shared image, compiled only when
 `CONFIG_MOTORCONTROLCAN_SMOKE_HOOK=y` (the `idf-s2-optak` image). It is not a
@@ -437,7 +435,7 @@ version and a retained `sdkconfig` matching its hash and naming the two nodes. I
 then requires the recorded ESP-Prog-2 uniquely on the port and opens it with DTR
 and RTS deasserted, so opening drives neither EN nor BOOT. It requires the passive
 line `MotorControl-CAN: board accepted; CAN inactive until explicit start.`, then
-within 2 s, as the very next line, the `SMOKE ready` line whose `elf=`, `idf=` and
+within 2 s, the optional reset line and the `SMOKE ready` line whose `elf=`, `idf=` and
 `project=` equal the record, then 0.5 s with no further byte. Only then does it send
 one `G`. It captures until `SMOKE done` or another terminal line within `--seconds`
 (default 30) and writes `rx.bin`, `rx.txt` and `request.json` to the new directory.
@@ -450,7 +448,7 @@ bench image's `S2_BENCH ready`, a fixture or failure banner, or a `SMOKE` line,
 including a ready line before the passive line). The same holds for a missing,
 malformed or `identity=unconfigured` ready line, a ready line naming another ELF,
 IDF version or project, and any byte during the quiet interval. The image prints
-both lines once per boot. A ping after an upload captured no boot banner
+these lines once per boot. A ping after an upload captured no boot banner
 (2026-11-06), so lines printed after the upload's reset do not reach a port opened
 later; such a run records `passive_state_missed`. `--reset-en` resets the board once
 after the port is open: RTS asserted pulls EN low for 0.1 s while DTR stays deasserted,
@@ -504,9 +502,11 @@ building: a reused `sdkconfig` would keep the smoke hook.
 [`s2_console.py`](../scripts/s2_console.py) runs one bounded session on the recorded
 ESP-Prog-2 (USB serial `94A990398B40`) on `COM15` only, opened with DTR and RTS
 deasserted. With `--reset-en` it pulses EN once as `s2_smoke.py` does. It sends
-nothing unless the startup line above appears within `--boot-seconds` and no byte
-follows it for 2 s; a `SMOKE` line, the bench image's `S2_BENCH ready` or another
-banner refuses. `--no-boot-line` attaches to a running image instead: it sends only
+nothing unless the inactive banner appears within `--boot-seconds`.
+The optional reset diagnostic must follow within 2 s. The last startup
+line must be followed by 2 s of silence. Any JSON, `SMOKE` line, partial
+output or other banner during that interval refuses the session.
+`--no-boot-line` attaches to a running image instead. It sends only
 LF `@9` LF, which the bench and smoke images ignore, and continues only on the
 console's `invalid_line` reply with ID 9. Script lines are sent as written plus LF;
 `!hex:` lines send raw bytes for damaged, overlong, CR or CRLF input; `{op}` names the

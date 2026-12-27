@@ -17,6 +17,10 @@ distinguishes host checks from physical observations.
 
 ### Added
 
+- The shared S2 runners accept the firmware reset reason after the inactive
+  banner. They retain the diagnostic, enforce the original readiness deadline
+  and reject extra output before sending a command.
+
 - RPDO configuration now requires the selected `14xx:01` word and its SDO
   provenance in `RpdoConfigurationReview`. Use `checkRpdoConfiguration` for
   preliminary validation. A valid route changes ID in two separate writes

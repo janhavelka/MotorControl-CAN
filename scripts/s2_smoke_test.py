@@ -26,6 +26,7 @@ ELF = "e" * 64
 RETAINED_BOOT = (ROOT / "docs/bench/20261102-s2-identity1/rx.bin").read_bytes()
 ROM = RETAINED_BOOT[:RETAINED_BOOT.index(b"S2_BENCH ready")]
 PASSIVE_LINE = smoke.PASSIVE.encode("ascii") + b"\n"
+RESET = b"MotorControl-CAN: reset reason=power_on raw=1\n"
 
 
 def ready_line(elf=ELF, idf="5.5.5", project="motorcontrol_can_probe"):
@@ -197,6 +198,44 @@ class SmokeTest(unittest.TestCase):
 
     def board(self, **options):
         return Board(self.clock, **options)
+
+    def test_split_reset_preserves_identity_and_one_trigger(self):
+        write_record(self.artifact)
+        board = self.board(boot=ROM + PASSIVE_LINE + RESET[:17], later=[(0.3, RESET[17:] + ready_line())])
+        code, output = self.run_main(Backend(board))
+        self.assertEqual(code, 0, output)
+        self.assertEqual(board.writes, [b"G"])
+        self.assertEqual(self.meta()["firmware_reset_line"], RESET.decode().strip())
+        self.assertEqual(self.meta()["ready"]["elf"], ELF)
+
+    def test_reset_never_substitutes_for_readiness_or_extra_lines(self):
+        write_record(self.artifact)
+        for prefix in (RESET * 2, RESET + b"\n", RESET[:-1], RESET.replace(b"raw=1", b"raw=4294967296"),
+                       RESET.replace(b"power_on", b"unexpected"), RESET.replace(b"raw=1", b"raw=1 extra")):
+            with self.subTest(prefix=prefix):
+                self.refused_unsent("ready_line_missing", boot=boot(prefix + ready_line()))
+        self.refused_unsent("ready_line_missing", boot=boot(RESET[:-1]))
+        self.refused_unsent("output_after_ready", boot=boot(RESET + ready_line() + RESET))
+        self.refused_unsent("identity_mismatch", boot=boot(RESET + ready_line(elf="d" * 64)))
+        start = self.clock.seconds
+        self.refused_unsent("ready_line_missing", boot=ROM + PASSIVE_LINE,
+                            later=[(start + 1.5, RESET), (start + 2.5, ready_line())])
+
+    def test_ready_read_crossing_cutoff_cannot_trigger(self):
+        class LateRead(Board):
+            def read(self, count):
+                data = super().read(count)
+                if data.startswith(b"SMOKE ready"):
+                    self.clock.seconds += 0.3
+                return data
+
+        write_record(self.artifact)
+        board = LateRead(self.clock, boot=boot(RESET), later=[(1.9, ready_line())])
+        code, output = self.run_main(Backend(board))
+        self.assertEqual(code, 2, output)
+        self.assertEqual(board.writes, [])
+        self.assertEqual(self.meta()["reason"], "ready_line_missing")
+        self.assertIn(ready_line().decode().strip(), self.meta()["after_passive"])
 
     def test_passes_with_one_g_and_retains_everything(self):
         write_record(self.artifact)

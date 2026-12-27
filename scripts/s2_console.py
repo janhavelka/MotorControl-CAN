@@ -2,9 +2,10 @@
 """One bounded console session with the shared S2 image that s2_flash.py --app probe-idf-optak-console wrote.
 
 The image (examples/probe_idf with sdkconfig.optak_s2 and no smoke hook) runs the shared
-ProbeConsole on UART0 at the selected baud, 8N1 (docs/cli_contract.md). It prints one startup line per boot,
+ProbeConsole on UART0 at the selected baud, 8N1 (docs/cli_contract.md). It prints once per boot,
 
   MotorControl-CAN: board accepted; CAN inactive until explicit start.
+  MotorControl-CAN: reset reason=<name> raw=<number>  (absent on older images)
 
 then answers console lines. Nothing in it starts the controller: FirmwareProbe::start is only
 called by the test-only smoke hook, which this image does not compile. This runner:
@@ -15,7 +16,7 @@ called by the test-only smoke hook, which this image does not compile. This runn
    COM15, and no other port, and opens it with DTR and RTS deasserted, so opening drives
    neither EN nor BOOT;
 3. with --reset-en pulses EN once through RTS with DTR deasserted (s2_smoke.py's reset), then
-   requires that startup line within --boot-seconds and two quiet seconds after it. Another
+   requires that banner within --boot-seconds and two quiet seconds after the last startup line. Another
    first line (the bench image's S2_BENCH ready, a fixture or failure banner, a SMOKE line) or
    any byte in the quiet time sends nothing. Without a reset the line is printed only if the
    board boots while the port is open (reset it by hand); --no-boot-line instead attaches to a
@@ -63,13 +64,13 @@ import sys
 
 from console_jsonl import RECORD_LIMIT, record_problems, is_uint32, motion_change_problem
 from s2_bench import FIXTURE, RealBackend, RealClock, Refused, check_identity, repository_state
-from s2_smoke import BENCH_READY, PASSIVE, pulse_en
+from s2_smoke import BENCH_READY, PASSIVE, firmware_reset_line, pulse_en
 
 CONSOLE_APP = "probe-idf-optak-console"
 TEXT_LIMIT = 255  # ProbeConsole::LINE_CAPACITY minus its NUL.
 TOKEN_LIMIT = 32
 ID_MAX = 4294967295
-AFTER_BOOT_S = 2.0  # The smoke image prints SMOKE ready within this host bound; this image prints nothing.
+AFTER_BOOT_S = 2.0  # The smoke image prints SMOKE ready within this host bound.
 ATTACH_SETTLE_S = 0.5
 ATTACH_PROBE_ID = 9
 ATTACH_PROBE = b"\n@9\n"  # Bytes the bench image ('@', '9') and the smoke image (not G) do not act on.
@@ -567,6 +568,9 @@ class Session:
         entry = {"n": self.lines, "t_first": round(first, 6), "t": round(last, 6), "offset": offset,
                  "length": len(line), "phase": self.phase}
         text = line.rstrip(b"\n").rstrip(b"\r").decode("utf-8", errors="replace")
+        if self.phase == "boot":
+            # JSON in the quiet interval is unexpected output too.
+            self.boot_lines.append(text)
         if line.startswith(b"{"):
             record, problems = record_problems(line)
             entry["kind"] = "json"
@@ -605,7 +609,6 @@ class Session:
                     entry["class"] = "human"
             else:
                 entry["class"] = self.phase
-                self.boot_lines.append(text)
         self._timeline(entry)
 
     def send(self, data, source, soak=False, account=False):
@@ -675,7 +678,9 @@ def boot(session, args, meta):
         session.pump(QUIET_S)
         return None
 
-    if not session.pump(args.boot_seconds, lambda: any(first_line(line) for line in session.boot_lines)):
+    cutoff = session.now() + args.boot_seconds
+    if not session.pump(args.boot_seconds, lambda: any(first_line(line) for line in session.boot_lines)) or \
+            session.now() >= cutoff:
         return "startup_line_missed"
     index = next(n for n, line in enumerate(session.boot_lines) if first_line(line))
     line = meta["startup_line"] = session.boot_lines[index]
@@ -683,7 +688,12 @@ def boot(session, args, meta):
         return ("bench_image" if line.startswith(BENCH_READY) else "smoke_image" if "SMOKE" in line
                 else "not_the_inactive_configured_image")
     # Lines that arrived in the startup line's own read count as much as later ones.
-    session.pump(AFTER_BOOT_S)
+    cutoff = session.now() + AFTER_BOOT_S
+    if session.pump(AFTER_BOOT_S, lambda: len(session.boot_lines) > index + 1) and \
+            session.now() < cutoff and firmware_reset_line(session.boot_lines[index + 1]):
+        index += 1
+        meta["firmware_reset_line"] = session.boot_lines[index]
+        session.pump(AFTER_BOOT_S)
     later = session.boot_lines[index + 1:]
     if any("SMOKE" in text for text in later):
         return "smoke_image"
@@ -903,7 +913,7 @@ def dry_run(args, script, artifact):
         print("  attach: send %r and require the console's invalid_line reply with id %d" % (
             ATTACH_PROBE, ATTACH_PROBE_ID))
     else:
-        print("  %srequire within %s s: %s, then %s s with no byte" % (
+        print("  %srequire within %s s: %s, optional firmware reset reason, then %s s with no byte" % (
             "pulse EN once, then " if args.reset_en else "", args.boot_seconds, PASSIVE, AFTER_BOOT_S))
     model = ConsoleInput()
     for entry in script["entries"]:
