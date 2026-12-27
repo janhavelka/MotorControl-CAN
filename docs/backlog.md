@@ -8,8 +8,9 @@ The [individual review](audit/2026-12-26_finding_review.md) gives a verdict
 and evidence for each ID. The [optional profile audits](audit/2026-12-26_optional_reviews.md)
 concern future integration plans. The [host correction report](reports/audit_corrections.md)
 records the four follow-up changes, including C-10 and R-09.
-Use this file for current findings and the [driver progress table](prompts/driver/PROGRESS.md)
-for execution order. P1, P2, [P3 configuration](reports/P3.md),
+Use the [software queue](prompts/software_completion/PROGRESS.md) for
+host follow-up and [driver progress](prompts/driver/PROGRESS.md) for
+package acceptance. P1, P2, [P3 configuration](reports/P3.md),
 [P5 faults](reports/P5.md) and [P4 synchronization](reports/P4.md)
 have host results. All five still need physical measurements.
 
@@ -148,7 +149,7 @@ Run numbers below refer to that campaign unless another source is linked.
 | S31, S32, S74 | Startup now reports waits. The [5 December image A stall](reports/prompt_66.md) and lane 0 failure in 727 lack a cause. The latter did not recur in 735. The tested watchdog configuration could not demonstrate a panic reset. | Isolate the stalls. Decide reset classification and automatic writes at startup, and verify any configured watchdog path on the selected image. See [prompt 70](reports/prompt_70.md). |
 | S35, S59 | Release checks and controller episode handling changed. [5 December runs 080 and 115](reports/prompt_66.md) recorded MCU restarts. The restart in 115 was unexpected. Runs 592 and 594 saw renewed silence. | Retain reset, bus and connector observations. The captures do not identify a cable fault. |
 | S61 | Host fix for the [console refusal](audit/2026-12-26_finding_review.md#host-probes). Only [local record discard](cli_contract.md#measured-records-prompt-58) allows a changed node generation on the same unique axis and route. Other holds still block disarm. | Confirm cleanup in the attended pause005 recovery scenario. |
-| S62 | Stale limits correctly block motion. | Refresh limits after resync before moves. Retaking them after TPDO setup alone covers a different case. |
+| S62 | Stale limits correctly block motion. | [SC03](prompts/software_completion/SC03_recovery.md) checks explicit refresh after resync before a new move. Refresh after TPDO setup alone covers a different case. |
 
 ### Runners, timing and memory
 
@@ -177,7 +178,7 @@ in the relevant sections above.
 | --- | --- | --- |
 | D01 | Documentary inventory covers 99 indexes, 202 entries and 53 manual obligations. The individual qualification gates remain open. | [P7](reports/P7.md) |
 | S01, S02, S04, S05, S06, S07, S09, I01, I03 | Core, owner, typed operations, examples, runners and native packaging delivered for the documented subset. | [Coverage](coverage.md), [integration](reports/prompt_45.md), [package](reports/prompt_65.md) |
-| S11 | The original API repair assignments closed. The separate equal-orientation defect remains above. | [Core findings](audit/2026-11-15_auditor_disposition.md#core-and-api) |
+| S11 | The original API repairs closed. [S03](#s03-equal-wrapped-orientation) also passed the host regression. | [Core findings](audit/2026-11-15_auditor_disposition.md#core-and-api) |
 | S14, S16, S52 | Heartbeat migration, the trial 1009 stop path and velocity deadline boundary regressions have scoped fixes. | [Migration](reports/2026-11-09_bench_r4.md), [stop retest](reports/2026-11-09_bench_r6.md), [4749/4750 ms boundary](../test/bench_console_test.cpp#L1232) |
 | F01, F03, F04, F08, F09, F12, F15 | Source review, typed changes, console commands, runner scenarios and explicit refusals delivered. | [Motion changes](reports/prompt_52.md) |
 | M03, M04, M05, M06, M11, B01, B02, B03 | Independent registrations and storage changes implemented. Paired reservations persist in the campaign ledger. Numeric limits apply only with `--motion-caps`. | [Sessions](reports/prompt_53_sessions.md), [S2 storage](reports/prompt_53_storage.md) |

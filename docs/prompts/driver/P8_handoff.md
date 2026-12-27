@@ -2,8 +2,23 @@
 
 [Driver index](README.md) · [Common rules](../COMMON.md) · [Version 2](../archive/v2/README.md) 47, 48, 66 and 71
 
-Execute only this package. Follow the [session instructions](README.md#running-one-package)
-and update [its progress row](PROGRESS.md) with the results.
+Use this package to integrate the following work and decide the P8
+verdict. Follow the [session instructions](README.md#running-one-package)
+and update [its progress row](PROGRESS.md). For individual host assignments
+use the [software queue](../software_completion/README.md) one stage at a
+time. Keep the results in the corresponding sections of `docs/reports/P8.md`.
+
+| Host stage | Result consumed by P8 |
+| --- | --- |
+| [P8a](../software_completion/P8a_consumers.md) | Isolated native and ESP-IDF examples, passive startup and opt-in mode read |
+| [P8b](../software_completion/P8b_integration.md) | Guarded two-axis application, installed host regression and compile-only image |
+| [P8c](../software_completion/P8c_handoff.md) | Integration guide, exclusions and candidate checks after the independent review |
+
+Reuse checked artifacts from the [stage progress table](../software_completion/PROGRESS.md).
+When assigned P8 itself, reconcile any remaining host obligations against
+those sections. Keep live work in items 2 and 3 for a separate
+[attended session](../COMMON.md#current-bench-rules). A host exit alone
+cannot close P8. Record missing measurements and CI separately.
 
 ## Evidence
 
@@ -15,7 +30,13 @@ inactive and its enabled path reads mode. The [native example](../../../examples
 uses the probe application and a test board. The
 [FieldCore example](../../../examples/fieldcore_consumer/README.md) supplies
 synthetic motion prerequisites. The [bus consumer](../../../test/bus_consumer/CanBusOwner.cpp)
-expects `prepareEnable` to return `UNSUPPORTED`. Reuse their public calls and
+expects `prepareEnable` to return `UNSUPPORTED`. The separate
+[I02 regression](../../reports/residual_software_audit.md#installed-consumer--i02)
+already exercises the [relocated TWAI consumer](../../../test/bus_consumer/Motion.cpp)
+with one simulated moving axis and a peer. It covers the host checks below.
+Verify them against the current tree and extend uncovered paths in the
+shipping example. Keep the existing bench image and the isolated consumer
+distinct in the evidence. Reuse their public calls and
 the [result contract](../../../include/MotorControlCAN/AxisSession.h).
 Demonstrate motion separately with the isolated exports.
 Keep test control, clocks and hardware configuration outside the installed core.
@@ -46,19 +67,22 @@ Keep test control, clocks and hardware configuration outside the installed core.
    a short integration guide with initialization, calls, units, ownership,
    evidence lifetimes and error handling. State which consumer decisions
    remain, including retry policy, machine limits, persistence and recovery.
-5. Use the existing native, Python, package, example and Doxygen gates
-   and verify CI on the exact candidate commit after push. Before the
-   runner push, report local results and explicitly leave CI pending.
-   Verify and link the run for the SHA the runner pushed in the post-push
-   handoff. A local review cannot certify that run. Recheck CI if the
-   candidate changes. Fix regressions and repeat affected checks only.
-   No additional application
-   soak, controller port, release publication or sibling firmware changes
-   are part of this work.
+5. Use the existing native, Python, package, example and Doxygen gates.
+   Record local results before push. Follow the
+   [temporary CI deferral](../START_HERE.md#agentcore-in-vs-code).
+   While verification is disabled, record CI as deferred. Do not enable,
+   dispatch or wait for disabled jobs. Once normal verification applies,
+   the lead verifies and links the required runs on the exact pushed
+   candidate. Recheck if the candidate changes. Fix regressions at their
+   cause and repeat affected checks. Leave additional application soaks,
+   controller ports, release publication and sibling firmware changes out
+   of this package.
 
 ### Consumer checks
 
-Register host tests for these cases in the consumer. Use the
+Keep these cases exercised by the installed consumer. The
+[package test](../../../test/bus_package.py) builds and runs them as part
+of the TWAI executable. Use the
 [firmware hook](../../../examples/common/FirmwareProbe.cpp) and
 [dispatch example](../../../examples/common/EspProbeMain.cpp) as references.
 

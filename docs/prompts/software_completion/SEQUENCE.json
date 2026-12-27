@@ -1,0 +1,161 @@
+{
+  "version": 1,
+  "scope": "CL86-C host software",
+  "prompts": [
+    {
+      "id": "SC01",
+      "file": "SC01_claims.md",
+      "title": "SC01 Reconcile the audit against this revision",
+      "kind": "audit",
+      "depends_on": []
+    },
+    {
+      "id": "SC02",
+      "file": "SC02_startup.md",
+      "title": "SC02 Diagnose startup waits and resets",
+      "kind": "work",
+      "depends_on": [
+        "SC01"
+      ]
+    },
+    {
+      "id": "SC03",
+      "file": "SC03_recovery.md",
+      "title": "SC03 Recover a route and refresh motion evidence",
+      "kind": "work",
+      "depends_on": [
+        "SC01"
+      ]
+    },
+    {
+      "id": "SC04",
+      "file": "SC04_stop.md",
+      "title": "SC04 Verify wired stop and watchdog behavior",
+      "kind": "work",
+      "depends_on": [
+        "SC01"
+      ]
+    },
+    {
+      "id": "P6a",
+      "file": "P6a_inputs.md",
+      "title": "P6a Check digital input edits and restoration",
+      "kind": "work",
+      "depends_on": [
+        "SC01"
+      ]
+    },
+    {
+      "id": "P6b",
+      "file": "P6b_limits.md",
+      "title": "P6b Check soft limits and retreat admission",
+      "kind": "work",
+      "depends_on": [
+        "P6a",
+        "SC03"
+      ]
+    },
+    {
+      "id": "P6c",
+      "file": "P6c_homing.md",
+      "title": "P6c Establish the first homing observation path",
+      "kind": "work",
+      "depends_on": [
+        "P6b"
+      ]
+    },
+    {
+      "id": "P6d",
+      "file": "P6d_outputs.md",
+      "title": "P6d Review output, filter and tuning restrictions",
+      "kind": "work",
+      "depends_on": [
+        "SC01"
+      ]
+    },
+    {
+      "id": "P6e",
+      "file": "P6e_review.md",
+      "title": "P6e Review P6 coverage and unresolved evidence",
+      "kind": "audit",
+      "depends_on": [
+        "P6a",
+        "P6b",
+        "P6c",
+        "P6d"
+      ]
+    },
+    {
+      "id": "P8a",
+      "file": "P8a_consumers.md",
+      "title": "P8a Build isolated native and ESP-IDF consumers",
+      "kind": "work",
+      "depends_on": [
+        "SC01"
+      ]
+    },
+    {
+      "id": "P8b",
+      "file": "P8b_integration.md",
+      "title": "P8b Exercise explicit two-axis operation and loss",
+      "kind": "work",
+      "depends_on": [
+        "P8a",
+        "SC03"
+      ]
+    },
+    {
+      "id": "SC05",
+      "file": "SC05_soak.md",
+      "title": "SC05 Verify workload and trace accounting",
+      "kind": "work",
+      "depends_on": [
+        "SC03"
+      ]
+    },
+    {
+      "id": "SC06",
+      "file": "SC06_memory.md",
+      "title": "SC06 Measure capacity and retained storage",
+      "kind": "work",
+      "depends_on": [
+        "SC01"
+      ]
+    },
+    {
+      "id": "SC07",
+      "file": "SC07_timing.md",
+      "title": "SC07 Measure service gaps and queue pressure",
+      "kind": "work",
+      "depends_on": [
+        "SC05",
+        "SC06"
+      ]
+    },
+    {
+      "id": "SC08",
+      "file": "SC08_review.md",
+      "title": "SC08 Audit the integrated software independently",
+      "kind": "audit",
+      "depends_on": [
+        "SC02",
+        "SC04",
+        "P6e",
+        "P8b",
+        "SC07"
+      ]
+    },
+    {
+      "id": "P8c",
+      "file": "P8c_handoff.md",
+      "title": "P8c Prepare the scoped firmware handoff",
+      "kind": "work",
+      "depends_on": [
+        "P8a",
+        "P8b",
+        "P6e",
+        "SC08"
+      ]
+    }
+  ]
+}

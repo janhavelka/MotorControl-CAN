@@ -1,0 +1,47 @@
+# P6d Review output, filter and tuning restrictions
+
+Follow the [queue](README.md) for this stage only. Review [P6](../driver/P6_homing_io.md)
+item 5 through existing captures and host tests. No physical output,
+filter, current, loop or gain changes belong to this stage.
+
+## Evidence
+
+Read D03, D08 and H03 in the [claim review](../../audit/2026-12-26_finding_review.md)
+and check [SC01](SC01_claims.md) for subsequent corrections.
+Use the [P7 inventory](../../reports/P7_io.md), [I/O decisions](../../io_settings.md#per-field-decisions-for-do-filters-and-output-commands)
+and [tuning guide](../../tuning.md). Reopen both P6 manuals on PDF
+pp. 7–8 and 17–20 and the EDS for `2102`, `2400:09–10`, `2401–2407`,
+`2500–2520` and `60FE`. Compare [16 December](../../bench/20261216-targets/README.md#cold-readback-after-reseating-the-connector)
+records with the observations and exclusions in P7. Preserve each
+firmware and model boundary.
+
+## Work
+
+1. Check the conflicting `2400:0E` identities, function codes 2 and 3,
+   polarity bits and reserved entries. Retain the origin and applicability
+   of each claim under [Q06–Q09](../../device_conflicts.md). Do not
+   transfer 57C facts to the 86C or try alternative layouts.
+2. Verify ordered typed reads, count-width selection, unknown values
+   and unchanged output on errors. Keep the four reserved exclusions
+   visible. The observed two-byte `60FE:00` count cannot establish
+   a command and mask truth table. Check [console refusals](../../../test/probe_settings_app_test.cpp)
+   for `io do` and `io 60fe` with zero transfers.
+3. Trace the existing [control writer](../../../src/profiles/lichuan_c/Settings.cpp)
+   through [tuning tests](../../../test/tuning_test.cpp). Verify that a
+   changed loop selection writes only `2500`, checks `2501` unchanged
+   and retains uncertainty on an unconfirmed change. Inspect unsupported
+   paths for filter coefficients, encoder resolution, current and gains.
+   Fix any confirmed admission or readback defect. Keep unsupported
+   writes closed.
+4. For the parent handoff specify what would establish the firmware
+   output map, polarity, electrical response relative to DOCOM,
+   filter timing and motor-specific bounds. Keep each unresolved fact
+   separate from read coverage.
+
+## Exit
+
+Run `io_settings`, `reads`, `tuning`, `settings_write`, `settings_owner`
+and `probe_settings_app`. Under `## P6d` in `docs/reports/P6.md` record
+the source conflicts, test assertions, supported operations and blockers.
+Create the report if absent. Update the [stage row](PROGRESS.md) and
+[parent row](../driver/PROGRESS.md). Stop after P6d.

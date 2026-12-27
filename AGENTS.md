@@ -41,6 +41,12 @@ For direct sessions, use the following workflow.
 
 ## Current assignment and scope
 
+For the [software completion queue](docs/prompts/software_completion/README.md),
+select one [host stage](docs/prompts/software_completion/PROGRESS.md) at a
+time. Follow [START_HERE](docs/prompts/START_HERE.md#software-completion-queue).
+Keep the driver queue stopped while running this queue. Host results feed
+the driver reports. Physical qualification stays with the parent packages.
+
 The [CL86-C driver plan](docs/prompts/driver/README.md) lists seven unfinished packages. The [completed P7 inventory](docs/reports/P7.md) and [earlier verdicts](docs/prompts/archive/v2/README.md) are evidence. The [optional plans](docs/prompts/optional/README.md) cover other platforms and application policy. [PROGRESS.md](docs/prompts/driver/PROGRESS.md) gives the implemented scope, remaining work and gates. Do not report planned APIs, tests or hardware behavior as implemented. The package is `MotorControl-CAN`. The C++ namespace, include directory and CMake identity are `MotorControlCAN`. Implement only when instructed to execute the promptset. Preserve the original references and their provenance.
 
 CL86-C is a finished Lichuan motor drive with a CANopen interface, not an identified bare IC. Target its documented external protocol. Do not infer an internal chip, register map or shared firmware from similar product names; related models need their own applicability evidence.

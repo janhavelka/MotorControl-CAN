@@ -5,6 +5,10 @@ These assignments have no execution order here. The
 links the original plans and evidence. Keep existing examples available.
 A consumer chooses its own policy.
 
+The [software queue](../software_completion/PROGRESS.md) assigns bounded
+host checks of existing application and platform code in SC02–SC07.
+It leaves live campaigns, new ports and machine policy with the owners below.
+
 | v2 | Destination | What belongs there |
 | --- | --- | --- |
 | 47 | Consumer | Installed machine mechanics, loads and system qualification |

@@ -94,12 +94,17 @@ def allocation_errors(body, ledger):
     return errors
 
 
-def evidence_prose(text):
-    """Ignore example markup when checking evidence and the P1 host pass."""
+def evidence_blocks(text):
+    """Keep Markdown headings intact while ignoring code blocks and comments."""
     # Links in example report templates are not evidence for the current package.
     fence = r"^ {0,3}(?P<fence>`{3,}|~{3,})[^\n]*\n.*?(?:^ {0,3}(?P=fence)[ \t]*$|\Z)"
     prose = re.sub(fence + r"|<!--.*?-->", "", text, flags=re.M | re.S)
-    prose = re.sub(r"^(?: {4}|\t).*", "", prose, flags=re.M)
+    return re.sub(r"^(?: {4}|\t).*", "", prose, flags=re.M)
+
+
+def evidence_prose(text):
+    """Ignore example markup when checking evidence and the P1 host pass."""
+    prose = evidence_blocks(text)
     # A Markdown code span can contain shorter runs of literal backticks.
     prose = re.sub(r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)", "", prose)
     return prose
@@ -184,6 +189,109 @@ def ignored_paths(root, paths):
     if result.returncode not in (0, 1):
         raise OSError(result.stderr.decode("utf-8", errors="replace"))
     return set(result.stdout.decode("utf-8").split("\0")) if result.returncode == 0 else set()
+
+
+# A partial run needs each direct input even when another route to SC08 exists.
+SOFTWARE_INPUTS = {
+    "SC01": (), "SC02": ("SC01",), "SC03": ("SC01",), "SC04": ("SC01",),
+    "P6a": ("SC01",), "P6b": ("P6a", "SC03"), "P6c": ("P6b",), "P6d": ("SC01",),
+    "P6e": ("P6a", "P6b", "P6c", "P6d"),
+    "P8a": ("SC01",), "P8b": ("P8a", "SC03"),
+    "SC05": ("SC03",), "SC06": ("SC01",), "SC07": ("SC05", "SC06"),
+    "SC08": ("SC02", "SC04", "P6e", "P8b", "SC07"),
+    "P8c": ("P8a", "P8b", "P6e", "SC08"),
+}
+
+
+def has_stage_evidence(text, key):
+    """Require the linked heading itself and prose before the next peer heading."""
+    parts = re.split(r"^## " + key + r"[ \t]*$", evidence_blocks(text), flags=re.M)
+    if len(parts) != 2:
+        return False
+    body = re.split(r"^ {0,3}#{1,2}(?:[ \t]|$)", parts[1], maxsplit=1, flags=re.M)[0]
+    return any(line.strip() and not line.lstrip().startswith("#")
+               for line in evidence_prose(body).splitlines())
+
+
+def software_queue_errors(folder, plan):
+    """Keep the selectable host stages separate from the seven driver exits."""
+    items = plan.get("prompts") if isinstance(plan, dict) else None
+    if (not isinstance(items, list) or not all(isinstance(item, dict) for item in items)
+            or tuple(item.get("id") for item in items) != tuple(SOFTWARE_INPUTS)):
+        return ["Software queue: expected all host stages in execution order"]
+    if (type(plan.get("version")) is not int or plan["version"] != 1
+            or plan.get("scope") != "CL86-C host software"):
+        return ["Software queue: expected version 1 and CL86-C host software scope"]
+    errors = []
+
+    def read(path):
+        return path.read_text(encoding="utf-8") if path.is_file() else ""
+
+    progress = folder / "PROGRESS.md"
+    # AgentCore reads the first .md link in a table row and any COMPLETE or
+    # CLOSED cell. Refuse extra rows, hidden completions and misplaced links.
+    # Match the runner's JavaScript trim and ASCII word boundary.
+    marked = re.compile(r"(COMPLETE|CLOSED)\b", re.ASCII)
+    table = read(progress).replace("\ufeff", " ")
+    lines = [line.strip() for line in table.splitlines() if line.lstrip().startswith("|")]
+    rows = [[field.strip() for field in line.split("|")[1:-1]] for line in lines[2:]]
+    if (len(lines) != len(items) + 2 or any(line.count("|") != 5 or not line.endswith("|") for line in lines)
+            or tuple(row[0] for row in rows) != tuple(SOFTWARE_INPUTS)
+            or any(marked.match(cell.strip()) for line in lines[:2] for cell in line.split("|"))):
+        return ["Software queue: stage rows must match manifest order"]
+
+    expected_files = {"README.md", "PROGRESS.md"}
+    parents = {"P6": "P6_homing_io.md", "P8": "P8_handoff.md"}
+    inputs = {}
+    for item, (key, link, state, evidence) in zip(items, rows):
+        name, title = item.get("file"), item.get("title")
+        if not isinstance(name, str) or not re.fullmatch(key + r"_[a-z0-9_]+\.md", name):
+            errors.append(key + ": invalid host filename")
+            continue
+        expected_files.add(name)
+        kind = "audit" if key in {"SC01", "P6e", "SC08"} else "work"
+        if item.get("archived", False) is not False or item.get("kind") != kind:
+            errors.append(key + ": keep the host stage selectable with kind " + kind)
+        deps = item.get("depends_on")
+        if (not isinstance(deps, list) or any(not isinstance(d, str) or d not in inputs for d in deps)
+                or len(set(deps)) != len(deps) or (key != "SC01" and not deps)):
+            errors.append(key + ": expected distinct earlier stage inputs")
+            deps = []
+        inputs[key] = set(deps)
+        if inputs[key] != set(SOFTWARE_INPUTS[key]):
+            errors.append(key + ": required direct inputs differ from the stage contract")
+        for dep in deps:
+            inputs[key].update(inputs[dep])
+        body = read(folder / name)
+        if (not isinstance(title, str) or not title.startswith(key + " ")
+                or not body.startswith("# " + title + "\n")
+                or not re.fullmatch(r"\[[^]]+\]\(" + re.escape(name) + r"\)", link)
+                or "](README.md)" not in body or "](PROGRESS.md)" not in body):
+            errors.append(key + ": host title, assignment link or execution instructions differ")
+        sections = re.split(r"^## (?:Evidence|Work|Exit)$", body, flags=re.M)
+        if (re.findall(r"^## (Evidence|Work|Exit)$", body, re.M) != ["Evidence", "Work", "Exit"]
+                or not all(section.strip() for section in sections)):
+            errors.append(key + ": require Evidence, Work and Exit in order")
+        parent = parents.get(key[:2])
+        if parent:
+            package = read(folder.parent / "driver" / parent)
+            if ("](../driver/" + parent + ")" not in body
+                    or "](../software_completion/" + name + ")" not in package):
+                errors.append(key + ": missing two-way driver assignment")
+        if (state not in {"Pending", "In progress", "Partial", "Blocked", "COMPLETE"} or not evidence
+                or marked.match(evidence)):
+            errors.append(key + ": invalid host status or missing next action")
+        if state == "COMPLETE":
+            reports = folder.parent.parent / "reports"
+            report = reports / (key[:2] + ".md" if parent else "residual_software_audit.md")
+            if ((report, key.lower()) not in set(evidence_links(progress, evidence, reports))
+                    or not has_stage_evidence(read(report), key)):
+                errors.append(key + ": host completion requires its own linked report section")
+    if set(SOFTWARE_INPUTS) - {"SC08", "P8c"} != inputs.get("SC08") or "SC08" not in inputs.get("P8c", set()):
+        errors.append("Software queue: audit all work before the candidate handoff")
+    if {p.name for p in folder.glob("*.md")} != expected_files:
+        errors.append("Software queue: Markdown files must match the manifest and both indexes")
+    return errors
 
 
 def main():
@@ -526,6 +634,10 @@ def main():
             order == ["P1", "P2", "P3", "P5", "P4", "P6", "P8"],
             "Expected the seven remaining CL86-C driver packages in execution order")
     counts["driver_packages"] = len(order)
+    software = prompts / "software_completion"
+    plan = read_json(software / "SEQUENCE.json")
+    errors.extend(software_queue_errors(software, plan))
+    counts["software_stages"] = len(SOFTWARE_INPUTS)
     for page in ("README.md", "PROGRESS.md"):
         path = prompts / page
         content = path.read_text(encoding="utf-8") if path.is_file() else ""

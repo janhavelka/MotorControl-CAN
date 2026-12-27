@@ -86,6 +86,11 @@ The planning checks validate [unfinished assignments](prompts/driver/SEQUENCE.js
 and the [completed P7 allocation](reports/P7.md#inventory-at-30b976e4)
 against the ledger and cited evidence. The [historical register](prompts/archive/v2/README.md)
 retains dependencies, verdicts and links to the original instructions.
+The [software queue](prompts/software_completion/SEQUENCE.json) has a
+separate check for stage order, direct inputs, assignments, parent links
+and progress. Each completed host stage needs its own linked report
+section. A reviewer checks the substance. Driver completion still needs
+the applicable bench evidence.
 The checker validates local report links and the pinned source paths offline.
 It does not fetch remote pages.
 

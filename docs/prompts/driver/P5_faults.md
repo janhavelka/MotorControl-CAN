@@ -83,6 +83,14 @@ and update [its progress row](PROGRESS.md) with the results.
    request ordering and duplicates, or record the missing capture. D14's
    accepted ordering premise and host tests cannot supply this evidence.
 
+For S62 verify the boundary with [SC03](../software_completion/SC03_recovery.md).
+After resynchronization, a stale input or limit snapshot must still
+prevent a move. Require a fresh, authorized acquisition for the current
+binding and generation before a new request can be considered. Check a
+refused refresh, continued peer service and absence of replay. Keep the
+runner's refresh sequence in SC03. P5 owns the invalidation and original
+outcome, P6 owns limit admission and P8 demonstrates the consumer path.
+
 ## Exit
 
 Run `alarm_clear`, `counter_clear`, `reference_action`, `release_action`,

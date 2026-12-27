@@ -8,6 +8,13 @@ recovery in the consumer. Use the existing bench tools as instruments.
 
 ## Running one package
 
+For host implementation choose the [software queue](../software_completion/README.md).
+It splits [P6](P6_homing_io.md) into five assignments and [P8](P8_handoff.md)
+into three. The SC stages cover independent review and application or
+tooling work. Their exits leave the package criteria below intact. Use
+the [stage results](../software_completion/PROGRESS.md) as evidence when
+resuming a parent. Do not run both folders concurrently.
+
 After the [scheduled P1 handoff](../START_HERE.md#scheduled-codex-agentloop),
 use [AgentCore](../START_HERE.md#agentcore-in-vs-code) for the remaining
 [queue](SEQUENCE.json). The P1 archive flag affects automatic selection

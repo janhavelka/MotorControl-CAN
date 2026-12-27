@@ -21,6 +21,11 @@ retires the host assignment while the physical evidence remains open.
 
 ## Next ready
 
+Use the [software completion queue](../software_completion/PROGRESS.md)
+for the new host pass. Begin with [SC01](../software_completion/SC01_claims.md).
+Track P6a–P6e and P8a–P8c there as separate host assignments. The table
+below retains the physical and CI requirements of the full packages.
+
 The [residual software audit](../../reports/residual_software_audit.md)
 covers the shared S2 runners, stop line, startup, recovery, bench grant
 ordering, installed consumer and storage. The read-only two-drive

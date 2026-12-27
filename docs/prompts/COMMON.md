@@ -10,6 +10,13 @@ Follow the [Git workflow](../../AGENTS.md#git-workflow) on `main` through versio
 
 ## Read and prepare
 
+When assigned a [software stage](software_completion/README.md), follow
+its [manifest](software_completion/SEQUENCE.json) and host exit. Apply
+the shared contracts and the relevant parent package's evidence rules.
+The host report can record an outstanding physical test without claiming
+the parent package is complete. A host failure stays open. Do not start
+a driver prompt or a bench procedure from a software stage.
+
 1. Read the applicable parent and root instructions, the package, its current evidence and the progress row. Inspect the branch, upstream, worktree and incoming changes. Maintenance of these prompts does not start implementation.
 2. Read the relevant sections of [CONVENTIONS.md](CONVENTIONS.md), [DOCUMENTATION.md](DOCUMENTATION.md), [MAINTAINABILITY.md](MAINTAINABILITY.md), [DELEGATION.md](DELEGATION.md) and the [MULTIDRIVE.md](MULTIDRIVE.md) rows for the source prompts listed in the driver index. Read relevant requirement/architecture/API-map sections and changed contracts, not every historical report. These contracts remain binding; a short reading route does not waive them. In a fresh session, reload the relevant contracts rather than relying on remembered identifiers.
 3. For every prompt, refresh MotorControl-RS HEAD and dirty state and read the RS code for this seam; RS is authoritative. Check HEAD and dirty state only for siblings this prompt names, and inspect only the seam it states. Inspect current FieldCore-node read-only for ownership or integration changes. If HEAD, dirty state and seam match the last recorded row, write "unchanged since prompt N" and do not reread. A sibling row must name a behavior adopted or rejected, with path and symbol. This does not relax vendor evidence, safety, uncertainty or verification rules. Record the delta. A symbol search locates evidence; read enough implementation to establish meaning. Unchanged unrelated modules and suites need not be reread or rerun. If a source is unavailable, identify the limit and use the pinned evidence only for its covered seam.
@@ -72,7 +79,9 @@ Keep missing evidence local to the function that consumes it. An isolated
 measurement can precede a finished API. Never make the evidence harness
 depend on the feature it is intended to qualify.
 
-Update [progress](driver/PROGRESS.md) and link the relevant evidence. When closing
+For a software stage, update [host progress](software_completion/PROGRESS.md)
+and [its report section](software_completion/README.md#record-the-result).
+For a driver package, update [driver progress](driver/PROGRESS.md). When closing
 a package, write `docs/reports/Pn.md` with its exact ID, scope, sources, tests,
 firmware, fixture, exclusions and verification. Link both report and bench
 evidence in the progress row. Keep the existing coverage and backlog current.
@@ -80,13 +89,13 @@ evidence in the progress row. Keep the existing coverage and backlog current.
 The [scheduled P1 run](START_HERE.md#scheduled-codex-agentloop) used a private
 handoff and commit request. Its host pass leaves the documented bench work open.
 
-In AgentCore, follow the [runner instructions](driver/README.md#running-one-package)
+In AgentCore, follow the [runner instructions](START_HERE.md#agentcore-in-vs-code)
 and [review results](START_HERE.md#review-results). Leave commits, pushes
 and queue advancement to AgentCore. Never assume attendance or run live
 bench procedures in an unattended queue.
 
 In direct sessions, commit and sync each tested, coherent change and finish
-the assigned package with a fresh upstream check. Follow the [root workflow](../../AGENTS.md#git-workflow)
+the assigned work with a fresh upstream check. Follow the [root workflow](../../AGENTS.md#git-workflow)
 for staging, concurrent changes and blocked synchronization.
 
 When assigned one prompt, finish its handoff and stop. Continue through later prompts without routine confirmation only when the user assigned the whole sequence or a range.

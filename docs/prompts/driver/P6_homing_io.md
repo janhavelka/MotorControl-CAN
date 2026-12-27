@@ -5,8 +5,28 @@ Take the device checks from [v2](../archive/v2/README.md) 47, 54, 71 and
 77, reusing 20–22, 36 and 62. Establish which signals, coordinates and settings
 the driver can use. Machine wiring policy and watchdog design stay separate.
 
-Execute only this package. Follow the [session instructions](README.md#running-one-package)
-and update [its progress row](PROGRESS.md) with the results.
+## Execution stages
+
+This package owns the device evidence and final acceptance. Its software
+work has five separately selectable prompts in the [host queue](../software_completion/README.md).
+
+| Stage | Responsibility | Parent work |
+| --- | --- | --- |
+| [P6a](../software_completion/P6a_inputs.md) | Input assignments, single-bit experiments and restoration | 1 and input evidence for 2 |
+| [P6b](../software_completion/P6b_limits.md) | Held limits, post-recovery admission and both soft-limit orders | 2 and 4 |
+| [P6c](../software_completion/P6c_homing.md) | First observation, interruption and reference validity | 3 |
+| [P6d](../software_completion/P6d_outputs.md) | Read coverage and write restrictions for outputs, filters and tuning | 5 |
+| [P6e](../software_completion/P6e_review.md) | Independent review of the integrated results and P7 inventory | Host checks in Exit |
+
+When assigned a stage, run only that file. When assigned P6 itself, follow
+the [session instructions](README.md#running-one-package), inspect the
+[stage results](../software_completion/PROGRESS.md) and `docs/reports/P6.md`,
+and reconcile the requirements below. Reuse valid checks for unchanged
+inputs. Finish missing host work in stage order, recording each result
+once in its section. Keep one queue per checkout. A separate attended
+session owns all physical steps under the [bench rules](../COMMON.md#current-bench-rules).
+Update the [P6 progress row](PROGRESS.md) with the evidence and exact
+remaining blockers. Five host passes alone cannot close P6.
 
 ## Evidence
 
@@ -18,7 +38,7 @@ and update [its progress row](PROGRESS.md) with the results.
   bit 12 from [DSP 402 §13.1.3](https://www.mirari.fr/oBnN?_language=en&_template=tdflunket#page=88).
   Page 18 describes `2202` codes 0 and 1, with 1 effective
   after homing, but gives no write order. The EDS default is 10.
-  See [Q04–Q11, Q14 and Q21](../../device_conflicts.md).
+  See [Q04–Q11, Q14 and Q19–Q21](../../device_conflicts.md).
 - [2 December](../../bench/20261202-prompt-audit/README.md) covered the
   input baseline, reversible edits and host guards on both drives. The 38
   original values per node matched after restoration. Five B4 cases ran in

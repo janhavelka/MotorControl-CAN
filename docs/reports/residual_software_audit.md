@@ -23,6 +23,47 @@ the current behavior. The historical audits did not demonstrate those
 sequences. The [bench captures](#two-drive-bench) are the only live tests
 from this pass.
 
+## Software queue review
+
+The [stage table](../prompts/software_completion/PROGRESS.md) maps the
+follow-up work to 16 host assignments. Use the [planning prompt](../prompts/SOFTWARE_COMPLETION.md)
+to revise them and [START_HERE](../prompts/START_HERE.md#software-completion-queue)
+to execute them. The 27 December planning review used `f2e553ce` plus
+the proposed instructions. All stages start Pending. The review added
+no firmware, live measurements or driver qualifications.
+
+Three authors split P6, P8 and the application work in parallel. Three
+different reviewers checked the claims, package coverage and runner
+behavior independently. The lead integrated and checked the two rounds
+on one checkout. Both rounds used the available model and default effort
+with four concurrent slots including the lead.
+
+| Assignment | What the independent check changed or confirmed |
+| --- | --- |
+| SC03 | [NodeSupervisor](../../examples/common/NodeSupervisor.cpp) and [its regression](../../test/node_supervisor_test.cpp) intentionally freeze the last display under `notObserved`. Check rejection of old evidence at resumption. A boot can establish a boundary. |
+| SC03, P6b, P8b | [S62](../bench/20261210-attended/README.md) refused the cycle 4 move and a fresh snapshot preceded success in cycle 6. A later TPDO configuration change was a separate invalidation. [Rig::begin](../../test/bench_console_test.cpp) primes limits on arm. Bypass that helper and check the guarded move's actual frames. |
+| P6a | [Settings readback](../../src/profiles/lichuan_c/Settings.cpp) and [tests](../../test/settings_write_test.cpp) distinguish a lost acknowledgement from confirmed effects followed by contradictory readback. Preserve both outcomes. Check [configuration eligibility and upload permissions](../../test/probe_settings_app_test.cpp) separately. |
+| P6e | Retain all 51 indexes, 73 EDS entries and 22 manual keys from the [P7 allocation](P7.md#inventory-at-30b976e4). They describe coverage obligations. |
+| P8b, P8c | The [I02 fake](../../test/bus_consumer/Motion.cpp) replies with the requested size. [BenchRoute](../../examples/s2_bench/BenchRoute.cpp) selects measured widths for the two specimens. Check the difference and upload permissions before crediting a refresh. [Package tests](../../test/package_test.py) check README links in exported ZIPs too. |
+| SC05 | [Arena ownership](../../examples/s2_bench/main/main.cpp) excludes conflicting work. [Local queries and stops](../../examples/s2_bench/BenchConsole.cpp) can still run. The older evidence does not establish a continuous mixed soak. |
+| SC06 | [Console tests](../../test/bench_console_test.cpp) distinguish ordinary allocation refusal from deliberate transfer of idle startup storage. Check the visible state if replacement fails after detachment. |
+| Queue | The installed loader reads stage files and completion cells. It does not verify each direct prerequisite or the contents of linked evidence. The [validator tests](../../scripts/check_promptset_test.py) cover missing inputs, misleading progress and empty or misplaced report sections. An earlier runner commit can supersede an edited progress row. Use the [rework procedure](../prompts/software_completion/README.md#rework). |
+
+| Read-only comparison during planning | Decision |
+| --- | --- |
+| MotorControl-RS `ceece1c`, dirty outside these files | `src/Axis.cpp`, `preparePosition` checks reference generation before use. `examples/common/RtuBusOwner.cpp`, `BusOwner::admit` preserves urgent capacity. `examples/probe_cli/DiscoveryApp.h`, `discoverySettle` respects outstanding ownership. Keep these checks in the recovery, stop and consumer scenarios. |
+| FieldCore-node `c41c7a91`, dirty outside this file | `src/devices/rs485_motor/Rs485MotorModule.cpp`, `startMotor` and `takeMotorResult` protect unread results and copy before release. Preserve that lifetime in P8. |
+| AgentCore `58758a3`, clean, and installed 0.8.1 | Compare `src/sets.js`, `load` and `marked`, and `src/run.js` resume behavior. Use the installed 0.8.1 loader. Its driver folder CI marker does not apply to the software folder. Apply the documented deferral explicitly. |
+
+Read-only calls to the 0.8.1 and 0.9.0 loaders returned 16 software
+stages in manifest order, none marked complete, and six driver prompts
+with P1 archived. All 69 distinct CTest names in the new exit sections
+matched the configured build. Only `planning_integrity` and
+`planning_validator_contract` ran through CTest for this change. Both
+passed. The standalone `check_promptset_test.py` run passed 54 tests.
+The repository, generated objects and operation checks passed. The
+verification workflow remained disabled. Neither runner was started.
+
 ## Shared image startup
 
 On the original code a valid `MotorControl-CAN: reset reason=power_on raw=1`

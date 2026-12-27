@@ -1,6 +1,10 @@
 # MotorControl-CAN driver qualification
 
-Use the **[CL86-C driver plan](driver/README.md)**. The goal is a
+For the next host pass, use the **[software completion queue](software_completion/README.md)**
+and its [stage list](software_completion/PROGRESS.md). The
+[dedicated planning prompt](SOFTWARE_COMPLETION.md) prepares and repairs
+the assignments. The [CL86-C driver plan](driver/README.md) defines
+the full package exits. The goal is a
 portable driver and CAN adapter with repeatable examples that demonstrate
 what the real product does. FieldCore and MachineCore own machine behavior.
 
@@ -18,10 +22,12 @@ Keep physical procedures in separately attended sessions. See
 ## Execution order
 
 [P7](../reports/P7.md) is complete. [P1](../reports/P1.md) passed host
-review and still needs attended measurements. The [manifest](driver/SEQUENCE.json)
+review and still needs attended measurements. The [driver manifest](driver/SEQUENCE.json)
 keeps the unfinished packages in order. AgentCore skips P1. Use
 [progress](driver/PROGRESS.md) to choose independent work when a fixture
-is missing. Finish with P8. Editing plans does not start a bench campaign.
+is missing. Use the [software manifest](software_completion/SEQUENCE.json)
+for the smaller host assignments. Carry their checked results into P6
+and P8. Run only one queue per checkout. Editing plans does not start a bench campaign.
 
 ## Shared contracts
 

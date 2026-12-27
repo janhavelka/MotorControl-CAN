@@ -9,6 +9,7 @@ import io
 import json
 from pathlib import Path
 import re
+import shutil
 import sys
 import tempfile
 import unittest
@@ -18,6 +19,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 PROMPTS = ROOT / "docs/prompts"
 SEQUENCE = PROMPTS / "driver/SEQUENCE.json"
+SOFTWARE = PROMPTS / "software_completion"
 ARCHIVE = PROMPTS / "archive/v2/README.md"
 HISTORY = ARCHIVE.with_name("history.json")
 INVENTORY = ROOT / "docs/reports/P7.md"
@@ -133,6 +135,7 @@ class PromptSequenceTests(unittest.TestCase):
         self.assertEqual(result["counts"]["archived_stages"], 78)
         self.assertEqual(result["counts"]["superseded_stages"], 21)
         self.assertEqual(result["counts"]["driver_packages"], 7)
+        self.assertEqual(result["counts"]["software_stages"], 16)
         # Family reference packs added on 2026-11-19 (docs/reference/<pack>/SOURCES.json), plus
         # the two canopen_supervision records added on 2026-12-15.
         self.assertEqual(result["counts"]["hashed_artifacts"], 340)
@@ -317,6 +320,88 @@ class PromptSequenceTests(unittest.TestCase):
         plan = json.loads(SEQUENCE.read_text(encoding="utf-8"))
         plan["prompts"][0]["v2"].append(67)
         self.assert_rejected({SEQUENCE: json.dumps(plan)}, "Keep platform-only work outside the driver")
+
+    def test_software_queue_is_checked_alongside_driver(self):
+        manifest = SOFTWARE / "SEQUENCE.json"
+        plan = json.loads(manifest.read_text(encoding="utf-8"))
+        plan["prompts"][0], plan["prompts"][1] = plan["prompts"][1], plan["prompts"][0]
+        self.assert_rejected({manifest: json.dumps(plan)}, "all host stages in execution order")
+
+    def test_software_stage_selection_and_audit_inputs(self):
+        plan = json.loads((SOFTWARE / "SEQUENCE.json").read_text(encoding="utf-8"))
+        self.assertFalse(CHECKER.software_queue_errors(SOFTWARE, plan))
+        for edit in ({"version": True}, {"version": 2}, {"scope": "Driver"}):
+            self.assertIn("version 1", " ".join(CHECKER.software_queue_errors(SOFTWARE, dict(plan, **edit))))
+        for key, edit, error in (
+                ("SC02", {"file": "../driver/P5_faults.md"}, "invalid host filename"),
+                ("P6e", {"kind": "work"}, "selectable with kind audit"),
+                ("P8a", {"archived": True}, "keep the host stage selectable"),
+                ("SC02", {"depends_on": ["SC02"]}, "earlier stage inputs"),
+                ("P8a", {"depends_on": ["P8b"]}, "earlier stage inputs"),
+                ("SC04", {"depends_on": ["missing"]}, "earlier stage inputs"),
+                ("SC04", {"depends_on": ["SC01", "SC01"]}, "distinct earlier"),
+                ("P6b", {"depends_on": ["P6a"]}, "required direct inputs"),
+                ("P6c", {"depends_on": ["SC01"]}, "required direct inputs"),
+                ("P8b", {"depends_on": ["P8a"]}, "required direct inputs"),
+                ("SC05", {"depends_on": ["SC01"]}, "required direct inputs"),
+                ("SC08", {"depends_on": ["P8b"]}, "audit all work"),
+                ("P8c", {"depends_on": ["P8b"]}, "audit all work")):
+            with self.subTest(key=key, edit=edit):
+                modified = [dict(row, **edit) if row["id"] == key else row for row in plan["prompts"]]
+                errors = CHECKER.software_queue_errors(SOFTWARE, dict(plan, prompts=modified))
+                self.assertIn(error, " ".join(errors))
+
+    def test_software_stage_completion_is_separate_from_bench_qualification(self):
+        plan = json.loads((SOFTWARE / "SEQUENCE.json").read_text(encoding="utf-8"))
+        with tempfile.TemporaryDirectory() as temporary:
+            docs = Path(temporary).resolve() / "docs"
+            queue = docs / "prompts/software_completion"
+            shutil.copytree(SOFTWARE, queue)
+            driver = queue.parent / "driver"
+            driver.mkdir()
+            for name in ("P6_homing_io.md", "P8_handoff.md"):
+                shutil.copyfile(SEQUENCE.parent / name, driver / name)
+            reports = docs / "reports"
+            reports.mkdir()
+            progress = queue / "PROGRESS.md"
+            # Keep this fixture independent of later edits to the real progress rows.
+            rows = ["| ID | Assignment | State | Evidence |", "| --- | --- | --- | --- |"]
+            rows.extend("| {id} | [{id}]({file}) | Pending | Review |".format(**p) for p in plan["prompts"])
+            pending = "\n".join(rows)
+
+            def validate(body):
+                progress.write_text(body, encoding="utf-8")
+                return " ".join(CHECKER.software_queue_errors(queue, plan))
+
+            self.assertEqual(validate(pending), "")
+            self.assertIn("stage rows", validate(pending + "\n" + rows[-1]))
+            for marker in ("CLOSED", "\ufeffCOMPLETE", "CLOSED\u00e9"):
+                self.assertIn("host status", validate(pending.replace("Review", marker, 1)))
+            self.assertIn("host status", validate(pending.replace("Pending", "COMPLETE later", 1)))
+            self.assertIn("assignment link", validate(pending.replace("SC01_claims.md", "SC02_startup.md", 1)))
+            for key, name in (("SC01", "residual_software_audit.md"), ("P6a", "P6.md"), ("P8c", "P8.md")):
+                report = reports / name
+                link = f"[evidence](../../reports/{name}#{key.lower()})"
+                done = re.sub(r"^(\| " + key + r" \| [^|]+ \| ).*$", r"\g<1>COMPLETE | " + link + " |",
+                              pending, flags=re.M)
+                self.assertIn("own linked report section", validate(done))
+                for body in (f"## {key}\n\n## Next\nOther work", f"```\n## {key}\nExample\n```",
+                             f"## {key}\n\n  ## Next\nOther work", f"## {key}\n### Empty",
+                             f"## {key} `example`\nOther work", f"## {key}\n# New\nOther work"):
+                    report.write_text(body, encoding="utf-8")
+                    self.assertIn("own linked report section", validate(done))
+                report.write_text(f"## {key}\n\nReviewed host evidence.\n", encoding="utf-8")
+                self.assertIn("own linked report section", validate(done.replace("#" + key.lower(), "#other")))
+                self.assertEqual(validate(done), "")
+                self.assertTrue(CHECKER.completion_errors(driver, key[:2], link))
+            stage = queue / "SC03_recovery.md"
+            original = stage.read_text(encoding="utf-8")
+            stage.write_text(original.replace("## Exit", "## End"), encoding="utf-8")
+            self.assertIn("Evidence, Work and Exit", validate(pending))
+            stage.write_text(original, encoding="utf-8")
+            parent = driver / "P6_homing_io.md"
+            parent.write_text("", encoding="utf-8")
+            self.assertIn("two-way driver assignment", validate(pending))
 
     def test_driver_order_and_coverage(self):
         plan = json.loads(SEQUENCE.read_text(encoding="utf-8"))
