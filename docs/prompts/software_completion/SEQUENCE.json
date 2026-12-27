@@ -95,12 +95,22 @@
       ]
     },
     {
+      "id": "P8a1",
+      "file": "P8a1_guard.md",
+      "title": "P8a1 Guard the installed consumer against missed faults",
+      "kind": "work",
+      "depends_on": [
+        "P8a"
+      ]
+    },
+    {
       "id": "P8b",
       "file": "P8b_integration.md",
       "title": "P8b Exercise explicit two-axis operation and loss",
       "kind": "work",
       "depends_on": [
         "P8a",
+        "P8a1",
         "SC03"
       ]
     },
@@ -114,6 +124,15 @@
       ]
     },
     {
+      "id": "SC05a",
+      "file": "SC05a_settlement.md",
+      "title": "SC05a Preserve soak results until settlement",
+      "kind": "work",
+      "depends_on": [
+        "SC05"
+      ]
+    },
+    {
       "id": "SC06",
       "file": "SC06_memory.md",
       "title": "SC06 Measure capacity and retained storage",
@@ -123,13 +142,24 @@
       ]
     },
     {
+      "id": "SC06a",
+      "file": "SC06a_storage.md",
+      "title": "SC06a Check axis placement and retained data",
+      "kind": "work",
+      "depends_on": [
+        "SC06"
+      ]
+    },
+    {
       "id": "SC07",
       "file": "SC07_timing.md",
       "title": "SC07 Measure service gaps and queue pressure",
       "kind": "work",
       "depends_on": [
         "SC05",
-        "SC06"
+        "SC05a",
+        "SC06",
+        "SC06a"
       ]
     },
     {

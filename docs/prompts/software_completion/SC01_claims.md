@@ -28,7 +28,10 @@ locate claims. Do not reopen unrelated product plans.
    without losing IDs. Check S03, S61, C-10 and R-09 against their
    fixes. Recheck the S2 startup parsers, M15/S55, I02, S15, S50/S51,
    S31/S32/S74 and B04/B05 against the residual report. Check the
-   additional cases named in the [stage list](PROGRESS.md).
+   additional cases named in the [stage list](PROGRESS.md), including
+   [the preparation checks](../../reports/residual_software_audit.md#preparation-checks).
+   Check the baseline and method before reusing a reproduction. Separate
+   host counterexamples from cases identified through inspection alone.
 3. Confirm the [P6 allocation](../../reports/P7_io.md), the existing
    P8 exports and the separation between missing host work and live
    tests. Track S62 from the old workload through the current refresh

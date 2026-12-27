@@ -130,14 +130,25 @@ until an explicit acquisition command. There is no retry or automatic recovery.
 | `y`, `z` / `--command marker1`, `marker2` | PONG `pdo=8`: one explicit drain marker read on node 1 or 2 through `admitDrainMarker` (policy form), for a route that no owner resync step reopens (after a boot-up, including one after `N<node>,r` or `N<node>,c`, a best-effort stop, a client abort, or an owner marker that failed); `MARKER admitted`, then `MARKER node=N ... reopened=` after its terminal, released at once. Until then a route on that node is refused `reason=unresolved` before it opens a session or sends anything. A route session left open across the reopening is refused `reason=reservation` until `x`; with no session open, the next route needs no `x`. Refused while a console operation, capture, trial, D/K/H record, soak or NMT result is held |
 | `f` / `--command mixed-frames` | Prompt 63 item 6 ([`MixedFrames`](MixedFrames.h)): five reviewed non-CANopen frames on the CANopen fixture, 29-bit `0x18040601` and 11-bit `0x680`, `0x681`, `0x682` and `0x6DF`, each DLC 8 with payload `40 00 10 00 00 00 00 00`, sent once in order through one shared raw domain (`CanBusOwner::activateRawDomain`) with no retry. `MIXED begin`, owner, TWAI and node counters before and after (`MIXED counters`, `MIXED bus`, `MIXED node=`), one `MIXED frame=` line per frame with its owner result and SDK boundary record, a 200 ms `MIXED window` after each, the received frames listed (`MIXED rx`), then `MIXED end verdict=observed\|incomplete`: an observation, never a qualification. The run releases its results and deactivates the domain before the end line; a result still held is released later and reported once with `MIXED released`, and `f` answers `held` until then. Until `MIXED end` only `p`, `s` and `L` are served (`MIXED_ACTIVE refused`). `MIXED refused reason=...; nothing sent` while other bench work, a record, watch, console axis or request is in flight, without both fixture routes, when CANopen configuration claims a planned identifier, when the owner refuses the domain, or (`memory`) when the run's internal-heap block (5728 bytes on the S2, allocated at `f` and freed after the run, so no static RAM) does not fit |
 
-While a soak runs, only `p`, `s`, `X` and a `P` watch line are served; anything else answers
-`SOAK_REFUSED reason=active` (an `N`, `R`, `W` or `E` line: `PDO_LINE refused reason=active`). While a route's record is held, only `p`, `s`, `d`, `r` and `A`
+The following restrictions apply to bench commands. The shared `@` console
+has its own result storage. It can still serve local queries and accept
+independent stop requests when their normal prerequisites hold. A stop
+request needs an eligible axis and its outcome must be checked separately.
+
+During a soak, `p`, `s`, `X` and the `P` watch have their usual roles.
+Check the [command handler](main/main.cpp) for each gate. `L` reads
+cached link data. `U` can arm one controller restart on TX expiry during
+the unplug watch. The `y`, `z` and `f` commands have their own refusals.
+The general soak gate reports `SOAK_REFUSED reason=active`. An `N`,
+`R`, `W` or `E` line can report `PDO_LINE refused reason=active`.
+
+At the route gate, while a record is held, only `p`, `s`, `d`, `r` and `A`
 are served; anything else answers `TRIAL_REFUSED reason=active`. While a capture collects, its record is held or its
 transmit gate stays closed, only `p`, `s`, `n`, `d`, `r` and `C0` are served; any other byte answers `CAP refused reason=active`
 (`held`, `closed`), any other line `PDO_LINE refused reason=capture`, and a soak or trial line `reason=capture`. While a
 `D`, `K` or `H` record runs or is held, every acquisition, NMT, route, soak and capture is refused (`PDO_LINE refused
-reason=active` for a line); `p`, `s`, `d`, `r`, a `P` watch and, once a scan has ended, `n` are served. A response that finds the console queue full waits in
-one retained buffer, and no further command is taken until it has gone. While the shared console retains an
+reason=active` for a line); `p`, `s`, `d`, `r`, a `P` watch and, once a scan has ended, `n` are served. A bench response that finds the console queue full waits in
+one retained buffer. The next bench command waits for that buffer. While the shared console retains an
 operation, traces or scans, every bench command that admits owner work is refused with reason `console` (below).
 
 ### PDO stream sessions

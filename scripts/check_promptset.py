@@ -196,11 +196,28 @@ SOFTWARE_INPUTS = {
     "SC01": (), "SC02": ("SC01",), "SC03": ("SC01",), "SC04": ("SC01",),
     "P6a": ("SC01",), "P6b": ("P6a", "SC03"), "P6c": ("P6b",), "P6d": ("SC01",),
     "P6e": ("P6a", "P6b", "P6c", "P6d"),
-    "P8a": ("SC01",), "P8b": ("P8a", "SC03"),
-    "SC05": ("SC03",), "SC06": ("SC01",), "SC07": ("SC05", "SC06"),
+    "P8a": ("SC01",), "P8a1": ("P8a",), "P8b": ("P8a", "P8a1", "SC03"),
+    "SC05": ("SC03",), "SC05a": ("SC05",),
+    "SC06": ("SC01",), "SC06a": ("SC06",),
+    "SC07": ("SC05", "SC05a", "SC06", "SC06a"),
     "SC08": ("SC02", "SC04", "P6e", "P8b", "SC07"),
     "P8c": ("P8a", "P8b", "P6e", "SC08"),
 }
+
+
+def runner_progress_errors(text, states):
+    """Compare AgentCore's completion hints with the states of the assignments it can load."""
+    # sets.js marked() reads every pipe row, including unrelated tables.
+    # Its first plain .md link wins, and any cell can mark that file done.
+    marked = set()
+    for line in text.replace("\ufeff", " ").split("\n"):
+        if not line.lstrip().startswith("|"):
+            continue
+        link = re.search(r"\]\(([^)\s]+\.md)\)", line)
+        if link and any(re.match(r"^(?:COMPLETE|CLOSED)\b", cell.strip(), re.ASCII) for cell in line.split("|")):
+            marked.add(link[1].split("/")[-1])
+    return [name + ": AgentCore completion hint disagrees with progress"
+            for name, state in states.items() if (name in marked) != (state == "COMPLETE")]
 
 
 def has_stage_evidence(text, key):
@@ -243,12 +260,14 @@ def software_queue_errors(folder, plan):
     expected_files = {"README.md", "PROGRESS.md"}
     parents = {"P6": "P6_homing_io.md", "P8": "P8_handoff.md"}
     inputs = {}
+    states = {}
     for item, (key, link, state, evidence) in zip(items, rows):
         name, title = item.get("file"), item.get("title")
         if not isinstance(name, str) or not re.fullmatch(key + r"_[a-z0-9_]+\.md", name):
             errors.append(key + ": invalid host filename")
             continue
         expected_files.add(name)
+        states[name] = state
         kind = "audit" if key in {"SC01", "P6e", "SC08"} else "work"
         if item.get("archived", False) is not False or item.get("kind") != kind:
             errors.append(key + ": keep the host stage selectable with kind " + kind)
@@ -291,6 +310,7 @@ def software_queue_errors(folder, plan):
         errors.append("Software queue: audit all work before the candidate handoff")
     if {p.name for p in folder.glob("*.md")} != expected_files:
         errors.append("Software queue: Markdown files must match the manifest and both indexes")
+    errors.extend(runner_progress_errors(table, states))
     return errors
 
 
@@ -637,7 +657,8 @@ def main():
     software = prompts / "software_completion"
     plan = read_json(software / "SEQUENCE.json")
     errors.extend(software_queue_errors(software, plan))
-    counts["software_stages"] = len(SOFTWARE_INPUTS)
+    stages = plan.get("prompts") if isinstance(plan, dict) else None
+    counts["software_stages"] = len(stages) if isinstance(stages, list) else 0
     for page in ("README.md", "PROGRESS.md"):
         path = prompts / page
         content = path.read_text(encoding="utf-8") if path.is_file() else ""
@@ -662,6 +683,7 @@ def main():
             driver_docs | {Path(item.get("file", "")).name for item in packages},
             "Driver Markdown must match SEQUENCE.json plus README.md and PROGRESS.md")
     owned = set()
+    driver_states = {}
     for item in packages:
         key = item.get("id", "")
         name = item.get("file", "")
@@ -674,6 +696,8 @@ def main():
         work, origin, fixture = index.get(key, ("", "", ""))
         assignment, state, evidence = progress.get(key, ("", "", ""))
         errors.extend(driver_queue_errors(driver, item, state, evidence))
+        if item.get("archived") is not True:
+            driver_states[name] = state
         require("](" + Path(name).name + ")" in work and "](" + name + ")" in assignment,
                 key + ": driver index and progress must link the assigned file")
         require(origin == ", ".join(map(str, sources)), key + ": v2 source mapping differs")
@@ -689,6 +713,8 @@ def main():
                 key + ": missing session instructions or progress link")
         for heading in ("Evidence", "Work", "Exit"):
             require("## " + heading in body.splitlines(), key + ": missing " + heading)
+    if (driver / "PROGRESS.md").is_file():
+        errors.extend(runner_progress_errors((driver / "PROGRESS.md").read_text(encoding="utf-8"), driver_states))
     require(owned | set(optional) == set(superseded), "Every superseded prompt needs a destination")
     require(set(optional) - owned == {67, 76, 78}, "Keep platform-only work outside the driver")
     history = table(archive / "README.md", "archive", ids, 6)

@@ -135,7 +135,7 @@ class PromptSequenceTests(unittest.TestCase):
         self.assertEqual(result["counts"]["archived_stages"], 78)
         self.assertEqual(result["counts"]["superseded_stages"], 21)
         self.assertEqual(result["counts"]["driver_packages"], 7)
-        self.assertEqual(result["counts"]["software_stages"], 16)
+        self.assertEqual(result["counts"]["software_stages"], 19)
         # Family reference packs added on 2026-11-19 (docs/reference/<pack>/SOURCES.json), plus
         # the two canopen_supervision records added on 2026-12-15.
         self.assertEqual(result["counts"]["hashed_artifacts"], 340)
@@ -326,6 +326,7 @@ class PromptSequenceTests(unittest.TestCase):
         plan = json.loads(manifest.read_text(encoding="utf-8"))
         plan["prompts"][0], plan["prompts"][1] = plan["prompts"][1], plan["prompts"][0]
         self.assert_rejected({manifest: json.dumps(plan)}, "all host stages in execution order")
+        self.assert_rejected({manifest: "[]"}, "all host stages in execution order")
 
     def test_software_stage_selection_and_audit_inputs(self):
         plan = json.loads((SOFTWARE / "SEQUENCE.json").read_text(encoding="utf-8"))
@@ -342,8 +343,13 @@ class PromptSequenceTests(unittest.TestCase):
                 ("SC04", {"depends_on": ["SC01", "SC01"]}, "distinct earlier"),
                 ("P6b", {"depends_on": ["P6a"]}, "required direct inputs"),
                 ("P6c", {"depends_on": ["SC01"]}, "required direct inputs"),
-                ("P8b", {"depends_on": ["P8a"]}, "required direct inputs"),
+                ("P8a1", {"depends_on": ["SC01"]}, "required direct inputs"),
+                ("P8b", {"depends_on": ["P8a", "SC03"]}, "required direct inputs"),
+                ("P8b", {"depends_on": ["P8a", "P8a1"]}, "required direct inputs"),
                 ("SC05", {"depends_on": ["SC01"]}, "required direct inputs"),
+                ("SC05a", {"depends_on": ["SC03"]}, "required direct inputs"),
+                ("SC06a", {"depends_on": ["SC01"]}, "required direct inputs"),
+                ("SC07", {"depends_on": ["SC05", "SC06"]}, "required direct inputs"),
                 ("SC08", {"depends_on": ["P8b"]}, "audit all work"),
                 ("P8c", {"depends_on": ["P8b"]}, "audit all work")):
             with self.subTest(key=key, edit=edit):
@@ -379,7 +385,9 @@ class PromptSequenceTests(unittest.TestCase):
                 self.assertIn("host status", validate(pending.replace("Review", marker, 1)))
             self.assertIn("host status", validate(pending.replace("Pending", "COMPLETE later", 1)))
             self.assertIn("assignment link", validate(pending.replace("SC01_claims.md", "SC02_startup.md", 1)))
-            for key, name in (("SC01", "residual_software_audit.md"), ("P6a", "P6.md"), ("P8c", "P8.md")):
+            for item in plan["prompts"]:
+                key = item["id"]
+                name = "residual_software_audit.md" if key.startswith("SC") else key[:2] + ".md"
                 report = reports / name
                 link = f"[evidence](../../reports/{name}#{key.lower()})"
                 done = re.sub(r"^(\| " + key + r" \| [^|]+ \| ).*$", r"\g<1>COMPLETE | " + link + " |",
@@ -426,6 +434,20 @@ class PromptSequenceTests(unittest.TestCase):
         first["file"] = filename
         first["archived"] = True
         self.assert_rejected({SEQUENCE: json.dumps(plan)}, "P2: keep every driver assignment selectable")
+
+    def test_driver_progress_cannot_hide_work_from_agentcore(self):
+        path = SEQUENCE.parent / "PROGRESS.md"
+        original = path.read_text(encoding="utf-8")
+        # Use a fixed open state so the test still works once P6 is qualified.
+        partial = re.sub(r"^(\| P6 \| [^|]+ \| ).*$", r"\g<1>Partial | Review |", original, flags=re.M)
+        for body in (partial.replace("Partial | Review |", "Partial | CLOSED host check. |"),
+                     partial.replace("| P7 | [", "| P7 | [Homing](P6_homing_io.md) [", 1),
+                     partial + "\n| Host | [P6](P6_homing_io.md) | COMPLETE | Host subset |"):
+            self.assert_rejected({path: body}, "P6_homing_io.md: AgentCore completion hint")
+        marked = "| P6 | [Homing](P6_homing_io.md) | COMPLETE | Report |"
+        states = {"P6_homing_io.md": "COMPLETE"}
+        self.assertFalse(CHECKER.runner_progress_errors(marked, states))
+        self.assertTrue(CHECKER.runner_progress_errors(marked.replace("[Homing]", "[Other](P7.md) [Homing]"), states))
 
     def test_only_accepted_p1_can_leave_the_agentcore_queue(self):
         plan = json.loads(SEQUENCE.read_text(encoding="utf-8"))

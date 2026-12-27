@@ -11,6 +11,7 @@ time. Keep the results in the corresponding sections of `docs/reports/P8.md`.
 | Host stage | Result consumed by P8 |
 | --- | --- |
 | [P8a](../software_completion/P8a_consumers.md) | Isolated native and ESP-IDF examples, passive startup and opt-in mode read |
+| [P8a1](../software_completion/P8a1_guard.md) | Installed consumer refusal on unhandled or ambiguous emergency events, including deferred submission |
 | [P8b](../software_completion/P8b_integration.md) | Guarded two-axis application, installed host regression and compile-only image |
 | [P8c](../software_completion/P8c_handoff.md) | Integration guide, exclusions and candidate checks after the independent review |
 
@@ -33,8 +34,9 @@ synthetic motion prerequisites. The [bus consumer](../../../test/bus_consumer/Ca
 expects `prepareEnable` to return `UNSUPPORTED`. The separate
 [I02 regression](../../reports/residual_software_audit.md#installed-consumer--i02)
 already exercises the [relocated TWAI consumer](../../../test/bus_consumer/Motion.cpp)
-with one simulated moving axis and a peer. It covers the host checks below.
-Verify them against the current tree and extend uncovered paths in the
+with one simulated moving axis and a peer. The single-EMCY case missed a
+[fault followed by a zero code](../../reports/residual_software_audit.md#preparation-checks).
+Verify P8a1's results against the current tree and cover both guards in the
 shipping example. Keep the existing bench image and the isolated consumer
 distinct in the evidence. Reuse their public calls and
 the [result contract](../../../include/MotorControlCAN/AxisSession.h).
@@ -53,7 +55,11 @@ Keep test control, clocks and hardware configuration outside the installed core.
    and standstill. Use only qualified starting states and ranges with an
    independent cutoff, shaft witnesses and separate travel and time bounds.
    Exercise explicit enable, one finite move, bounded velocity, stop and
-   release through the installed API. Check physical behavior and both
+   release through the installed API in separately qualified scenarios.
+   Do not chain a mode 1 enable into the [P2 velocity case](../../reports/P2.md#host-admission-and-independent-review).
+   Require a separate authorized mode transition where needed, reacquire
+   all prerequisites and keep an unsupported start inhibited.
+   Check physical behavior and both
    axes independently. Demonstrate two-drive use within measured limits.
    Link the P1–P6 examples for commissioning and special procedures.
 3. Exercise one bounded loss or reboot case. Verify invalidation, retained
@@ -79,6 +85,12 @@ Keep test control, clocks and hardware configuration outside the installed core.
    of this package.
 
 ### Consumer checks
+
+Test the fault followed by a zero-code EMCY on one axis in a single
+receive pass, both before handoff and during deferral. Preserve peer
+service and independent best-effort stop handling. On reconnect require
+independent physical identification if the two drives present the same
+identity. Keep an ambiguous PDO unqualified across route reuse.
 
 Keep these cases exercised by the installed consumer. The
 [package test](../../../test/bus_package.py) builds and runs them as part

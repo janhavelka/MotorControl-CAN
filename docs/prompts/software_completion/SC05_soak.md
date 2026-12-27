@@ -10,11 +10,9 @@ Read the [audit](../../reports/residual_software_audit.md), its
 [grant check](../../reports/residual_software_audit.md#bench-grants),
 [prompt 66](../../reports/prompt_66.md) and
 [the original findings](../../audit/2026-12-26_finding_review.md).
-S13 concerns unexpected PDOs even when uploads succeeded. For S29 the
-bench records, the console's commissioning helper and the soak share
-the arena. The console reserves its own result storage. Conflicting
-work must wait for release. Local inspection and the independent stop
-path remain available. S15's fixed grant range was corrected.
+S13 concerns unexpected PDOs even when uploads succeeded. S15's fixed
+grant range was corrected. [SC05a](SC05a_settlement.md) owns S29,
+admission conflicts and retention through settlement.
 
 ## Work
 
@@ -30,11 +28,19 @@ path remain available. S15's fixed grant range was corrected.
    counter alone cannot classify a frame. If the image cannot establish
    the declaration, reject that workload explicitly and test the exclusion.
    Never hide a gap, infer uninterrupted operation or consume a second RX stream.
-3. Exercise the [actual soak admission path](../../../examples/s2_bench/main/main.cpp).
-   Test sequential use, refusal on conflicting wire work, held records,
-   reservations and a pinned helper, then recovery after explicit release.
-   Preserve held data, local queries and independent stops under pressure.
-   Check the earlier high-grant inventory followed by the one-shot map,
+3. Reproduce the [frozen dump failure](../../reports/residual_software_audit.md#preparation-checks)
+   through the existing [soak rig](../../../test/soak_test.cpp). Fix
+   `formatDump` so it never prints beyond the range frozen for this dump.
+   Test no overwrite, partial loss, exact exhaustion and full overwrite
+   before the abandonment deadline. Count each missing entry once.
+   Check emitted indices, exactly one end record, loss counters and the
+   parsed transcript. Repeat with abandonment during a blocked output.
+4. At trial start compare an empty tap with a queued pretrial submission,
+   including `FAILED_UNSENT`. Check retained owner diagnostics and network
+   observations separately. Determine whether `copySubmission` can charge
+   earlier traffic to this trial. Fix any confirmed misattribution without
+   silently losing history or changing ordinary receive dispatch.
+5. Check the earlier high-grant inventory followed by the one-shot map,
    range exhaustion and ordinary typed identity. Preserve one-shot and
    restoration obligations. Use simulated transfers only.
 
@@ -45,5 +51,5 @@ Run CTest cases `soak`, `soak_n3`, `soak_transcript`, `s2_soak_transcript`,
 and `device_evidence` on the default host build. Include both transcript
 tests in the same selection. Record the workload, expected counts, actual
 losses, exclusions and pending attended map restoration under `## SC05` in
-the audit. Supply SC07 a reproducible load. Update [progress](PROGRESS.md)
+the audit. Supply SC05a and SC07 a reproducible load. Update [progress](PROGRESS.md)
 and stop.

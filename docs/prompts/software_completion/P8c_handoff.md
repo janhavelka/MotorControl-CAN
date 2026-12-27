@@ -19,9 +19,11 @@ separate. A consumer regression cannot certify an installation.
 ## Work
 
 1. Prepare one short guide for a firmware developer. Link it from the
-   public README. Verify the link in the exported ZIPs with the
-   [package test](../../../test/package_test.py). Use a shipped guide
-   or a repository URL, or update the export inventory and tests together.
+   public README. The [package test](../../../test/package_test.py)
+   checks local archive paths. If shipping a new guide update the inventory
+   and tests together. For a repository URL separately check the tracked
+   path and section, the exported README text and the link after push.
+   Check the distinct core and bus READMEs where each link appears.
    Give exact build and run steps for the relocated native
    example and compile-only IDF images, required packages and SDK, board
    inputs and the passive default. Test the steps in a fresh directory.
@@ -37,14 +39,15 @@ separate. A consumer regression cannot certify an installation.
 3. Check what changed since independent review. Resolve reproducible
    regressions and repeat affected checks and review. For the attended
    parent, list missing fixture evidence for both drives, the short
-   enable, move, velocity, stop and release sequence, one interrupted
+   enable, move, velocity, stop and release cases with their own
+   starting states and mode prerequisites, one interrupted
    case and final restoration. Include any unverified no-traffic claim.
    Retain uncertainty and name the next measurement for each open case.
 
 ## Exit
 
 Run all seven named [P8 tests](../driver/P8_handoff.md#exit) and the
-P8a and P8b regressions. Use the [workflow](../../../.github/workflows/verify.yml)
+P8a, [P8a1](P8a1_guard.md) and P8b regressions. Use the [workflow](../../../.github/workflows/verify.yml)
 and [verification guide](../../verification.md) for the applicable SDK
 gates. The full verifier runs the package test separately from CTest.
 

@@ -5,13 +5,20 @@
 For the current host pass choose **`docs/prompts/software_completion`**
 in AgentCore 0.8.1. Use [the manifest](software_completion/SEQUENCE.json)
 and [progress](software_completion/PROGRESS.md). Start with SC01 on a
-fresh queue. Read [the stage rules](software_completion/README.md) on
+fresh queue. Select **Only the next prompt** for SC01 alone.
+**Choose prompts** initially selects every open prompt. Clear unrelated
+selections and confirm the displayed paths before starting.
+Read [the stage rules](software_completion/README.md) on
 every work or review turn. Keep the driver queue and scheduled wrapper
 stopped. The [runner rules](#agentcore-in-vs-code) below also apply to
 this folder, including the temporary remote CI deferral. In 0.8.1
 the local marker for `docs/prompts/driver` does not apply to the
 software folder. Follow the project deferral explicitly while the
 workflow is disabled. Neither queue may enable or dispatch disabled CI.
+Verify which extension version VS Code has registered. A retained 0.8.1
+folder can pass the loader check while the editor registers 0.9.0.
+Use the project version for unattended work. A direct session can run
+one assignment while the extension version is being reconciled.
 
 For one direct implementation session use this assignment, replacing
 SC01 with the chosen stage ID on later turns.

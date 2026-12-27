@@ -1,7 +1,9 @@
 # SC07 Measure service gaps and queue pressure
 
 Follow the [queue](README.md) and [common rules](../COMMON.md). Use the
-workload from SC05 and capacity settings from SC06. Work only with host
+workload from SC05, the [SC05a settlement checks](SC05a_settlement.md),
+capacity settings from SC06 and [SC06a placement results](SC06a_storage.md).
+Work only with host
 fakes, compile outputs and retained captures.
 
 ## Evidence

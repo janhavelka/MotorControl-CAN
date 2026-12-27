@@ -31,6 +31,11 @@ revision. A new compile cannot update an old physical observation.
    refusal. Reuse earlier passing tests where the composition is covered.
    Distinguish stale evidence from a current-generation observation with
    the same timestamp.
+   Recheck [the preparation cases](../../reports/residual_software_audit.md#preparation-checks)
+   on the combined revision. Include a reconnect with indistinguishable
+   identities, two EMCYs before promotion, overwritten trace output and
+   a restart request before the earlier trial has settled. Match each
+   stack claim to the actual build capacity and entry points measured.
 3. Reproduce each proposed defect on the candidate. Correct confirmed
    in-scope defects with focused regression tests and rerun the affected
    gates. Record rejected or narrowed claims with the contradicting

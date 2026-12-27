@@ -29,7 +29,9 @@ a failing scenario or an explicit finding of no defect. Resolve disputes
 against actual code, tests and primary evidence.
 
 Maintain docs/prompts/software_completion as the host queue. Reconcile
-SC01–SC04, P6a–P6e, P8a–P8b, SC05–SC08 and P8c in that order. Add missing
+SC01–SC04, P6a–P6e, P8a, P8a1, P8b, SC05, SC05a, SC06, SC06a, SC07,
+SC08 and P8c in that order. Review each new reproduction under
+“Preparation checks” in the central audit before handoff. Add missing
 assignments for confirmed unowned work. Split oversized work by observable
 result. Correct incomplete, duplicated or misleading instructions in
 both queues. For each stage identify inputs, ownership, exclusions,

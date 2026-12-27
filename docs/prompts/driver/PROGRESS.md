@@ -23,7 +23,7 @@ retires the host assignment while the physical evidence remains open.
 
 Use the [software completion queue](../software_completion/PROGRESS.md)
 for the new host pass. Begin with [SC01](../software_completion/SC01_claims.md).
-Track P6a–P6e and P8a–P8c there as separate host assignments. The table
+Track P6a–P6e and P8a, P8a1, P8b and P8c there as host assignments. The table
 below retains the physical and CI requirements of the full packages.
 
 The [residual software audit](../../reports/residual_software_audit.md)
@@ -73,7 +73,9 @@ An unavailable switch fixture or bus recorder affects only the dependent tests.
 Use the [coverage guide](../../coverage.md), [backlog](../../backlog.md) and
 [roadmap](../../roadmap.md) for cross-cutting issues. Update the linked evidence
 when a result changes. Use `COMPLETE` only with links to the package report and the bench evidence.
-AgentCore reads this exact uppercase state when it has no review commit.
+Keep the assignment link first. Without a review commit, AgentCore uses
+the first plain `.md` link on a table row if any cell starts with
+`COMPLETE` or `CLOSED`. Reserve completion markers for the state column.
 
 ## Source checks at the driver handoff
 

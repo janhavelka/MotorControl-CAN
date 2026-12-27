@@ -7,10 +7,12 @@ Do not open a port, flash, move a shaft or provoke a physical fault.
 
 ## Evidence
 
-Verify the isolated exports from [P8a](P8a_consumers.md) and the
+Verify the isolated exports from [P8a](P8a_consumers.md), the installed
+[fault guard](P8a1_guard.md) from P8a1 and the
 recovery contract from [SC03](SC03_recovery.md). Review
 [P1](../../reports/P1.md), [P2](../../reports/P2.md),
-[P5](../../reports/P5.md) and the applicable
+[P4](../../reports/P4.md), [P5](../../reports/P5.md),
+[P7 identity evidence](../../reports/P7.md#identity-and-fixture) and the applicable
 [limit checks](P6b_limits.md). Inherited hardware gaps still apply.
 
 Read [I02](../../reports/residual_software_audit.md#installed-consumer--i02),
@@ -29,12 +31,21 @@ prerequisites, fabricated responses and test-only setup out of firmware.
    Keep startup passive and requests explicit. Use one receiver for both
    drives and keep heartbeat, PDO and EMCY dispatch running during SDO
    transfers. Preserve the minimal mode-read example.
+   Verify object placement, the linked map and stack budget of this image.
+   The probe and bench stack checks do not cover the new entry point.
+   Identify any remaining stack and heap measurements under load.
 2. Check both axes as the selected target and as the peer. Demonstrate
    explicit enable, a finite move, bounded velocity, stop and release in
    separately admitted scenarios. Test missing or stale prerequisites
    and unsupported operations before transmission. Where actual evidence
    is absent, keep the firmware path closed and record the precise missing
    input. Never substitute a test record, implicit enable or mode switch.
+   Apply `checkRecordEnable`, `checkRecordMove` and the applicable
+   [velocity check](../../reports/P2.md#host-admission-and-independent-review)
+   before ordinary motion. The common profile alone cannot enforce the
+   application record. Test a broad synthetic record with wrong duration,
+   missing CONTROL and stale `2201` reservation evidence. Require zero
+   motion downloads and no fallback to experiment permissions.
 3. Use the [parent consumer checks](../driver/P8_handoff.md#consumer-checks)
    on the example's own path. Require binding and exact transfer ownership
    before preflight. Recheck the board interlock at deferred submission.
@@ -42,6 +53,7 @@ prerequisites, fabricated responses and test-only setup out of firmware.
    request identities and separate motion and stop results. Copy borrowed
    evidence before reuse. Preserve the distinction between proved unsent
    and an unconfirmed possible write.
+   Repeat P8a1's paired EMCYs on the example's own path at both boundaries.
 4. Inject a lost reply and a reboot or binding change. Show that prior
    state, limits and reference cannot authorize new motion. After explicit
    resynchronization, use SC03's checks to reacquire the current identity,
@@ -50,7 +62,12 @@ prerequisites, fabricated responses and test-only setup out of firmware.
    Preserve the original uncertainty. Exercise missing and failed refreshes
    with no download, replay, implicit re-enable or fault clear. Keep
    identical late replies subject to the documented route reuse premises.
-   Check Q20 one-use upload permissions and refusal without them.
+   Test swapped specimens with equal identities. Require independent
+   binding evidence before motion. A fresh epoch cannot identify a
+   physical axis or qualify delayed same-ID, same-length PDOs.
+   Exercise Q20 at the application boundary even on a confirmed channel.
+   Refuse unreviewed `2400` and `607D` uploads before sending. Keep each
+   required permission single-use and separate from ordinary identity reads.
    The I02 fake returns the requested width. Compare the explicit
    [specimen options](../../../examples/s2_bench/BenchRoute.cpp) for
    identity U8 and `607D` count U16 with the
@@ -62,7 +79,7 @@ prerequisites, fabricated responses and test-only setup out of firmware.
 
 Register new host cases and the isolated image build in the existing
 gates. Run `common_axis_session`, `lichuan_axis_profile`, `move_relative`,
-`motion_limits`, `twai_adapter`, `twai_driver`, `can_bus_recovery` and
+`motion_limits`, `record_checks`, `twai_adapter`, `twai_driver`, `can_bus_recovery` and
 `sdo_reconciliation` in the configured CTest build, plus new cases.
 Run the following checks and identify which artifacts cover the example.
 

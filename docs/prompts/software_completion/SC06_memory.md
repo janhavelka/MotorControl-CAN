@@ -13,6 +13,9 @@ Read the [audit](../../reports/residual_software_audit.md),
 B04 and B05 measure nested allocations. A smaller route count reduces
 capacity. For B06 and S65 two stationary witnesses fit while checked
 startup attached one axis. Neither result defines a board maximum.
+The [preparation check](../../reports/residual_software_audit.md#preparation-checks)
+found different S2 and S3 channel counts in the firmware databases.
+[SC06a](SC06a_storage.md) owns placement, lifetimes and possible layout changes.
 
 ## Work
 
@@ -22,30 +25,29 @@ startup attached one axis. Neither result defines a board maximum.
    `PdoRoute`, `PdoRecord`, `ReadContext`, `ReadValue`, `ReadProvenance`,
    `ReadTarget` and `Binding`. Extend existing size reporting if needed.
    Separate nested bytes, shared arena storage and concurrent allocations.
-2. Trace the [bench allocation plan](../../../examples/s2_bench/main/main.cpp).
-   Test ordinary allocation refusal with the first axis still attached.
-   Separately test explicit selection under memory pressure in
-   [BenchConsole](../../../examples/s2_bench/BenchConsole.cpp). Only an
-   idle startup axis can yield its storage. Verify a visible detachment
-   if replacement then fails. Preserve pending events, stop capacity and
-   unread results, including a result that prevents transfer. Reuse
-   [trace lifetime tests](../../../test/can_bus_health_test.cpp) and
-   [stale field tests](../../../test/drive_state_test.cpp).
-3. Compare a smaller representation only where a concrete redundancy
-   survives the lifetime review. Keep it only with measured savings at
-   equal capacity, preserved layout contracts and passing consumer tests.
-   Otherwise document the retention decision. Do not trade away provenance,
-   shrink queues or assume PSRAM. Distinguish total free memory, largest
-   block, stack high-water and static size.
+2. Correct [the stack checker](../../../scripts/check_stack.py). Resolve
+   `MOTORCONTROLCAN_SDO_CHANNELS` and `MOTORCONTROLCAN_PDO_ROUTES` for
+   each image from its actual owner and adapter compile commands. Check
+   consistency across consumers. Account for optional `OWNER_REQUESTS`,
+   `OWNER_PRODUCERS` and `DISCOVERY_TARGETS` overrides from
+   [capacity.cmake](../../../adapters/canopennode/capacity.cmake)
+   or reject the unsupported layout explicitly. Pass the target's capacity to both
+   `compile_unit` and `context_sizes`. Report effective flags for each
+   target and distinguish the SDK language mode from the C++11 probe.
+   Label standalone estimates without an image database explicitly.
+3. Test distinct images in the same invocation, reversed order, mismatched
+   units and missing evidence. Reject ambiguous image comparisons. Check
+   compiled sizes against an independent probe at the same capacity.
+   Preserve strict frame, call-chain, source and drift checks. Investigate
+   any newly exposed limit failure. Never relax budgets to get a pass.
 
 ## Exit
 
 Run `capacity`, all registered channel variants, `capacity_mismatch`,
-`axis_storage`, `storage_placement`, `can_bus_health`, `drive_state`,
-`bench_console` and `stack_check_contract` through CTest. Follow the
+`stack_check_contract` and `firmware_build_contract` through CTest. Follow the
 [firmware gates](../../verification.md#firmware-compile-gates) for S2
 and S3 and the [workflow](../../../.github/workflows/verify.yml) for
 strict stack checks with both compilation databases. Record the commands,
 comparison, limits of static analysis and outstanding loaded measurements
-under `## SC06` in the audit. Give SC07 the image and capacity settings.
+under `## SC06` in the audit. Give SC06a and SC07 the image and capacity settings.
 Update [progress](PROGRESS.md) and stop.

@@ -40,8 +40,8 @@ a package. A package can still be Partial or Blocked.
 | --- | --- |
 | SC01–SC04 | Review prior claims, reproduce disputed behavior and close supported gaps in diagnostics, explicit recovery and stop handling. The P5 contract owns invalidation and uncertainty. |
 | P6a–P6e | Run the [P6](../driver/P6_homing_io.md) host work in five stages. Keep switch evidence, polarity, home and drive enforcement distinct. |
-| P8a–P8b | Exercise the [P8](../driver/P8_handoff.md) exports and example only within the supported subset. Reuse the installed-package regression. |
-| SC05–SC07 | Check tooling, storage and timing. [Application and platform decisions](../optional/README.md) stay with their owners. No long soak or board qualification is required here. |
+| P8a, P8a1, P8b | Verify the exports, correct the installed consumer fault guard and check the [P8](../driver/P8_handoff.md) example within the supported subset. |
+| SC05, SC05a, SC06, SC06a, SC07 | Check trace accounting, trial settlement, capacity measurements, placement and timing. [Application and platform decisions](../optional/README.md) stay with their owners. No long soak or board qualification is required here. |
 | SC08, P8c | Independently review the integrated revision, then prepare the scoped handoff. Preserve release, physical and exact-commit CI gates. |
 
 Do not expand an example policy into a library default. Keep the installed
@@ -87,8 +87,9 @@ runner Git operations and the active selection untouched.
 
 With the runner stopped, the lead uses the [planning prompt](../SOFTWARE_COMPLETION.md)
 to update assignments where needed. A progress edit alone cannot requeue
-a completed path. The lead schedules a direct session for that rework or
-a new selectable assignment. Preserve the earlier evidence and record
+a completed path. For the same scope use **Choose prompts** to explicitly
+select that path again and deselect unrelated entries, or use a direct
+session. Add an assignment for distinct new work. Preserve the earlier evidence and record
 which findings it no longer covers. Recheck affected stages and their
 dependents before resuming the interrupted review.
 
@@ -101,9 +102,9 @@ and use lower-level headings for subsections.
 
 | IDs | Report in this repository |
 | --- | --- |
-| SC01–SC08 | [Residual software audit](../../reports/residual_software_audit.md) |
+| SC01–SC08 including SC05a and SC06a | [Residual software audit](../../reports/residual_software_audit.md) |
 | P6a–P6e | `docs/reports/P6.md` |
-| P8a–P8c | `docs/reports/P8.md` |
+| P8a, P8a1, P8b, P8c | `docs/reports/P8.md` |
 
 Create a missing package report during its first stage and link it from
 [driver progress](../driver/PROGRESS.md). Preserve prior evidence. Link
