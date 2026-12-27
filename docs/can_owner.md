@@ -81,6 +81,13 @@ retains `REFUSED`. An affirmative controller report takes precedence over
 a contradictory unsent flag. [Remote start withdrawal](sync.md#buffered-rpdo-starts-remain-gated)
 is a separate requirement that survives local retirement.
 
+`OwnerResources::rpdoPending` describes an unfinished request.
+`rpdoTxPending` covers the external handoff even after result release.
+`txExpired` includes expired RPDOs still awaiting local retirement.
+The owner checks a shared raw identifier plan against outstanding RPDOs
+at activation and checks new RPDOs against the active plan. The
+application still owns the inventory of other nodes' custom routes.
+
 Two channels for one physical peer are synthetic ownership contrasts, not a
 claim that Lichuan provides a second server. The retained
 [prompt-6 proof](../experiments/api_ownership/README.md) stays test-only; its

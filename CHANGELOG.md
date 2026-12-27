@@ -25,6 +25,11 @@ distinguishes host checks from physical observations.
   Possible delivery blocks SYNC until externally verified withdrawal.
   The CL86-C console still refuses synchronized starts. The offline device
   example now exercises delayed feedback across a remap.
+- The console retains the confirmed step, failed step and possible write
+  effects for RPDO configuration. The owner now reports outstanding RPDO
+  handoffs separately from unfinished requests, counts expired handoffs
+  and rejects overlapping raw CAN routes. Releasing a local trial result
+  cannot permit another trial or SYNC while the frame remains outstanding.
 
 - The portable core provides exact units, axis references, CANopen service
   values and typed Lichuan C operations. Conditional operations include

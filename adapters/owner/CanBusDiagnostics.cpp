@@ -383,6 +383,7 @@ OwnerResources CanBusOwner::resources() const noexcept {
     value.syncArmed = syncArmed_;
     value.syncConflict = syncConflict_;
     value.rpdoPending = rpdoOccupied_ && !rpdoTerminal_;
+    value.rpdoTxPending = rpdoExternal_.pending || rpdoExternal_.blocked;
     value.syncPending = syncOccupied_ && !syncTerminal_;
     value.syncRetained = syncOccupied_ && syncTerminal_;
     value.syncTxPending = syncExternal_.pending || syncExternal_.blocked;
@@ -396,7 +397,8 @@ OwnerResources CanBusOwner::resources() const noexcept {
     for (const ExternalTx& tx : external_)
         value.txExpired = uint8_t(value.txExpired + (tx.pending && tx.expired ? 1 : 0));
     value.txExpired = uint8_t(value.txExpired + (nmtExternal_.pending && nmtExternal_.expired ? 1 : 0) +
-                              (syncExternal_.pending && syncExternal_.expired ? 1 : 0));
+                              (syncExternal_.pending && syncExternal_.expired ? 1 : 0) +
+                              (rpdoExternal_.pending && rpdoExternal_.expired ? 1 : 0));
     return value;
 }
 } // namespace MotorControlCANOwner

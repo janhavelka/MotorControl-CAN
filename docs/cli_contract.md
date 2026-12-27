@@ -359,7 +359,16 @@ Prompt 61 RPDO setting and host RPDO send, through `ProbeCommissioning`:
 | `rpdo shutdown-map 4 cobid=ID event=1000 fixture=R firmware=R procedure=R authorization=R trial=R [TIMEOUT_MS]` | `prepareRpdoConfiguration` | [Isolated Shutdown trial](sync.md#shutdown-trial). Released CL86-C, type 1, 0x500 + node, 6040 only. Hold the confirmed result. |
 | `rpdo shutdown 4 trial=R released8050=R [TIMEOUT_MS]` | `sendShutdownTrial`, `prepareRpdoShutdownTrial` | One 0006 on that trial's Operational route. Supply the record of fresh post-map release and standstill. Wait for local TX. No stop, enable, start or automatic SYNC. |
 | `rpdo shutdown10 4 trial=R released8050=R [TIMEOUT_MS]` | `ProbeSync`, `sendShutdownTrial`, `requestOrdinaryRead` | [Ten-millisecond Shutdown check](sync.md#ten-millisecond-shutdown-check). Explicitly arm first. Ten confirmed SYNCs, disarm, one 0006, then a status read on local TX. One retained result. No start edge or later automatic SYNC. |
-| `rpdo send 1..4 0006\|000B [TIMEOUT_MS]` | `sendRpdo`, `prepareRpdoControlword`, `CanBusOwner::admitRpdo` | One frame on the stored COB-ID, length 2, the word little-endian. It is refused before TX unless the held setting of that number was confirmed controlword-only by readback on this binding and node epoch and its reservation is still current, so a boot-up after `rpdo configure` refuses it; the drive's own RPDO1 motion map is never used. The owner admits only an RPDO-range identifier with a matching length; until the SDK submission a boot-up or the cutoff withdraws the frame unsent. `LOCAL_TX_NOT_DRIVE_ACCEPTANCE` is controller evidence only, never drive acceptance. The frame is never repeated. `000B` is the trial's word; `0006`, by its generic CiA 402 meaning, disables (Shutdown) and is not a stop, and the drive's reaction is unmeasured. On any problem use the urgent SDO quick stop. |
+| `rpdo send 1..4 0006\|000B [TIMEOUT_MS]` | `sendRpdo`, `prepareRpdoControlword`, `CanBusOwner::admitRpdo` | One frame on the stored COB-ID, length 2, the word little-endian. It is refused before TX unless the held setting of that number was confirmed controlword-only by readback on this binding and node epoch and its reservation is still current, so a boot-up after `rpdo configure` refuses it; the drive's own RPDO1 motion map is never used. The owner admits only an RPDO-range identifier with a matching length; until the SDK submission a boot-up or the cutoff withdraws the frame unsent. `LOCAL_TX_NOT_DRIVE_ACCEPTANCE` is controller evidence only, never drive acceptance. The frame is never repeated. `000B` is the trial's word; `0006` requests Shutdown. Only the separate [type-1 trial](sync.md#shutdown-trial) observed a response on node 1. Do not rely on Shutdown for stopping motion. On any problem use the urgent SDO quick stop. |
+
+For an RPDO configuration terminal, `detail` retains the download
+acknowledgement mask. `confirmed_step` is the last download or matching
+verification read accepted in time. An acknowledgement processed at the
+deadline can still appear in the mask. `failed_step` identifies where the
+sequence failed. Both use one-based steps after the identifier sweep, with zero
+for none. `effects_possible` records whether a write could have left.
+A matched readback can therefore report possible effects with
+`uncertain:false`. Never replay an interrupted configuration automatically.
 
 Prompt 61 node setting, prepared by the console itself through `ProbeCommissioning`:
 
@@ -807,6 +816,9 @@ progress continues under output pressure. `sync inspect` is cached only;
 `sync disarm` withdraws local production using reserved control reply capacity
 and is not a motor stop. `sync resolve EVIDENCE_ID` explicitly records external
 exclusive-producer evidence after conflict and retirement, but does not rearm.
+An outstanding isolated RPDO transmission still prevents arming even after
+its result is released. Resolving a producer conflict cannot clear a possible
+buffered start. See [retirement evidence](sync.md#buffered-rpdo-starts-remain-gated).
 
 `sync timing` is another cached query. It reports the latest schedule's
 `generation`, `count`, `terminals`, `confirmed` and `handoffs`; `origin_us` and

@@ -500,7 +500,8 @@ struct OwnerResources {
     bool recoveryPending = false; ///< Explicit recovery awaiting its terminal.
     bool syncArmed = false; ///< Explicit production permission; recovery never restores it.
     bool syncConflict = false; ///< Foreign producer latch, cleared only by explicit resolution.
-    bool rpdoPending = false; ///< Single host RPDO awaits a terminal, including a pending TX report.
+    bool rpdoPending = false; ///< Single host RPDO awaits its first local terminal.
+    bool rpdoTxPending = false; ///< External RPDO handoff remains unretired, even after result release.
     bool syncPending = false; ///< Independent copied request awaits a terminal.
     bool syncRetained = false; ///< Independent terminal awaits release.
     bool syncTxPending = false; ///< Exact external SYNC handoff remains unretired.

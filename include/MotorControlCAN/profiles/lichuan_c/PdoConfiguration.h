@@ -296,7 +296,8 @@ Status getTpdo1Configuration(const Tpdo1ConfigurationContext& context,
                              Tpdo1EventTimerRaw& eventTimer) noexcept;
 // Prompt 61, decision 6: one explicit RPDO map and COB-ID setting on this engine. The EDS lists RPDO1..4
 // (1400..1403, 1600..1603, 0..4 entries; COB-ID defaults $NODEID+0x200/0x300/0x400/0x500, type 255, event
-// timer 1000); neither manual mentions them. The allowlist starts with a controlword-only map.
+// timer 1000). Both 86C manuals list mapping entries on PDF pages 15–16. Neither establishes
+// the active map or the receiver's response to a timer expiry.
 /** Controlword mapping: 6040:00, 16 bits (EDS U16). */
 constexpr uint32_t RPDO_CONTROLWORD_WORD = 0x60400010u;
 /** Q28 isolated RPDO2 experiment only: target position 607A:00, signed 32-bit command pulses. */
@@ -344,8 +345,8 @@ struct RpdoConfigurationRequest {
     uint32_t words[4] = {}; ///< Mapping words; one controlword or an isolated RPDO2 target.
     /** 14xx:02 raw: 254 or 255 for ordinary controlwords. Type 1 only for an isolated trial. */
     uint8_t transmissionType = 0;
-    /** 14xx:05 raw U16 as named (EDS default 1000). Its unit and the drive's reaction when no RPDO arrives
-     * in time are not established (Q17). */
+    /** 14xx:05 raw U16 (EDS default 1000). CiA 301 specifies milliseconds.
+     * The CL86-C receiver's timing and expiry action remain unverified (Q17). */
     uint16_t eventTimer = 0;
 };
 /** Caller-owned RPDO sequence. Disable a valid route with its original ID before changing it
@@ -374,7 +375,7 @@ struct RpdoConfigurationContext {
     uint32_t readback[8] = {};       ///< Readback values in step order; readbackCount meaningful.
     uint8_t cursor = 0;              ///< Current write or read index according to state.
     uint16_t acknowledgedMask = 0;   ///< Bit k: write step k+1 acknowledged.
-    uint8_t confirmedStep = 0;       ///< Last step acknowledged or read back matching; 0 none.
+    uint8_t confirmedStep = 0;       ///< Last step accepted in time (matching value for reads). Zero if none.
     uint8_t firstEffectStep = 0;     ///< Write step whose possible TX first withdrew the configuration.
     uint8_t failedStep = 0;          ///< FAILED only: the step current when the sequence ended.
     uint8_t readbackCount = 0;       ///< Exact acquired prefix count.
@@ -393,7 +394,7 @@ struct RpdoConfigurationResult {
     uint8_t number = 0;           ///< RPDO 1..4.
     uint16_t cobId = 0;           ///< Stored enabled 11-bit identifier.
     uint8_t transmissionType = 0; ///< Stored 14xx:02.
-    uint16_t eventTimer = 0;      ///< Stored 14xx:05 raw; unit unknown.
+    uint16_t eventTimer = 0;      ///< Stored 14xx:05 raw. Readback alone establishes no expiry action.
     uint8_t count = 0;            ///< Stored 16xx:00.
     uint32_t words[4] = {};       ///< Stored mapping words.
     bool controlwordOnly = false; ///< The map is exactly [6040:00 U16].

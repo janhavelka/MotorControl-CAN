@@ -453,14 +453,16 @@ class CanBusOwner {
     enum {
         RAW_SLOTS = 4 ///< Three ordinary results and one reserved stop slot.
     };
-    /** Install one copied identifier plan. Shared mode freezes local route configuration.
+    /** Install one copied identifier plan. Shared mode freezes local route configuration
+     * and refuses overlap with admitted RPDO frames through local TX retirement.
      * @param plan Checked standard/extended ranges, including declared broadcasts.
      * @param callbacks Borrowed cooperative callbacks, both required until deactivation.
      * @param nowUs Current owner time.
      * @param reviewedIds Additional CANopen identifiers from the fixture review, including remote routes and format.
      * @param count Number of reviewed IDs (up to 2048). Array borrowed during this call only.
      * @param review Nonzero shared-mode fixture decision covering every device's IDs, broadcasts and format behavior.
-     * @return True on activation. No frame is transmitted. Exclusive activation requires a CANopen-free interface.
+     * @return True on activation. No frame is transmitted. Exclusive activation requires a
+     * CANopen-free interface, including remote retirement of any possible buffered starts.
      */
     bool activateRawDomain(const IdentifierPlan& plan, const RawDomainCallbacks& callbacks, uint64_t nowUs,
                            const IdentifierRange* reviewedIds = nullptr, size_t count = 0,
@@ -551,7 +553,7 @@ class CanBusOwner {
      * start also blocks subsequent SYNC until confirmRpdoRetirement.
      * @param work Copied request; frame standard, data, dlc equal to payloadLength and 1..8, identifier in a
      * CiA 301 predefined RPDO range (0x201..0x27F, 0x301..0x37F, 0x401..0x47F or 0x501..0x57F); binding a
-     * configured SDO channel's.
+     * configured SDO channel's. The identifier must be outside any active standard raw ranges.
      * @param nowUs Nondecreasing supplied time, before work.expiresUs.
      * @param output Published on ACCEPTED only.
      * @return ACCEPTED, or INVALID, INHIBITED or RESULTS_FULL (a retained RPDO result) with nothing admitted. */
@@ -880,6 +882,7 @@ class CanBusOwner {
     bool transmitSync(uint64_t nowUs) noexcept;
     bool transmitRpdo(uint64_t nowUs) noexcept;
     bool validRpdo(RpdoRequestId id) const noexcept;
+    bool rpdoOutstanding() const noexcept;
     bool rpdoRouteCurrent(const RpdoWork& work) const noexcept;
     void finishRpdo(RpdoOutcome outcome, uint64_t nowUs) noexcept;
     void expireRpdo(uint64_t nowUs) noexcept;

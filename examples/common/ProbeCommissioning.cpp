@@ -15,7 +15,7 @@ M::Status refused(M::ReadError reason, const char* message) {
 bool quietSync(const O::CanBusOwner& owner) {
     const auto r = owner.resources();
     return !r.syncArmed && !r.syncConflict && !r.syncPending && !r.syncTxPending &&
-           !r.rpdoPending && !owner.pendingStartGeneration();
+           !r.rpdoPending && !r.rpdoTxPending && !owner.pendingStartGeneration();
 }
 bool sameSequence(O::SequenceId a, O::SequenceId b) {
     return a.owner == b.owner && a.slot == b.slot && a.generation == b.generation;
@@ -827,7 +827,7 @@ L::ReadContext& ProbeCommissioning::prerequisite() noexcept {
 M::Status ProbeCommissioning::startPrerequisite(uint64_t now) noexcept {
     const uint32_t operation = session_.beginOperation(planDeadlineUs_, now);
     if (!operation)
-        return refused(M::ReadError::STATE, "session cannot begin a persistence prerequisite read");
+        return refused(M::ReadError::STATE, "session cannot begin a commissioning prerequisite read");
     L::ReadOptions declared = plan_.reads;
     declared.identityWidths = L::IdentityWidths::DECLARED_U16;
     declared.countWidths = L::CountWidths::DECLARED_U8;
@@ -851,7 +851,7 @@ M::Status ProbeCommissioning::startPrerequisite(uint64_t now) noexcept {
                                       declared, L::DriverGroup::MOTION_PARAMETERS);
 }
 M::Status ProbeCommissioning::failPreparation(const M::Status& status) noexcept {
-    preparationStatus_ = status ? refused(M::ReadError::STATE, "persistence preparation ended") : status;
+    preparationStatus_ = status ? refused(M::ReadError::STATE, "commissioning preparation ended") : status;
     preparing_ = readPending_ = false;
     new (static_cast<void*>(&persistence_)) L::PersistenceContext();
     new (static_cast<void*>(&node_)) L::NodeSettingContext();
@@ -885,9 +885,9 @@ M::Status ProbeCommissioning::servicePreparation(uint64_t now) noexcept {
             return failPreparation(consumed);
     }
     if (withdrawn_)
-        return failPreparation(refused(M::ReadError::STATE, "persistence preparation cancelled"));
+        return failPreparation(refused(M::ReadError::STATE, "commissioning preparation cancelled"));
     if (now >= planDeadlineUs_)
-        return failPreparation(refused(M::ReadError::TIME, "persistence preparation reached its cutoff"));
+        return failPreparation(refused(M::ReadError::TIME, "commissioning preparation reached its cutoff"));
     if (read.state == M::ReadState::ACTIVE) {
         L::PreparedRead work;
         const M::Status yielded = L::nextRead(read, now, work);
@@ -902,12 +902,12 @@ M::Status ProbeCommissioning::servicePreparation(uint64_t now) noexcept {
         if (admitted == O::BusAdmission::RESULTS_FULL)
             return M::Ok();
         if (admitted != O::BusAdmission::ACCEPTED)
-            return failPreparation(refused(M::ReadError::STATE, "owner refused a persistence prerequisite read"));
+            return failPreparation(refused(M::ReadError::STATE, "owner refused a commissioning prerequisite read"));
         readPending_ = true;
         return M::Ok();
     }
     if (read.state != M::ReadState::SUCCEEDED)
-        return failPreparation(read.status ? refused(M::ReadError::STATE, "persistence prerequisite read failed")
+        return failPreparation(read.status ? refused(M::ReadError::STATE, "commissioning prerequisite read failed")
                                            : read.status);
     if (kind_ == CommissioningKind::RPDO) {
         const M::Status published = publishLiveCobId(now);
@@ -929,7 +929,7 @@ M::Status ProbeCommissioning::servicePreparation(uint64_t now) noexcept {
     L::AxisReservation actual;
     M::Status s = sessionReservation(actual);
     if (s && session_.nextOperation() != plannedOperation_)
-        s = refused(M::ReadError::CORRELATION, "another operation began during the persistence reads");
+        s = refused(M::ReadError::CORRELATION, "another operation began during the commissioning reads");
     const bool node = kind_ == CommissioningKind::NODE_SETTING;
     if (s && node)
         s = L::prepareNodeSetting(node_, actual, nodePlan_.review, nodePlan_.request, prior_.state, plannedOperation_,
@@ -1275,7 +1275,7 @@ bool ProbeCommissioning::cancel(uint64_t now) noexcept {
     lastUs_ = now;
     if (preparing_) {
         if (!readPending_) // A read in flight settles first; nothing is written either way.
-            failPreparation(refused(M::ReadError::STATE, "persistence preparation cancelled"));
+            failPreparation(refused(M::ReadError::STATE, "commissioning preparation cancelled"));
         return true;
     }
     if (!pending_)

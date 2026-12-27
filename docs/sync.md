@@ -129,6 +129,8 @@ unsent work, including frames held for SDK submission. Once delivery is possible
 `pendingStartGeneration()` identifies the latest affected ticket on the interface.
 A proved-unsent second member leaves the earlier block in place. Releasing results,
 disarming, correcting a producer conflict or recovering the controller never clears it.
+Removing local routes also leaves this block in place. The owner refuses
+exclusive raw CAN activation while remote retirement remains unresolved.
 
 Keep the owner and the unresolved tickets until all local work has retired.
 `confirmRpdoRetirement` takes the latest matching ticket and a nonzero external
@@ -138,8 +140,10 @@ supplies this proof. After an application restart keep the interface inhibited
 if remote work might remain. A new owner cannot reconstruct that history.
 
 Only reviewed no-start frames may use the other policies. The target and
-Shutdown experiments use `ISOLATED_TRIAL` and also require quiet SYNC until
-submission. The confirmed asynchronous controlword path uses `ASYNCHRONOUS`
+Shutdown experiments use `ISOLATED_TRIAL`. After a terminal or result
+release, `rpdoTxPending` still identifies an unretired local handoff.
+Wait for its retirement before arming SYNC or starting a new isolated trial.
+The confirmed asynchronous controlword path uses `ASYNCHRONOUS`
 so producer conflict alone does not suppress a stop. A local block cannot
 prevent a foreign device from sending a pulse.
 

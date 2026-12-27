@@ -1387,6 +1387,10 @@ void ProbeConsole::poll(uint64_t now) noexcept {
                         uncertain = c->uncertain;
                         completed = c->servicedUs;
                     }
+                    // A failed prerequisite clears the unused write context, including its timestamp.
+                    // This is the service turn that observed preparation end.
+                    if (!commissioning_->preparationStatus())
+                        completed = now;
                     const auto* terminal = commissioning_->lastCompletion();
                     abortKnown = terminal && terminal->abortValid;
                     abortCode = abortKnown ? terminal->abortCode : 0;
@@ -1629,6 +1633,9 @@ void ProbeConsole::poll(uint64_t now) noexcept {
                              "false,\"native_outcome_code\":%u,\"status_detail\":%ld,\"retry_class\":\"%s\"",
                              unsigned(c->acknowledgedMask), boolean(c->mapConfirmed),
                              unsigned(c->outcome), static_cast<long>(c->status.detail), retryLabel(c->retryClass));
+                else if (const auto* c = commissioning_->rpdo())
+                    body.add(",\"confirmed_step\":%u,\"failed_step\":%u,\"effects_possible\":%s",
+                             unsigned(c->confirmedStep), unsigned(c->failedStep), boolean(c->effectsPossible));
                 else if (const auto* c = commissioning_->nodeSetting()) {
                     // The attested DIP state and the 2203 baseline read before the write; null before preparation.
                     if (c->state == L::NodeSettingState::EMPTY)

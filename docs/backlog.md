@@ -1,13 +1,21 @@
 # MotorControl-CAN audit findings
 
-Reviewed 26 December 2026 against [7dd59092](https://github.com/janhavelka/MotorControl-CAN/commit/7dd590923eb4dbcec178229db965bab4fa8fa60c).
+Original review on 26 December 2026 against [7dd59092](https://github.com/janhavelka/MotorControl-CAN/commit/7dd590923eb4dbcec178229db965bab4fa8fa60c).
 The [individual review](audit/2026-12-26_finding_review.md) gives a verdict
 and evidence for each ID. The [optional profile audits](audit/2026-12-26_optional_reviews.md)
 concern future integration plans. The [host correction report](reports/audit_corrections.md)
 records the four follow-up changes, including C-10 and R-09.
 Use this file for current findings and the [driver progress table](prompts/driver/PROGRESS.md)
-for execution order. P1, P2, [P3 configuration](reports/P3.md) and [P5 faults](reports/P5.md)
-have host results. All four still need physical measurements.
+for execution order. P1, P2, [P3 configuration](reports/P3.md),
+[P5 faults](reports/P5.md) and [P4 synchronization](reports/P4.md)
+have host results. All five still need physical measurements.
+
+The 27 December reconciliation counted 368 review rows and 424 optional
+plan rows. Exclude the five incorrect and six unsupported claims. Carry
+forward only the stated residuals of the 161 narrowed claims. The 530
+fixed entries and 28 decisions include documentation and planning work.
+The 60 open questions overlap and include measurements. Both reproduced
+host issues, S03 and S61, were fixed after that inventory.
 
 - [Corrected wrapped target preparation](#s03-equal-wrapped-orientation)
 - [Drive evidence and unresolved behavior](#documentary-and-firmware-questions)

@@ -1078,9 +1078,10 @@ bool CanBusOwner::transmit(uint8_t c, uint64_t now) noexcept {
     return true; // One enqueue attempt, even when refused; never retry cached bytes.
 }
 bool CanBusOwner::canopenTxOutstanding() const noexcept {
-    if (syncArmed_ || (syncOccupied_ && !syncTerminal_) || (rpdoOccupied_ && !rpdoTerminal_) ||
+    // Removing the local routes cannot prove that the recipients emptied their buffers.
+    if (pendingStartGeneration_ || syncArmed_ || (syncOccupied_ && !syncTerminal_) || rpdoOutstanding() ||
         (nmtOccupied_ && !services_.nmtResult(nmtId_)) || syncExternal_.pending || syncExternal_.blocked ||
-        rpdoExternal_.pending || rpdoExternal_.blocked || nmtExternal_.pending || nmtExternal_.blocked)
+        nmtExternal_.pending || nmtExternal_.blocked)
         return true;
     for (const ExternalTx& tx : external_)
         if (tx.pending || tx.blocked) return true;
@@ -1096,7 +1097,8 @@ bool CanBusOwner::activateRawDomain(const IdentifierPlan& plan, const RawDomainC
     if (plan.exclusive) {
         if (count || review || canopenTxOutstanding()) return false;
     } else {
-        if (!review) return false;
+        if (!review || (rpdoOutstanding() && matchesIdentifier(plan, rpdo_.work.frame.id, false)))
+            return false;
         for (size_t i = 0; i < count; ++i) {
             const auto& claim = ids[i];
             if (claim.first > claim.last || claim.last > (claim.extended ? 0x1fffffffu : 0x7ffu) ||
@@ -1666,8 +1668,8 @@ bool CanBusOwner::confirmRpdoRetirement(RpdoRequestId last, uint32_t evidenceId,
     return true;
 }
 bool CanBusOwner::armSync(uint32_t cobId, uint64_t now) noexcept {
-    if (pendingStartGeneration_ || (rpdoOccupied_ && !rpdoTerminal_ &&
-                                    rpdo_.work.syncPolicy != RpdoSyncPolicy::ASYNCHRONOUS))
+    if (pendingStartGeneration_ ||
+        (rpdoOutstanding() && rpdo_.work.syncPolicy != RpdoSyncPolicy::ASYNCHRONOUS))
         return false;
     if (exclusiveRaw()) return false;
     if (entered_ || now < lastUs_ || inhibited_ || !identity_ || !transport_.transmit ||
@@ -1834,6 +1836,11 @@ bool CanBusOwner::observeSync(const ReceivedFrame& frame, uint64_t now) noexcept
 bool CanBusOwner::validRpdo(RpdoRequestId id) const noexcept {
     return rpdoOccupied_ && id.owner == this && id.generation && id.generation == rpdo_.id.generation;
 }
+bool CanBusOwner::rpdoOutstanding() const noexcept {
+    // A terminal can precede local TX retirement. Until the transport retires the
+    // handoff, the slot retains the identifier and SYNC policy even after release.
+    return (rpdoOccupied_ && !rpdoTerminal_) || rpdoExternal_.pending || rpdoExternal_.blocked;
+}
 bool CanBusOwner::rpdoRouteCurrent(const RpdoWork& work) const noexcept {
     if (work.syncPolicy != RpdoSyncPolicy::ASYNCHRONOUS && syncConflict_)
         return false;
@@ -1904,7 +1911,8 @@ BusAdmission CanBusOwner::admitRpdo(const RpdoWork& work, uint64_t now, RpdoRequ
         return BusAdmission::INHIBITED;
     if (!services_.permitsNodeWrite(work.binding.endpoint.address) ||
         !services_.permitsNodeWrite(work.frame.id & 0x7fu)) return BusAdmission::INHIBITED;
-    if (inhibited_ || rpdoExternal_.pending || rpdoExternal_.blocked)
+    if (inhibited_ || rpdoExternal_.pending || rpdoExternal_.blocked ||
+        matchesIdentifier(rawPlan_, work.frame.id, false))
         return BusAdmission::INHIBITED;
     if (rpdoOccupied_)
         return BusAdmission::RESULTS_FULL;

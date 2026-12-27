@@ -1918,6 +1918,7 @@ void consoleRpdo() {
                     "5000");
     fixture.drain(3000);
     fixture.record(758, "\"outcome\":\"RPDO_READBACK_MATCHED\"", true);
+    fixture.record(758, "\"confirmed_step\":12,\"failed_step\":0,\"effects_possible\":true", true);
     CHECK(rig.drive.downloads == downloads + 7);
     CHECK(rig.drive.find(0x1403, 1).raw == 0x501 && rig.drive.find(0x1603, 0).raw == 1 &&
           rig.drive.find(0x1603, 1).raw == 0x60400010u && rig.drive.find(0x1403, 5).raw == 1000);
@@ -2081,6 +2082,8 @@ void rpdoChangedIdFailure() {
         }
         fixture.drain(3000);
         fixture.record(821, "RPDO_CONFIGURATION_FAILED", true);
+        fixture.record(821, "\"confirmed_step\":1,\"failed_step\":2,\"effects_possible\":true", true);
+        fixture.record(821, "\"uncertain\":true", true);
         const auto* c = r.commissioning.rpdo();
         CHECK(c && c->confirmedStep == 1 && c->failedStep == 2 && c->uncertain && c->effectsPossible);
         CHECK(r.drive.downloads == 2 && r.drive.cobWrites[0] == 0x80000264u && r.drive.cobWrites[1] == 0x80000265u);
@@ -2140,6 +2143,33 @@ void rpdoTrialNeedsNoPendingStart() {
     CHECK(r.owner.releaseRpdo(ticket) && r.owner.pendingStartGeneration() == ticket.generation);
     CHECK(!r.commissioning.startRpdo(plan, r.now, DEADLINE));
     CHECK(!r.drive.uploads && !r.drive.downloads && r.wire.sentCount == 1);
+}
+void trialWaitsForOutstandingControllerFrame() {
+    ConsoleFixture fixture;
+    auto& r = fixture.rig;
+    r.wire.autoReport = r.wire.retirement = false;
+    O::RpdoWork previous;
+    previous.binding = r.current.channel.binding;
+    previous.nodeGeneration = r.current.nodeGeneration;
+    previous.frame = OwnerRig::frame(0x501, 2);
+    previous.frame.data[0] = 6;
+    previous.syncPolicy = O::RpdoSyncPolicy::ISOLATED_TRIAL;
+    previous.expiresUs = DEADLINE;
+    O::RpdoRequestId ticket;
+    CHECK(r.owner.admitRpdo(previous, r.now, ticket) == O::BusAdmission::ACCEPTED);
+    r.tick();
+    r.wire.push(OwnerRig::frame(0x80, 0), r.now + 1);
+    r.tick();
+    CHECK(r.owner.releaseRpdo(ticket) && r.owner.resolveSyncConflict(1, r.now));
+    auto plan = rpdoPlan(r, 4, 0x501);
+    plan.review.shutdownTrialRecord = 17;
+    plan.request.transmissionType = 1;
+    // The conflict is resolved, but reconfiguring the receiver could reinterpret the old frame.
+    CHECK(!r.commissioning.startRpdo(plan, r.now, DEADLINE));
+    CHECK(!r.drive.uploads && !r.drive.downloads && r.wire.sentCount == 1);
+    r.wire.report(0);
+    r.tick();
+    CHECK(r.commissioning.startRpdo(plan, r.now, DEADLINE));
 }
 void rpdoOversizedPeerList() {
     ConsoleFixture fixture;
@@ -2284,9 +2314,19 @@ void rpdoLiveIdentifiersAreDeclared() {
         const uint32_t before = rig.drive.find(0x1402, 1).raw;
         const E::KeptPdoIdentifiers list = kept;
         fixture.command(line);
+        char timestamp[56] = {};
+        if (message) {
+            for (unsigned i = 0; i < 300 && rig.commissioning.preparationStatus(); ++i)
+                fixture.turn();
+            CHECK(!rig.commissioning.preparationStatus());
+            std::snprintf(timestamp, sizeof timestamp, "\"completed_us\":\"%llu\"",
+                          static_cast<unsigned long long>(rig.now));
+        }
         fixture.drain(3000);
         fixture.record(id, outcome, true);
         if (message) {
+            fixture.record(id, timestamp, true);
+            fixture.record(id, "\"confirmed_step\":0,\"failed_step\":0,\"effects_possible\":false", true);
             fixture.record(id, message, true);
             CHECK(rig.drive.uploads == uploads + E::ProbeCommissioning::RPDO_LIVE_READS &&
                   rig.drive.downloads == downloads && rig.drive.find(0x1402, 1).raw == before);
@@ -2667,6 +2707,7 @@ int main() {
     consoleRpdoTargetInspection();
     rpdoSendAfterBootupIsRefused();
     rpdoTrialNeedsNoPendingStart();
+    trialWaitsForOutstandingControllerFrame();
     rpdoQueuedTrial();
     rpdoOversizedPeerList();
     rpdoExpiredDuringSweep();

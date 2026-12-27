@@ -242,6 +242,95 @@ void uncertainHandoffBlocksSync() {
     r.turn(2);
     CHECK(r.wire.sentCount == 1 && r.owner.pendingStartGeneration() == ticket.generation);
 }
+void trialWaitsForLocalRetirement() {
+    Rig r;
+    r.wire.autoReport = r.wire.retirement = false;
+    O::RpdoWork trial;
+    trial.binding = OwnerRig::route().binding;
+    trial.nodeGeneration = 11;
+    trial.frame = OwnerRig::frame(0x501, 2);
+    trial.frame.data[0] = 6;
+    trial.syncPolicy = O::RpdoSyncPolicy::ISOLATED_TRIAL;
+    trial.expiresUs = 100;
+    O::RpdoRequestId ticket;
+    CHECK(r.owner.admitRpdo(trial, 0, ticket) == O::BusAdmission::ACCEPTED);
+    r.turn(1);
+    CHECK(r.owner.resources().rpdoPending && r.owner.resources().rpdoTxPending);
+    r.wire.push(OwnerRig::frame(0x80, 0), 2);
+    r.turn(2);
+    const auto* lost = r.owner.rpdoResult(ticket);
+    CHECK(lost && lost->outcome == O::RpdoOutcome::INVALIDATED && lost->transmissionPossible);
+    CHECK(r.owner.releaseRpdo(ticket) && !r.owner.pendingStartGeneration());
+    CHECK(!r.owner.resources().rpdoPending && r.owner.resources().rpdoTxPending);
+    // Producer ownership and result release cannot retire a frame in the controller.
+    CHECK(r.owner.resolveSyncConflict(1, 3));
+    CHECK(!r.owner.armSync(0x80, 3));
+    r.wire.report(0);
+    r.turn(4);
+    CHECK(!r.owner.resources().rpdoTxPending && !r.owner.syncArmed());
+    CHECK(r.owner.armSync(0x80, 4) && r.wire.sentCount == 1);
+}
+O::RawDomainCallbacks rawSink() {
+    O::RawDomainCallbacks sink;
+    sink.receive = [](void*, const O::ReceivedFrame&, uint64_t) {};
+    sink.controller = [](void*, C::ControllerState, uint32_t, uint64_t) {};
+    return sink;
+}
+void deletingRoutesCannotReleaseAStart() {
+    Rig r;
+    O::RpdoWork work;
+    work.binding = OwnerRig::route().binding;
+    work.nodeGeneration = 11;
+    work.frame = OwnerRig::frame(0x501, 2);
+    work.frame.data[0] = 0x1f;
+    work.expiresUs = 100;
+    O::RpdoRequestId ticket;
+    CHECK(r.owner.admitRpdo(work, 0, ticket) == O::BusAdmission::ACCEPTED);
+    r.turn(1);
+    r.turn(2);
+    CHECK(r.owner.releaseRpdo(ticket));
+    CHECK(r.services.replaceNode(0, nullptr, 0, 3));
+    CHECK(!r.owner.armSync(0x80, 3));
+
+    // An exclusive raw plan could otherwise send the same DLC-zero pulse.
+    O::IdentifierPlan plan;
+    plan.exclusive = true;
+    plan.count = 1;
+    plan.ranges[0].last = 0x7ff;
+    const auto sink = rawSink();
+    CHECK(!r.owner.activateRawDomain(plan, sink, 3));
+    CHECK(r.owner.confirmRpdoRetirement(ticket, 42, 4));
+    CHECK(r.owner.activateRawDomain(plan, sink, 4));
+    CHECK(r.owner.deactivateRawDomain(4) && r.wire.sentCount == 1);
+}
+void rawRangeAndRpdoCannotOverlap() {
+    Rig r;
+    O::RpdoWork work;
+    work.binding = OwnerRig::route().binding;
+    work.nodeGeneration = 11;
+    work.frame = OwnerRig::frame(0x527, 2); // Custom route outside node 1's default IDs.
+    work.frame.data[0] = 0x0b;
+    work.syncPolicy = O::RpdoSyncPolicy::ASYNCHRONOUS;
+    work.expiresUs = 100;
+    O::IdentifierPlan plan;
+    plan.count = 1;
+    plan.ranges[0].first = 0x526;
+    plan.ranges[0].last = 0x528;
+    const auto sink = rawSink();
+    CHECK(r.owner.activateRawDomain(plan, sink, 0, nullptr, 0, 1));
+    O::RpdoRequestId ticket;
+    CHECK(r.owner.admitRpdo(work, 1, ticket) == O::BusAdmission::INHIBITED);
+    CHECK(!ticket.generation && !r.owner.resources().rpdoPending);
+    CHECK(r.owner.deactivateRawDomain(1));
+    CHECK(r.owner.admitRpdo(work, 2, ticket) == O::BusAdmission::ACCEPTED);
+    CHECK(!r.owner.activateRawDomain(plan, sink, 2, nullptr, 0, 1));
+    plan.ranges[0].extended = true;
+    CHECK(r.owner.activateRawDomain(plan, sink, 2, nullptr, 0, 1));
+    r.turn(3);
+    r.turn(4);
+    CHECK(r.owner.rpdoResult(ticket) && r.owner.rpdoResult(ticket)->transmissionConfirmed);
+    CHECK(r.wire.sentCount == 1 && r.wire.sent[0].id == 0x527 && !r.wire.sent[0].extended);
+}
 void contradictoryReportCannotClearPossibleStart() {
     Rig r;
     O::RpdoWork work;
@@ -547,6 +636,9 @@ int main() {
     busOffRecoveryDoesNotRearm();
     rpdoExclusionAndTime();
     uncertainHandoffBlocksSync();
+    trialWaitsForLocalRetirement();
+    deletingRoutesCannotReleaseAStart();
+    rawRangeAndRpdoCannotOverlap();
     contradictoryReportCannotClearPossibleStart();
     lostMemberKeepsSyncClosed();
     heldUnsentAndFailure();

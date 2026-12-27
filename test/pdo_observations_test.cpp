@@ -381,6 +381,14 @@ void collisionsCapacityAndContrasts() {
     C::PdoMap rpdo; CHECK(L::pdoTemplate(C::PdoDirection::RPDO, 1, rpdo));
     CHECK(C::validatePdoMap(rpdo, L::pdoProfile(41), output)); CHECK(output.payloadLength == 7);
     CHECK(output.fields[0].index == 0x6040 && output.fields[2].index == 0x6060);
+    // Both drives in run 1114 returned this eight-byte RPDO1. The raw read is valid,
+    // but 6098 is outside the profile's supported payload fields.
+    rpdo.count = 4;
+    rpdo.words[1] = 0x60600008u;
+    rpdo.words[2] = 0x60980008u;
+    rpdo.words[3] = 0x607a0020u;
+    CHECK(!C::validatePdoMap(rpdo, L::pdoProfile(41), output));
+    CHECK(output.payloadLength == 7 && output.mapping.count == 3 && output.fields[1].index == 0x60ff);
 }
 
 void readbackFailureCannotCertify() {

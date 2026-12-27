@@ -858,6 +858,23 @@ void rpdoHeldFrameKeepsCutoffEpochAndPriority() {
         CHECK(done && done->outcome == O::RpdoOutcome::LOCAL_TX && done->transmissionPossible &&
               done->transmissionConfirmed);
     }
+    { // An overdue RPDO is still outstanding until the adapter reports its final disposition.
+        Rig r;
+        CHECK(r.owner.setTxLifetime(10, 0));
+        O::RpdoRequestId id;
+        CHECK(r.owner.admitRpdo(rpdoWork(r, 1000), 0, id) == O::BusAdmission::ACCEPTED);
+        r.turn(0);
+        r.turn(9);
+        CHECK(!r.owner.resources().txExpired && r.owner.resources().rpdoTxPending);
+        r.turn(10);
+        CHECK(r.owner.stats().txExpired == 1 && r.owner.resources().txExpired == 1);
+        CHECK(r.owner.noListener() && !r.owner.rpdoResult(id) && r.sdk.submits == 1);
+        r.sdk.complete(true);
+        r.turn(11);
+        CHECK(!r.owner.resources().txExpired && !r.owner.resources().rpdoTxPending);
+        CHECK(r.owner.stats().txExpired == 1 && r.owner.rpdoResult(id));
+        CHECK(r.owner.pendingStartGeneration() == id.generation && !r.owner.armSync(0x80, 11));
+    }
     { // An urgent stop admitted after the handoff still reaches the SDK first.
         Rig r;
         O::RpdoRequestId id;

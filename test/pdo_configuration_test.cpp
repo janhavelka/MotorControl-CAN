@@ -1194,6 +1194,20 @@ void rpdoIdentifierChange() {
     CHECK(bounded.prepareObserved(15));
     CHECK(bounded.step(0).deadlineUs == 106 && bounded.context.confirmedStep == 1);
     CHECK(bounded.next().transfer.deadlineUs == 5000); // Later writes use the overall budget.
+    // The old ID was disabled in time, but the caller processed its acknowledgement
+    // at the overall cutoff. Retain the ACK without advancing to the new ID.
+    Rpdo late;
+    late.baseline(0x264);
+    CHECK(late.prepareObserved());
+    const auto first = late.next().transfer;
+    auto& owner = late.base;
+    CHECK(L::notePdoConfigurationTransmission(late.context, owner.reservation, owner.binding,
+                                              C::NmtState::PRE_OPERATIONAL, owner.preOp, owner.now));
+    CHECK(L::advancePdoConfiguration(late.context, owner.reservation, owner.binding,
+                                     terminal(first, owner.now, 0), late.context.deadlineUs));
+    CHECK(late.context.outcome == M::ReadOutcome::DEADLINE && late.context.acknowledgedMask == 1);
+    CHECK(!late.context.confirmedStep && late.context.failedStep == 1 && late.context.uncertain &&
+          !late.context.mapConfirmed);
     Rpdo unlimited;
     unlimited.baseline(0x264);
     CHECK(unlimited.prepareObserved(UINT64_MAX) && unlimited.next().transfer.deadlineUs == 5000);
