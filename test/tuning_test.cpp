@@ -857,6 +857,39 @@ void loopStateAndEncoderPolicy() {
             CHECK(status && c.changed == 1 && c.requested[0] == mode && c.requested[1] == encoder);
         }
 }
+void loopPrerequisiteAgeThroughTransmission() {
+    for (bool stateFirst : {false, true}) {
+        Owner owner;
+        const auto initialState = owner.state();
+        owner.now = stateFirst ? 10 : 0;
+        const auto prior = owner.controlPrior(2, 4000);
+        const auto state = stateFirst ? initialState : owner.state();
+        L::ControlSettings candidate;
+        candidate.loopMode = L::LoopMode::OPEN_LOOP;
+        L::DriverSettingsContext c;
+        CHECK(L::prepareControlSettings(c, owner.reservation, owner.currentTarget(), prior, state,
+                                        candidate, 41, owner.now, 5000, options(), 100));
+
+        L::PreparedRead work;
+        CHECK(L::nextDriver(c, owner.reservation, owner.current, 100, work) && work.ready);
+        CHECK(work.transfer.index == 0x2500 && work.transfer.direction == C::SdoDirection::DOWNLOAD);
+        const Saved<L::PreparedRead> savedWork(work);
+        const Saved<L::DriverSettingsContext> savedContext(c);
+        const Saved<M::Binding> savedBinding(owner.current);
+        const auto next = L::nextDriver(c, owner.reservation, owner.current, 101, work);
+        CHECK(!next && next.detail == int32_t(M::ReadError::TIME));
+        savedWork.unchanged(work);
+        const auto late = L::noteDriverTransmission(c, owner.reservation, owner.current, 101);
+        CHECK(!late && late.detail == int32_t(M::ReadError::TIME));
+        savedContext.unchanged(c);
+        savedBinding.unchanged(owner.current);
+
+        auto onTime = c;
+        auto binding = owner.current;
+        CHECK(L::noteDriverTransmission(onTime, owner.reservation, binding, 100));
+        CHECK(onTime.effectsPossible && binding.configurationGeneration == 8);
+    }
+}
 } // namespace
 int main() {
     literalReadsAndOwnedEvidence();
@@ -867,5 +900,6 @@ int main() {
     settingsAdmissionAndShape();
     loopFailureRetentionAndPublication();
     loopStateAndEncoderPolicy();
+    loopPrerequisiteAgeThroughTransmission();
     std::printf("tuning: %u checks passed\n", checks);
 }
