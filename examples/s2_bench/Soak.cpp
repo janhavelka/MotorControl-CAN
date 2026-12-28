@@ -773,7 +773,10 @@ void Soak::trackNodes(uint64_t now) noexcept {
         track(scope, SIG_SESSIONS, node->serverSessions, now);
         track(scope, SIG_PRODUCER,
               uint32_t(node->producerKnown) << 16 | uint32_t(node->producerTimeMs), now);
-        if (s_.phase == PHASE_RUNNING)
+        // A route observation can also admit an explicit marker. Apply the
+        // stop and duration boundaries before reaching that admission path.
+        if (s_.phase == PHASE_RUNNING && !s_.stopRequested && now < s_.endUs &&
+            !firmware_.progressionFailed())
             stopIfUnusable(slot, now);
     }
 }
@@ -893,7 +896,8 @@ void Soak::serviceAbsent(uint64_t now) noexcept {
             s_.absentMarkerActive = !owner.release(s_.absentMarker);
         return;
     }
-    if (s_.phase != PHASE_RUNNING || s_.stopRequested || now >= s_.endUs || now < s_.absentNextUs)
+    if (s_.phase != PHASE_RUNNING || s_.stopRequested || now >= s_.endUs ||
+        firmware_.progressionFailed() || now < s_.absentNextUs)
         return;
     s_.absentNextUs = now + uint64_t(SOAK_ABSENT_INTERVAL_MS) * 1000u;
     const C::SdoChannel* channel = services_.channel(slot);

@@ -219,6 +219,8 @@ class Trial:
         self.synced = run.clock.monotonic()
         self.boot_after_begin = None
         self.idle_before_end = False
+        self.began = False
+        self.end = None
         self.waiting_high = 0
         self.keepalives = 0
         self.last_data = run.clock.monotonic()
@@ -283,9 +285,16 @@ class Trial:
             run.note(run.summary, self.number, record.raw)
         if record.kind == "SOAK_END" or (record.kind == "SOAK_ABORT" and record.values["node"] == 2):
             run.note(run.summary, self.number, self.digest())
-        if self.checker.began is not None and self.checker.ended is None and self.boot_after_begin is None:
+        # Retain every record for offline checks. Only the requested trial
+        # can advance the live capture or authorize reset recovery.
+        if (record.kind == "SOAK_BEGIN" and record.values["trial"] == self.identity and
+                "tx_hex" in self.meta):
+            self.began = True
+        if self.began and self.end is None and self.boot_after_begin is None:
             if boot_diagnostic(record):
                 self.boot_after_begin = record.raw
+            elif record.kind == "SOAK_END" and record.values["trial"] == self.identity:
+                self.end = record.values
             elif record.kind == "PONG" and record.values.get("soak") == 0 and not self.idle_before_end:
                 self.idle_before_end = True
                 run.event("idle_before_end", trial=self.identity, line=record.raw, bytes=self.offset)
@@ -336,7 +345,7 @@ class Trial:
         if count != len(data):
             raise PortLost("short command write of %s; not repeated" % count)
 
-    def wait(self, kinds, seconds):
+    def wait(self, kinds, seconds, matches=None):
         """Read until a record of one of these kinds arrives after this call, or the time ends."""
         clock = self.run.clock
         deadline = clock.monotonic() + seconds
@@ -344,7 +353,8 @@ class Trial:
         while clock.monotonic() < deadline:
             self.read()
             for record in self.lines:
-                if record.number > seen and record.kind in kinds and record.status == "parsed":
+                if (record.number > seen and record.kind in kinds and record.status == "parsed" and
+                        (matches is None or matches(record))):
                     return record
         return None
 
@@ -425,7 +435,8 @@ def start_soak(trial, args):
                       summary_s=args.summary_s, reads=args.reads, repair=repair_tail(args))
     trial.write_meta()
     trial.send(request)
-    answer = trial.wait({"SOAK_BEGIN", "REFUSED"}, BEGIN_TIMEOUT_S)
+    answer = trial.wait({"SOAK_BEGIN", "REFUSED"}, BEGIN_TIMEOUT_S,
+                        lambda record: record.kind == "REFUSED" or record.values["trial"] == trial.identity)
     if answer is None:
         return "no_begin"
     if answer.kind == "REFUSED":
@@ -446,8 +457,8 @@ def capture(trial, args):
         if next_keepalive is not None and clock.monotonic() >= next_keepalive:
             trial.keepalive()
             next_keepalive = clock.monotonic() + args.keepalive_s
-        if trial.checker.ended is not None:
-            return "captured", "end:" + trial.checker.ended["reason"]
+        if trial.end is not None:
+            return "captured", "end:" + trial.end["reason"]
         if trial.boot_after_begin is not None:
             return "failed", "board_reset"
         now = clock.monotonic()

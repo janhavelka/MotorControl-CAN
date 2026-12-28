@@ -1736,7 +1736,7 @@ its gates. Its standard Windows package rerun remains open before 28.
 The soak, runner and fixtures matched the step 13 review inputs. The
 traffic and dump evidence in `.build/ac13/review` remains applicable.
 Git could not enumerate the unrelated `.lichuan-candidate-yzxfkyzk`
-directory. AgentCore owns Git writes and the separate review follows.
+directory. AgentCore owns Git writes.
 
 ### Settlement and admission
 
@@ -1831,6 +1831,66 @@ command order and counts and preserve the port-truncated bytes.
   The focused native build omits unrelated executables, so the complete
   registration inventory was checked in the configured `.build/p8b-native`
   tree without running its other tests.
+
+### Independent review at `444b8a7e`
+
+I reviewed the changes from `99aba020747023bdeb90202d46571bd0d6fd4a58`
+through `444b8a7e9741a12cea20979ae72fa33f87a7584e`. At review entry
+`main` was one commit ahead of the local `origin/main` reference and
+there were no reported working changes. I verified the checkpoint's S2
+image hash, SDK hash count and compiler inventory. The step 13 sources
+and fixtures matched at the start of step 14. The new tests rerun
+settlement and the affected transcript checks.
+
+- Fixture-node tracking could schedule a new explicit marker before
+  the scheduler handled a stop or expiry. The test first finds the
+  turn when the owner's unsuccessful marker makes the soak marker
+  eligible. Stopping just before that turn failed at the checkpoint.
+  With the fix, both `X` and duration expiry at that boundary leave two
+  uploads, the original `6041` and the owner's `1000` marker. They issue
+  zero explicit soak markers and settle the record. The existing
+  fixture and node 3 tests still drain explicit markers admitted
+  before the boundary.
+- A foreign `SOAK_END` sent during a silence ping ended capture before
+  the requested trial's real end. The runner now ties live capture and
+  boot detection to the matching `SOAK_BEGIN` and matches the trial on
+  `SOAK_END`. In the fake, capture continues to the real end, preserves
+  both records and reports the inconsistent transcript. A foreign
+  begin followed by a boot banner produces `no_begin`. The latter
+  case sends only the startup ping, controller request and original
+  soak request. The loss, delayed end and genuine reboot cases pass.
+
+MotorControl-RS `be3d5be` and FieldCore-node `1e46e253` had unrelated
+local edits at review. I checked `RtuBusOwner.cpp`'s exact-ticket
+`result` and `release`, and the RS485 motor module's `startMotor` and
+`takeMotorResult` seam. The source matches the earlier review in both
+siblings. No drive claim changed.
+
+The review logs are in `.build/ac14/review/`. The failures are in
+`baseline-marker.log` and `baseline-foreign-end.log`. I rebuilt the
+affected targets in `.build/ac11/native-make`, listed all ten cases
+with `ctest -N -R`, then reran that selection with
+`--no-tests=error --output-on-failure`. All ten passed. Console Python
+3.12.10 ran 60 soak and 176 evidence tests. See `native-build.log`,
+`inventory.log`, `ctest-final.log` and `LastTest.log`. The complete
+CTest registration check used the configured `.build/p8b-native`
+inventory again and passed.
+
+`python scripts/check_firmware.py --target s2 --build-dir
+.build/ac14/review/firmware` passed with the pinned SDK and the
+local launcher described above. After a temporary-directory access
+failure in the nested exporter, the rerun gave its disposable directories
+inherited workspace permissions. It verified 43 SDK sources and 588
+compile entries. The ELF, binary, map, configuration and compiler database are
+in `.build/ac14/review/firmware/20261228T222523048713Z-60952-gi8p1r16/s2`.
+The image uses three SDO channels and eight PDO routes. Its binary SHA-256
+is `4908f31aa2d3a099b0ff59d494f9adb4936ae7aa491649d542b8c59fdae7b65d`.
+The recorded revision is the checkpoint SHA with the review repairs
+in the working tree. See `image-verified.txt` for artifact and source hashes.
+
+All 62 promptset fixtures passed with console Python. Promptset integrity,
+repository, generated version and objects, operation inventory and
+whitespace checks also passed. See the review logs for the current checks.
 
 Loaded UART backpressure, host delivery and timing under real traffic
 remain unmeasured. Attended qualification and remote CI are deferred and

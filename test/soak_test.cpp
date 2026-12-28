@@ -1248,6 +1248,38 @@ void finishWithoutOwner(Rig& rig) {
 }
 
 void testFinishWithOwnedWork() {
+    // Locate the turn on which an owner marker's failure would first cause a
+    // separate soak marker. Put X and duration expiry at that boundary.
+    unsigned markerTurn = 0;
+    for (unsigned scenario = 0; scenario < 3; ++scenario) {
+        std::unique_ptr<Rig> rig(new Rig);
+        E::SoakPlan p = plan(5, 1);
+        p.nodes = 1;
+        p.responseUs = 20000;
+        p.markerMs = 100;
+        rig->driver.silent[0] = true;
+        CHECK(rig->soak.begin(p, rig->console.now) == E::SoakAdmission::ACCEPTED);
+        if (!scenario) {
+            while (markerTurn < 999 && !rig->soak.nodeStats(1).explicitMarkers) {
+                rig->turns(1);
+                ++markerTurn;
+            }
+            CHECK(rig->soak.nodeStats(1).explicitMarkers == 1 && markerTurn > 1);
+        } else {
+            rig->turns(markerTurn - 1);
+            CHECK(rig->soak.nodeStats(1).autoMarkers == 1 && !rig->soak.nodeStats(1).explicitMarkers);
+            if (scenario == 1)
+                CHECK(rig->soak.requestStop());
+            else
+                rig->console.now += uint64_t(1000 - markerTurn) * 1000;
+            rig->turns(2000);
+            std::printf("%s before marker: explicit=%lu\n", scenario == 1 ? "stop" : "duration",
+                        static_cast<unsigned long>(rig->soak.nodeStats(1).explicitMarkers));
+            CHECK(!rig->soak.nodeStats(1).explicitMarkers && rig->soak.settled());
+            CHECK(rig->driver.sent.size() == 2 && rig->driver.sent[1].index == 0x1000);
+            CHECK(rig->has(scenario == 1 ? " trial=5 reason=stopped" : " trial=5 reason=duration"));
+        }
+    }
     for (bool duration : {false, true}) {
         std::unique_ptr<Rig> rig(new Rig);
         E::SoakPlan p = plan(5, 1, duration ? 998 : 20);

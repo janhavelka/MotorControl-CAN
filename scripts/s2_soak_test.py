@@ -525,6 +525,48 @@ class Interruptions(Base):
         self.assertEqual(self.board.resets, 0)
         self.assertIn(b"SOAK_SUM", self.assert_missing_end())
 
+    def test_foreign_end_does_not_finish_the_current_capture(self):
+        command = self.board.command
+        injected = []
+
+        def ping(data):
+            command(data)
+            if data == b"p" and self.board.soaking and not injected:
+                injected.append(self.board.trial - 1)
+                self.board.text(end(injected[0], 200, "duration", 1000000))
+
+        self.board.command = ping
+        self.assertEqual(self.run_soak("--summary-s", "5", duration="60"), 1)
+        raw = (self.out / "trial-01" / "rx.bin").read_bytes()
+        self.assertEqual(raw, self.board.sent_bytes)
+        self.assertEqual(raw.count(b"SOAK_END"), 2)
+        self.assertEqual(self.run_json()["reason"], "end:duration")
+        self.assertEqual(self.run_json()["trials"][0]["verdict"], "inconsistent")
+        self.assertEqual(len(self.board.trials), 1)
+        self.assertEqual(self.board.writes[3:], [b"p"] * self.names().count("silence"))
+
+    def test_foreign_begin_does_not_start_capture_or_reset_recovery(self):
+        command = self.board.command
+
+        def delayed(data):
+            if data.startswith(b"S"):
+                self.board.writes.append(data)
+                trial = int(data[1:].split(b",")[0])
+                self.board.text(begin(trial - 1, 60))
+                self.board.serve(b"S2_BENCH ready; x\n")
+            else:
+                command(data)
+
+        self.board.command = delayed
+        self.assertEqual(self.run_soak(duration="60"), 1)
+        self.assertEqual(self.run_json()["reason"], "no_begin")
+        self.assertNotIn("board_reset", self.names())
+        self.assertEqual(self.board.writes[:2], [b"p", b"c"])
+        self.assertEqual(len(self.board.writes), 3)
+        raw = (self.out / "trial-01" / "rx.bin").read_bytes()
+        self.assertEqual(raw, self.board.sent_bytes)
+        self.assertIn(b"SOAK_BEGIN", raw)
+
     def early_idle(self):
         command = self.board.command
         early = []

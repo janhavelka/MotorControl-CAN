@@ -658,8 +658,9 @@ only compiled. None of the three has run on the bench yet.
 
 `PONG soak=0` reports inactivity. The final line may still be waiting for
 console room, and a timed-out finish may retain owned work. The runner
-keeps waiting for a matching `SOAK_END` within its existing capture and
-stop bounds. A missing end leaves an incomplete capture. Restart after a
+requires the requested trial ID on both `SOAK_BEGIN` and `SOAK_END`.
+Other trial IDs stay in the raw capture. A missing end within the capture
+and stop bounds leaves an incomplete capture. Restart after a
 port interruption needs a settled prior end or boot evidence. See the
 [host checks](../../docs/reports/residual_software_audit.md#14).
 
@@ -699,6 +700,8 @@ are in [hardware_bench.md](../../docs/hardware_bench.md#communication-soak).
 `Soak` is placed in the shared record arena on the first request ([heap plan](#heap-plan)), so it
 takes no heap of its own. Another record or `S` can reuse it once the console queue has accepted
 `SOAK_END`, all owned tickets and reservations have settled, and marker budgets have been restored.
+`X` and duration expiry stop admitting new soak reads and markers.
+Already owned work can drain, and the owner services its own resync independently.
 `SOAK_END settled=` describes work at formatting. An end formatted with `settled=0` stays incomplete
 in the capture even if the bench drains that work later. Queue acceptance is separate from UART
 delivery. A soak placed again later still refuses the boot's earlier trial identities. `SOAK_REFUSED
