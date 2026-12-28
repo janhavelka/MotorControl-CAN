@@ -513,6 +513,8 @@ class FirmwareBuildTests(unittest.TestCase):
             "compile_commands.json": b'[{"file":"/temporary/source.cpp","command":"compiler -c source.cpp"}]',
             "project_description.json": b'{"project_name":"MotorControlCANProbe"}',
             "sdkconfig": b"CONFIG_IDF_TARGET_ESP32S3=y\n",
+            "toolchain/cflags": b"-mlongcalls\n",
+            "toolchain/cxxflags": b"-mlongcalls -fno-rtti\n",
             "bootloader/bootloader.bin": b"synthetic bootloader BIN",
             "partition_table/partition-table.bin": b"synthetic partition BIN",
             "log/idf_py_stdout_output_1": b"SDK build complete\n",

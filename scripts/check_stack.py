@@ -53,7 +53,8 @@ OPT_FLAGS = {"-Os": ["-Os", "-freorder-blocks"], "-Og": ["-Og", "-fno-shrink-wra
 FIRMWARE_OPT = {"esp32s2": "-Os", "esp32s3": "-Os"}
 MEASURE_FLAGS = ["-fstack-usage", "-fcallgraph-info=su"]
 DRIFT_SAMPLES = ("src/profiles/lichuan_c/Actions.cpp",
-                 "experiments/canopen_service_fit/vendor/CANopenNode/301/CO_SDOclient.c")
+                 "experiments/canopen_service_fit/vendor/CANopenNode/301/CO_SDOclient.c",
+                 "adapters/canopennode/SdoClient.cpp", "adapters/owner/CanBusOwner.cpp")
 DRIFT_IGNORED = ("-fdiagnostics-color", "-fmacro-prefix-map", "-fstack-usage", "-fcallgraph-info")
 CAPACITY_NAMES = ("SDO_CHANNELS", "PDO_ROUTES", "OWNER_REQUESTS", "OWNER_PRODUCERS", "DISCOVERY_TARGETS")
 CAPACITY_PREFIX = "MOTORCONTROLCAN_"
@@ -124,6 +125,8 @@ BENCH_STORAGE_TYPES = (
     ("AcquisitionRecord", "DeviceEvidence.h", "MotorControlCANExample::AcquisitionRecord"),
     ("RouteRecord", "BenchRoute.h", "MotorControlCANExample::RouteRecord"),
     ("Soak", "Soak.h", "MotorControlCANExample::Soak"),
+    ("RouteWork", "BenchRoute.h", "MotorControlCANExample::RouteWork"),
+    ("SaveWork", "BenchRoute.h", "MotorControlCANExample::SaveWork"),
 )
 
 STRING = r'((?:[^"\\]|\\.)*)'
@@ -800,9 +803,17 @@ def context_sizes(compiler, flags, build_dir):
             {name: values[name] for name in (*CAPACITY_NAMES, "diagnostic_slots")})
 
 
-def command_tokens(row, database):
+def command_tokens(row, database, response_hashes):
     """Expand IDF response files, including copies retained beside the database."""
-    command = row.get("arguments") or shlex.split(row["command"])
+    if "arguments" in row:
+        command = row["arguments"]
+        if not isinstance(command, list) or not all(isinstance(token, str) for token in command):
+            raise StackCheckError(f"{database}: invalid arguments for {row['file']}")
+    else:
+        command = row.get("command")
+        if not isinstance(command, str):
+            raise StackCheckError(f"{database}: missing command for {row['file']}")
+        command = shlex.split(command)
     tokens = []
     directory = Path(row["directory"])
     for token in command:
@@ -815,7 +826,9 @@ def command_tokens(row, database):
             path = database.parent / "toolchain" / path.name
         if not path.is_file():
             raise StackCheckError(f"{database}: missing response file {path} for {row['file']}")
-        expanded = shlex.split(path.read_text(encoding="utf-8"))
+        content = path.read_bytes()
+        response_hashes[str(path)] = hashlib.sha256(content).hexdigest()
+        expanded = shlex.split(content.decode("utf-8"))
         if any(flag.startswith("@") for flag in expanded):
             raise StackCheckError(f"{database}: nested response file in {path}")
         tokens.extend(expanded)
@@ -828,12 +841,12 @@ def source_rows(entries, source):
     return [row for row in entries if row["file"].replace("\\", "/").endswith(suffixes)]
 
 
-def flag_drift(database, entries, source, opt, target):
+def flag_drift(database, entries, source, opt, target, response_hashes):
     """Compare frame-relevant options and the effective language mode with one unique image unit."""
     rows = source_rows(entries, source)
     if len(rows) != 1:
-        return [f"{database} needs one entry for {source}, found {len(rows)}"]
-    tokens = command_tokens(rows[0], database)
+        return [], [f"{database} needs one entry for {source}, found {len(rows)}"]
+    tokens = command_tokens(rows[0], database, response_hashes)
     require_target(tokens, target, database, rows[0]["file"])
     real = [token for token in tokens
             if token.startswith(("-f", "-O", "-std=", "-m", "-g")) and not token.startswith(DRIFT_IGNORED)]
@@ -847,7 +860,7 @@ def flag_drift(database, entries, source, opt, target):
     actual_opt = [flag for flag in real if flag.startswith("-O")]
     if actual_opt[-1:] != [opt]:
         differences.append(f"effective optimization {actual_opt[-1:]} differs from {opt}")
-    return differences
+    return real, differences
 
 
 def require_target(tokens, target, database, source):
@@ -876,13 +889,16 @@ def capacity_defines(tokens, source):
     return tuple((name, defines[name]) for name in CAPACITY_NAMES if name in defines)
 
 
-def image_layout(database, entries, target):
+def image_layout(database, entries, target, response_hashes):
     required = (*LAYOUT_UNITS, IMAGE_ENTRIES[target])
     for source in required:
         if len(source_rows(entries, source)) != 1:
             raise StackCheckError(f"{database}: expected one {source} compile command")
+    for other_target, source in IMAGE_ENTRIES.items():
+        if other_target != target and source_rows(entries, source):
+            raise StackCheckError(f"{database}: ambiguous image with another entry point: {source}")
     layout_source = source_rows(entries, required[0])[0]
-    capacity = capacity_defines(command_tokens(layout_source, database), layout_source["file"])
+    capacity = capacity_defines(command_tokens(layout_source, database, response_hashes), layout_source["file"])
     units = []
     seen = set()
     for row in entries:
@@ -893,13 +909,13 @@ def image_layout(database, entries, target):
         if path in seen:
             raise StackCheckError(f"{database}: ambiguous compile commands for {path}")
         seen.add(path)
-        tokens = command_tokens(row, database)
+        tokens = command_tokens(row, database, response_hashes)
         require_target(tokens, target, database, path)
         actual = capacity_defines(tokens, path)
         if actual != capacity:
             raise StackCheckError(f"{database}: capacity mismatch in {path}: {dict(actual)} != {dict(capacity)}")
         units.append(path)
-    return capacity, units
+    return capacity, sorted(units)
 
 
 def source_hashes(sources, root=ROOT):
@@ -1032,15 +1048,22 @@ def image_inputs(pairs, requested):
     layouts = {}
     problems = []
     for target, database in databases.items():
-        entries = json.loads(database.read_text(encoding="utf-8"))
-        if not isinstance(entries, list):
-            raise StackCheckError(f"{database}: expected a compilation database array")
-        capacity, units = image_layout(database, entries, target)
-        layouts[target] = {"kind": "image_layout", "database": str(database), "sha256": sha256_file(database),
-                           "defines": dict(capacity), "layout_units": units}
+        data = database.read_bytes()
+        entries = json.loads(data)
+        if not isinstance(entries, list) or any(
+                not isinstance(row, dict) or not all(isinstance(row.get(key), str) and row[key]
+                                                     for key in ("file", "directory")) for row in entries):
+            raise StackCheckError(f"{database}: invalid compilation database entries")
+        response_hashes = {}
+        capacity, units = image_layout(database, entries, target, response_hashes)
+        sdk_options = {}
+        layouts[target] = {"kind": "image_layout", "database": str(database), "sha256": hashlib.sha256(data).hexdigest(),
+                           "defines": dict(capacity), "layout_units": units, "response_files": response_hashes,
+                           "sdk_frame_options": sdk_options}
         for source in DRIFT_SAMPLES:
-            problems.extend(f"{target} {source}: {item}" for item in
-                            flag_drift(database, entries, source, FIRMWARE_OPT[target], target))
+            sdk_options[source], differences = flag_drift(database, entries, source, FIRMWARE_OPT[target], target,
+                                                           response_hashes)
+            problems.extend(f"{target} {source}: {item}" for item in differences)
     return layouts, problems
 
 

@@ -109,6 +109,9 @@ distinguishes host checks from physical observations.
 
 ### Fixed
 
+- Use each firmware image's SDO, PDO and owner capacity in its stack and
+  storage checks. Keep the compiler response files with the retained databases.
+
 - Keep S2 soak output and owned work until settlement. An idle console
   reply leaves a missing soak end incomplete and cannot restart the trial.
 

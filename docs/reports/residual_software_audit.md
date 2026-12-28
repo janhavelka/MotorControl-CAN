@@ -1897,6 +1897,161 @@ remain unmeasured. Attended qualification and remote CI are deferred and
 unverified. Exact-commit merge and release requirements remain in force.
 Step 15 is the next eligible host stage. The step 12 blocker is unchanged.
 
+## 15
+
+The host exit uses checkpoint `399c76680e0638dbc59bb5d7e9e72a4f76e01bd7`
+and the stage 15 working diff on `main`. The checkpoint changed the stack
+checker, SDK response-file retention and workflow artifact paths. No later
+commit or other visible worktree change was present at entry. Git could not
+inspect the pre-existing `.lichuan-candidate-yzxfkyzk/` directory. The step 14
+reviewed S2 binary and the three source hashes in its `image-verified.txt`
+matched. The [preparation finding](#preparation-checks) remains valid for the
+old stack results, which used two channels on both targets. The current
+measurement below updates the [earlier storage table](#storage) at this
+revision. The [placement report](prompt_53_storage.md#b02-record-sharing)
+and [17 December observations](../bench/20261217-clocked/README.md) retain
+their original image and workload scope.
+
+MotorControl-RS `74d05c4` was clean. In `examples/common/RtuBusOwner.cpp`,
+`BusOwner::result` returns the exact READY ticket and `release` frees only
+that ticket. FieldCore-node `4745f1a6` had concurrent edits outside the motor
+module. In `src/devices/rs485_motor/Rs485MotorModule.cpp`, `startMotor` guards
+the retained result and `takeMotorResult` copies it before clearing the slot.
+Both seams matched step 14. Preserve owned evidence after release when a
+consumer needs it. No vendor value or device behavior changed.
+
+### Image settings and checks
+
+The workflow's `check_firmware.py --target s2` and `--target idf` compile/link
+gates passed using ESP-IDF 5.5.5 at `b774170ff46c393eeb5e495ea37936038d3f4f4f`
+and pinned Xtensa GCC 14.2.0 (`esp-14.2.0_20260121`). Each gate verified 43 SDK
+source hashes and the resolved configuration. S2 verified 588 compile entries
+and S3 verified 596. The Windows SDK reported `v5.5.5-dirty`. Its 42 tracked
+paths shown as modified matched the reviewed manifests and were byte-identical
+to the pinned Git blobs. See `.build/ac15/sdk-checkout.log`. Local commands
+used `--build-dir .build/ac15/firmware`
+and `--temporary-root .build/ac15/tmp`, with the SDK's console Python and the
+step 14 Windows launcher. Initial configuration failed because the nested
+package exporter could not write its temporary archive. An escalation request
+could not be processed. The successful in-workspace rerun used MinGW Makefiles,
+synchronous IDF logging and inherited directory permissions for disposable
+workspace directories. The project input, SDK and link gates stayed enabled.
+
+| Setting | ESP32-S2 `s2` bench | ESP32-S3 `idf` probe |
+| --- | --- | --- |
+| Retained directory under `.build/ac15/firmware/` | `20261228T233656093616Z-32708-xwhxlvch/s2` | `20261228T233820141620Z-24556-7dz4pn33/idf` |
+| Binary SHA-256 | `59b8afb1cdc5ad262c223d461a32f14a912e68df7c22383ec4029eabf95cbe2a` | `5c0a135a58d5f4483f8d6cb2925e3e38f5ef3934d416c3480b1ccd0a5d4b28df` |
+| SDO channels / PDO routes | 3 / 8 | 2 / 8 |
+| Owner request slots / owner producers / discovery targets | 7 / 5 / 2 | 6 / 4 / 2 |
+| Resolved flash / console | 4 MB DIO / bench UART0, SDK console disabled | 8 MB DIO / SDK primary console disabled, secondary USB Serial/JTAG enabled |
+| Checked layout consumers | 77 | 63 |
+
+Pass each retained `compile_commands.json` as `--compile-commands TARGET=PATH`
+to `python scripts/check_stack.py --require-toolchain --strict --jobs 8
+--build-dir .build/ac15/stack-final --report .build/ac15/stack-final/report.json`.
+The local run supplied `--toolchain-dir` for the pinned SDK compiler directory.
+The strict run passed with S3 first, as in the workflow. The same check with S2
+first reports identical layouts, size and alignment values, and stack results
+in `.build/ac15/stack-reverse/report.json`. Both measured `-Os` and `-Og`.
+The selected SDK `-Os` option checks covered core, CANopenNode C, `SdoClient`
+and `CanBusOwner`. The checker reads the capacity definitions from the image,
+compares the bus and application commands and propagates the layout to both
+probes. Both images derive the three optional settings in `Capacity.h`. The
+contract test also passes explicit overrides through both probes, switches
+image argument order and rejects missing, mismatched and ambiguous evidence.
+The report records the full probe flags and the database, response-file,
+compiler and source hashes. Effective SDK modes were `gnu++2b` and `gnu17`.
+The separate layout probe uses C++11 at `-Os`. Standalone stack runs are labelled
+as estimates with header defaults.
+
+| Target and optimization | Measured functions | Highest frame (bytes) | Highest known chain (bytes) |
+| --- | ---: | ---: | ---: |
+| S2 `-Os` | 2652 | 2016 | 6688 |
+| S2 `-Og` | 3438 | 2016 | 7312 |
+| S3 `-Os` | 2649 | 2016 | 6688 |
+| S3 `-Og` | 3434 | 2016 | 7328 |
+
+There were zero breaches of the 2048-byte frame and 8192-byte call-chain
+budgets. The highest frame is in `ProbeApp.cpp`. The highest chain totals
+are lower bounds. The statically checked subset omits SDK-only translations
+and leaves unknown and indirect calls, runtime/library frames, task entry and
+interrupt cost unresolved. A 16,384-byte configured task stack and its
+8192-byte allowance beyond the chain budget give no loaded high-water result.
+
+### Storage comparison
+
+Each pair is `sizeof` / `alignof`, in bytes. The stack checker reads constant
+symbols from Xtensa assembly. An independent translation unit read the capacity
+flags directly from the retained owner compile command, compiled byte arrays of
+length `sizeof(T)` and `alignof(T)` with the matching compiler at `-std=c++11
+-Os`, and used `nm -S --defined-only` on the unlinked objects. All 25 sizes and
+alignments matched per target. The two strict reports also matched and all 247
+stack source hashes rechecked. See `.build/ac15/comparison.log`.
+Reproduce the independent check with `python .build/ac15/independent_probe.py
+S2_DATABASE S3_DATABASE`. The generated source, commands, symbol output and
+`measurements.json` are in `.build/ac15/independent/`.
+
+| Type | S2 3 / 8 | S3 2 / 8 |
+| --- | ---: | ---: |
+| `CanBusOwner` | 18,312 / 8 | 16,760 / 8 |
+| `SdoClient` | 12,752 / 8 | 11,152 / 8 |
+| `Diagnostic` | 416 / 8 | 416 / 8 |
+| `Completion` | 272 / 8 | 272 / 8 |
+| `PdoRoute` | 156 / 4 | 156 / 4 |
+| `PdoRecord` | 832 / 8 | 832 / 8 |
+| `ReadContext` | 1936 / 8 | 1936 / 8 |
+| `ReadValue` | 96 / 8 | 96 / 8 |
+| `ReadProvenance` | 80 / 8 | 80 / 8 |
+| `ReadTarget` | 44 / 4 | 44 / 4 |
+| `Binding` | 32 / 4 | 32 / 4 |
+
+- **Nested.** `FirmwareProbe` contains `CanBusOwner` (23,040 and 21,264 bytes
+  for the whole probe). The S2 task separately places the `SdoClient`. The
+  owner contains 24 diagnostics (9984 bytes), including their 24 completions
+  (6528 bytes within the 9984). `SdoClient::pdos_` owns the PDO records and
+  their metadata. Reducing the independent probe from eight to seven routes
+  changed `SdoClient` to 11,896 / 10,296 bytes, 856 fewer on each target at
+  the same channel count. That comparison sacrifices a route slot. `ReadContext`
+  contains 15 values (1440 bytes), including provenance (1200 bytes within
+  those values). Each provenance contains a binding. The context also owns
+  its frozen target. Count each allocation only once.
+- **Shared S2 arena.** The nine record kinds in the bench entry share the
+  `ARENA_BYTES` block. `RouteRecord` is the maximum at 39,904 bytes with
+  8-byte alignment. For example `PdoExperiment` uses 27,368 bytes and
+  `AcquisitionRecord` uses 16,232 in that block. Smaller records can use the
+  tail for transient plan placement where the entry's compile-time bounds allow it.
+  S3 type sizes are for comparison and imply no S3 bench arena allocation.
+- **Concurrent S2 storage.** `reserveBenchHeap` requests distinct blocks for
+  the arena, the 10,768-byte `BenchRoute` and up to two 42,904-byte
+  `AxisSession` objects according to the controlled node table. With two
+  requested sessions those payloads total 136,480 bytes. `RouteWork` (9440)
+  and `SaveWork` (11,768) have separate conditional lifetimes. Console axis
+  placement also has its own blocks. These payloads exclude allocator overhead,
+  fragmentation, other allocations and the owner task stack.
+
+### Host handoff
+
+`cmake --build .build/ac11/native-make --parallel 8 --target capacity_test
+capacity_n1 capacity_n3 capacity_n8 capacity_n32` and `ctest --test-dir
+.build/ac11/native-make -R '^(capacity(_n[0-9]+|_mismatch)?|stack_check_contract|firmware_build_contract)$'
+--no-tests=error --output-on-failure` passed all eight registered cases.
+Console Python 3.12.10 ran 64 stack and 54 firmware contract tests. The firmware
+contract checks that both response files survive cleanup of the disposable build.
+CTest inventory and logs are in `.build/ac15/ctest-inventory.log` and
+`.build/ac15/ctest-final.log`. The repository and full CTest registration checks,
+generated version and object checks, Lichuan operation inventory, promptset
+integrity, all 62 promptset fixtures and `git diff --check` passed.
+A separate AgentCore review follows this handoff.
+
+Use the two image settings above for stages 16 and 17. Stage 16 owns equal-capacity
+placement and retained-data tests. Stage 17 owns service-gap and queue evidence.
+B04 and B05 still need lifetime-preserving proof for any proposed reduction.
+B06 and S65 still need contiguous and minimum internal heap, stack high-water
+and service gaps under the intended load. The historical one-axis startup and
+two stationary witnesses with 1784 bytes free establish no board maximum.
+Step 12's standard package rerun remains open before 28. Remote CI is deferred
+and unverified. Exact-commit merge and release requirements still apply.
+
 ## Bench grants
 
 The one-shot [S2 `m` handler](../../examples/s2_bench/main/main.cpp)

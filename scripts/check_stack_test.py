@@ -265,53 +265,104 @@ class BaselineTests(unittest.TestCase):
         self.assertFalse(result["failed"])
 
 
-class DriftTests(unittest.TestCase):
-    SOURCE = "src/a.cpp"
+def write_database(base, target, capacity, edit=None):
+    retained = base / target
+    toolchain = retained / "toolchain"
+    toolchain.mkdir(parents=True, exist_ok=True)
+    build = base / "deleted build" / target
+    sources = dict.fromkeys((*checker.DRIFT_SAMPLES, *checker.LAYOUT_UNITS, checker.IMAGE_ENTRIES[target]))
+    rows = {}
+    for source in sources:
+        member = checker.package_member(source)
+        file = build / "published" / member if member else base / source
+        is_cpp = source.endswith(".cpp")
+        compiler = f"xtensa-{target}-elf-{'g++' if is_cpp else 'gcc'}"
+        response = "cxxflags" if is_cpp else "cflags"
+        (toolchain / response).write_text(" ".join(checker.RESPONSE_FLAGS), encoding="utf-8")
+        flags = [flag for flag in checker.compile_flags(source, "-Os", [], capacity)
+                 if flag not in checker.RESPONSE_FLAGS]
+        rows[source] = {"file": file.as_posix(), "directory": (build / "component").as_posix(),
+                        "command": f'{compiler} @"{build.as_posix()}/toolchain/{response}" ' +
+                                   " ".join(flags + ["-fdiagnostics-color=always", "-Wall"])}
+    if edit:
+        edit(rows)
+    database = retained / "compile_commands.json"
+    database.write_text(json.dumps(list(rows.values())), encoding="utf-8")
+    return database
 
-    def test_actual_target_defaults_remain_strict(self):
-        with tempfile.TemporaryDirectory() as directory:
-            database = Path(directory) / "compile_commands.json"
-            for target, opt in (("esp32s2", "-Os"), ("esp32s3", "-Os")):
-                rows = [{"file": "C:/build/published/" + checker.package_member(source).as_posix(),
-                         "command": "gcc " + " ".join(checker.compile_flags(source, opt, []))}
-                        for source in checker.DRIFT_SAMPLES]
-                database.write_text(json.dumps(rows), encoding="utf-8")
-                self.assertEqual(checker.check_drift([target + "=" + str(database)], (target,)), [])
-                rows[0]["command"] += " -O2"
-                database.write_text(json.dumps(rows), encoding="utf-8")
-                self.assertTrue(checker.check_drift([target + "=" + str(database)], (target,)))
 
-    def database(self, directory, flags):
-        path = Path(directory) / "compile_commands.json"
-        path.write_text(json.dumps([{"file": "C:\\repo\\src\\a.cpp", "directory": "C:/b",
-                                     "command": "g++ -DX=1 @\"gone/cxxflags\" " + " ".join(flags) + " -o -c a.cpp"}]),
-                        encoding="utf-8")
-        return path
+class ImageInputTests(unittest.TestCase):
+    S2 = "esp32s2"
+    CAPACITY = (("SDO_CHANNELS", 3), ("PDO_ROUTES", 7))
+    OWNER = "adapters/owner/CanBusOwner.cpp"
 
-    def real_flags(self):
-        hidden = checker.RESPONSE_FLAGS + ["-fno-rtti"]
-        return [flag for flag in checker.compile_flags(self.SOURCE, "-Og", [])
-                if not flag.startswith("-D") and flag not in hidden]
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.base = Path(directory.name)
 
-    def test_matching_real_build_has_no_drift(self):
-        with tempfile.TemporaryDirectory() as directory:
-            database = self.database(directory, self.real_flags() + ["-fdiagnostics-color=always", "-Wall"])
-            self.assertEqual(checker.flag_drift(database, self.SOURCE), [])
+    def inputs(self, edit=None):
+        db = write_database(self.base, self.S2, self.CAPACITY, edit)
+        return checker.image_inputs([f"{self.S2}={db}"], (self.S2,))
 
-    def test_added_removed_and_standard_changes_are_drift(self):
-        with tempfile.TemporaryDirectory() as directory:
-            database = self.database(directory, self.real_flags() + ["-fstack-protector"])
-            self.assertIn("real build adds -fstack-protector", checker.flag_drift(database, self.SOURCE))
-            database = self.database(directory, [f for f in self.real_flags() if f != "-fno-jump-tables"])
-            self.assertIn("real build lacks -fno-jump-tables", checker.flag_drift(database, self.SOURCE))
-            database = self.database(directory, [f for f in self.real_flags() if f != "-std=gnu++2b"])
-            differences = checker.flag_drift(database, self.SOURCE)
-            self.assertTrue(any("effective standard" in item for item in differences), differences)
+    def change_flags(self, old, new):
+        def edit(rows):
+            rows[self.OWNER]["command"] = rows[self.OWNER]["command"].replace(old, new)
+        return edit
 
-    def test_missing_sample_is_drift(self):
-        with tempfile.TemporaryDirectory() as directory:
-            database = self.database(directory, self.real_flags())
-            self.assertTrue(checker.flag_drift(database, "src/other.cpp"))
+    def test_matching_image_has_no_drift_and_records_response_evidence(self):
+        layouts, drift = self.inputs()
+        self.assertEqual(drift, [])
+        self.assertEqual(layouts[self.S2]["defines"], dict(self.CAPACITY))
+        self.assertEqual({Path(path).name for path in layouts[self.S2]["response_files"]},
+                         {"cflags", "cxxflags"})
+
+    def test_added_removed_and_effective_options_are_drift(self):
+        for old, new, expected in (
+                ("-Wall", "-fstack-protector", "real build adds -fstack-protector"),
+                ("-fno-jump-tables", "", "real build lacks -fno-jump-tables"),
+                ("-std=gnu++2b", "", "effective standard"),
+                ("-Wall", "-O2", "effective optimization")):
+            with self.subTest(expected=expected):
+                _, drift = self.inputs(self.change_flags(old, new))
+                self.assertTrue(any(expected in item for item in drift), drift)
+
+    def test_missing_drift_sample_is_rejected(self):
+        _, drift = self.inputs(lambda rows: rows.pop(checker.DRIFT_SAMPLES[0]))
+        self.assertTrue(drift)
+
+    def test_missing_or_mismatched_unit_capacity_is_rejected(self):
+        flag = "-DMOTORCONTROLCAN_PDO_ROUTES=7"
+        for new, message in (("", "missing SDO channel or PDO route"),
+                             (flag[:-1] + "8", "capacity mismatch"),
+                             (flag + " -DMOTORCONTROLCAN_OWNER_REQUESTS=9", "capacity mismatch"),
+                             (flag + " -UMOTORCONTROLCAN_PDO_ROUTES", "ambiguous or unsupported")):
+            with self.subTest(new=new), self.assertRaisesRegex(checker.StackCheckError, message):
+                self.inputs(self.change_flags(flag, new))
+
+    def test_missing_or_ambiguous_image_units_are_rejected(self):
+        with self.assertRaisesRegex(checker.StackCheckError, "expected one"):
+            self.inputs(lambda rows: rows.pop(self.OWNER))
+        with self.assertRaisesRegex(checker.StackCheckError, "expected one"):
+            self.inputs(lambda rows: rows.update(duplicate=rows[self.OWNER]))
+        with self.assertRaisesRegex(checker.StackCheckError, "another entry point"):
+            self.inputs(lambda rows: rows.update(other={**rows[self.OWNER],
+                              "file": "/repo/" + checker.IMAGE_ENTRIES["esp32s3"]}))
+        with self.assertRaisesRegex(checker.StackCheckError, "no esp32s2 g\\+\\+ compile command"):
+            self.inputs(self.change_flags("xtensa-esp32s2", "xtensa-esp32s3"))
+
+    def test_missing_or_repeated_database_and_missing_response_are_rejected(self):
+        db = write_database(self.base, self.S2, self.CAPACITY)
+        pair = f"{self.S2}={db}"
+        for pairs, targets, message in (
+                ([pair], checker.TARGETS, "each requested target"),
+                ([pair, pair], (self.S2,), "Duplicate target"),
+                ([pair, f"esp32s3={db}"], checker.TARGETS, "Duplicate target")):
+            with self.subTest(pairs=pairs), self.assertRaisesRegex(checker.StackCheckError, message):
+                checker.image_inputs(pairs, targets)
+        (db.parent / "toolchain/cxxflags").unlink()
+        with self.assertRaisesRegex(checker.StackCheckError, "missing response file"):
+            checker.image_inputs([pair], (self.S2,))
 
 
 def run_quiet(argv):
@@ -335,18 +386,28 @@ class MainTests(unittest.TestCase):
             mock.patch.object(checker, "source_inventory", return_value=(["src/a.cpp"], {"sdk.cpp": "SDK"}, [])),
             mock.patch.object(checker, "source_hashes", return_value={"src/a.cpp": "0"}),
             mock.patch.object(checker, "compile_unit", side_effect=self.compile_unit),
-            mock.patch.object(checker, "context_sizes", return_value={"ActionContext": 1}),
+            mock.patch.object(checker, "context_sizes", side_effect=self.context_sizes),
         ]
         for patch in patches:
             patch.start()
             self.addCleanup(patch.stop)
 
-    def compile_unit(self, compiler, source, opt, include_dirs, output_dir, number):
+    def compile_unit(self, compiler, source, opt, include_dirs, output_dir, number, capacity):
+        self.assertEqual(dict(capacity), self.expected_capacity.get(compiler.target, {}))
         su = output_dir / "unit.su"
         ci = output_dir / "unit.ci"
         su.write_text("src/a.cpp:1:1:f()\t{}\tstatic\n".format(self.frame), encoding="utf-8")
         ci.write_text('graph: { title: "a"\n' + node("f", self.frame) + "\n}\n", encoding="utf-8")
         return su, ci
+
+    expected_capacity = {}
+
+    def context_sizes(self, compiler, flags, build_dir):
+        capacity = self.expected_capacity.get(compiler.target, {})
+        layout_flags = [f"-D{checker.CAPACITY_PREFIX}{name}={value}" for name, value in capacity.items()]
+        self.assertEqual([flag for flag in flags if flag.startswith("-DMOTORCONTROLCAN_")], layout_flags)
+        self.assertEqual([flag for flag in flags if flag.startswith("-std=")], ["-std=c++11"])
+        return {"ActionContext": 1}, {"ActionContext": 1}, capacity
 
     def toolchain(self, *missing):
         def finder(target, explicit=None):
@@ -372,6 +433,28 @@ class MainTests(unittest.TestCase):
         self.assertEqual(report["not_measured_sources"], {"sdk.cpp": "SDK"})
         self.assertIn("not measured", report["unmeasured_remainder"])
         self.assertEqual(set(report["measurements"]), set(checker.TARGETS))
+        self.assertEqual({layout["kind"] for layout in report["layouts"].values()}, {"standalone_estimate"})
+
+    def test_both_images_keep_their_own_layout_in_either_argument_order(self):
+        self.expected_capacity = {
+            "esp32s2": {"SDO_CHANNELS": 3, "PDO_ROUTES": 7, "OWNER_REQUESTS": 9,
+                        "OWNER_PRODUCERS": 6, "DISCOVERY_TARGETS": 3},
+            "esp32s3": {"SDO_CHANNELS": 2, "PDO_ROUTES": 8},
+        }
+        pairs = []
+        for target, capacity in self.expected_capacity.items():
+            db = write_database(self.base, target, capacity.items())
+            pairs += ["--target", target, "--compile-commands", f"{target}={db}"]
+        for arguments in (pairs, pairs[4:] + pairs[:4]):
+            with self.toolchain():
+                code, _, report = self.run_main(*arguments, "--strict")
+            self.assertEqual((code, report["status"]), (checker.EXIT_PASSED, "passed"), report.get("error"))
+            for target, capacity in self.expected_capacity.items():
+                self.assertEqual(report["layouts"][target]["effective_counts"], capacity)
+                flags = report["flags"][target]["stack"]["-Os"]["c++"]
+                self.assertIn("-std=gnu++2b", flags)
+                self.assertEqual([flag for flag in flags if flag.startswith("-DMOTORCONTROLCAN_")],
+                                 [f"-D{checker.CAPACITY_PREFIX}{name}={value}" for name, value in capacity.items()])
 
     def test_missing_toolchain_is_a_visible_skip_and_not_a_pass(self):
         with self.toolchain(*checker.TARGETS):
@@ -472,7 +555,7 @@ class MainTests(unittest.TestCase):
         self.assertIn("compile failed", report["error"])
 
     def test_empty_measurement_fails(self):
-        def empty(compiler, source, opt, include_dirs, output_dir, number):
+        def empty(compiler, source, opt, include_dirs, output_dir, number, capacity):
             su = output_dir / "unit.su"
             ci = output_dir / "unit.ci"
             su.write_text("", encoding="utf-8")
@@ -483,10 +566,12 @@ class MainTests(unittest.TestCase):
         self.assertEqual((code, report["status"]), (checker.EXIT_FAILED, "failed"))
 
     def test_real_build_option_drift_fails_before_measuring(self):
-        database = self.base / "compile_commands.json"
-        database.write_text(json.dumps([]), encoding="utf-8")
+        def edit(rows):
+            rows[checker.DRIFT_SAMPLES[0]]["command"] += " -O2"
+
+        database = write_database(self.base, "esp32s3", (("SDO_CHANNELS", 2), ("PDO_ROUTES", 8)), edit)
         with self.toolchain():
-            code, _, report = self.run_main("--compile-commands", "esp32s3=" + str(database))
+            code, _, report = self.run_main("--target", "esp32s3", "--compile-commands", "esp32s3=" + str(database))
         self.assertEqual((code, report["status"]), (checker.EXIT_FAILED, "failed"))
         self.assertTrue(report["flag_drift"])
         self.assertNotIn("measurements", report)
