@@ -26,6 +26,9 @@ returned 2 on node 1 and 0 on node 2 before the heartbeat change. The
 [consumer checks](reports/P8.md#10) cover the standalone native preview, the
 passive and opt-in ESP-IDF builds, and startup with synthetic SDK replies.
 The opt-in mode read still needs a board run.
+The [isolated TWAI guard regression](reports/P8.md#11) exercises ambiguous
+emergency evidence at owner handoff and deferred SDK submission, peer service
+and both best-effort stop outcomes with host fakes.
 
 [Prompt 68](reports/prompt_68.md) covers the common one-axis example, retained runtime commands,
 urgent stop and recovery, queue measurements, headless job steps and console integration. Its

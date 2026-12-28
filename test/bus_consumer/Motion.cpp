@@ -200,7 +200,7 @@ struct Motion : Bus {
         return true;
     }
 
-    void admit() {
+    void admit(Refusal reason = Refusal::NONE) {
         CHECK(motor.common.prepareEnable(now + 10000, now).code == M::Err::UNSUPPORTED);
         turn();
         CHECK(!enqueued);
@@ -212,8 +212,20 @@ struct Motion : Bus {
         CHECK(!startMove(19));
         --request.position.configurationGeneration;
         CHECK(startMove(20));
+        if (reason == Refusal::STALE_ZERO || reason == Refusal::UNORDERED_ZERO)
+            sdk.push(frame(0x81, 8, 0), now + 1);
         turn(); // Queued in the owner. The next turn calls the handoff guard.
         CHECK(enqueued == before && motor.native.moveActive());
+        if (reason == Refusal::STALE_ZERO || reason == Refusal::UNORDERED_ZERO) {
+            observeEmergency(motor, now);
+            CHECK(motor.emergency.handledCount == 1 && !motor.emergency.possibleFault);
+        }
+    }
+
+    void queueEmergencyPair() {
+        sdk.push(frame(0x81, 8, 1), now + 1);
+        sdk.push(frame(0x81, 8, 0), now + 2);
+        ++now; // Make both receives due in one owner turn.
     }
 
     void trigger() {
@@ -270,47 +282,161 @@ void completeMove() {
     CHECK(bus.adapter.shutdown());
 }
 
-void refuse(Refusal reason) {
+void eligibleEmergency(bool localZero) {
     Motion bus;
     bus.admit();
-    const unsigned before = bus.enqueued, attempts = bus.sdk.attempts;
+    const unsigned enqueued = bus.enqueued, attempts = bus.sdk.attempts, sent = bus.sdk.sent;
+    bus.sdk.push(frame(localZero ? 0x81 : 0x82, 8, localZero ? 0 : 1), bus.now + 1);
+    bus.turn();
+    CHECK(bus.services.node(localZero ? 0 : 1)->emcyCount == 1);
+    CHECK(bus.motor.emergency.handledCount == unsigned(localZero));
+    CHECK(!bus.motor.emergency.possibleFault && !bus.motor.native.faultBlocked());
+    CHECK(bus.enqueued == enqueued + 1 && bus.sdk.attempts == attempts + 1);
+    CHECK(bus.sdk.sent == sent + 1 && bus.sdk.last.id == 0x601 && indexOf(bus.sdk.last) == 0x607a);
+    bus.reply();
+    CHECK(bus.motor.native.cancelMove(bus.now, M::MoveInterruption::CANCELLED));
+    bus.turn();
+    CHECK(bus.sdk.sent == sent + 1);
+    CHECK(bus.adapter.shutdown());
+}
+
+void ambiguousEmergencySnapshots() {
+    Bus bus;
+    bus.sdk.push(frame(0x81, 8, 0), bus.now + 1);
+    bus.turn();
+    const auto verified = *bus.services.node(0);
+    const auto initial = bus.motor.emergency;
+    auto handled = initial;
+    handled.observe(&verified, bus.now);
+    CHECK(handled.handledCount == 1 && !handled.possibleFault);
+
+    auto snapshot = verified;
+    snapshot.route.generation++;
+    auto wrongEpoch = handled;
+    wrongEpoch.observe(&snapshot, bus.now);
+    CHECK(wrongEpoch.possibleFault);
+
+    snapshot = verified;
+    snapshot.emcy.route.binding.bindingGeneration++;
+    auto wrongEvent = initial;
+    wrongEvent.observe(&snapshot, bus.now);
+    CHECK(wrongEvent.possibleFault);
+
+    snapshot = verified;
+    snapshot.emcyTime.receivedTimeKnown = false;
+    auto unknownTime = initial;
+    unknownTime.observe(&snapshot, bus.now);
+    CHECK(unknownTime.possibleFault);
+
+    snapshot = verified;
+    snapshot.emcyCount = 0;
+    auto rollback = handled;
+    rollback.observe(&snapshot, bus.now);
+    CHECK(rollback.possibleFault);
+
+    snapshot = verified;
+    snapshot.emcyCount = UINT32_MAX;
+    const uint32_t previousCounts[] = {UINT32_MAX - 1u, UINT32_MAX};
+    for (const uint32_t previous : previousCounts) {
+        auto saturated = initial;
+        saturated.handledCount = previous;
+        saturated.observe(&snapshot, bus.now);
+        CHECK(saturated.possibleFault);
+    }
+    CHECK(bus.adapter.shutdown());
+}
+
+void refuse(Refusal reason) {
+    Motion bus;
+    bus.admit(reason);
+    const unsigned before = bus.enqueued, attempts = bus.sdk.attempts, sent = bus.sdk.sent;
     const unsigned guards = bus.guards, matched = bus.matched;
     const unsigned checks = bus.preflights, interlocks = bus.interlocks;
+    const bool paired = reason == Refusal::FAULT || reason == Refusal::DEFERRED_FAULT;
+    const auto* node = bus.services.node(0);
+    if (paired)
+        CHECK(node && !node->emcyCount && !node->emcy.errorCode);
     bus.inject = reason;
     if (reason == Refusal::AGE)
         bus.now += bus.options.maximumAgeUs;
     if (reason == Refusal::FAULT)
+        bus.queueEmergencyPair();
+    if (reason == Refusal::SINGLE_FAULT)
         bus.sdk.push(frame(0x81, 8, 1), bus.now + 1);
-    const bool deferred = reason == Refusal::INTERLOCK;
+    if (reason == Refusal::STALE_ZERO)
+        bus.sdk.push(frame(0x81, 8, 1), bus.now - 1);
+    if (reason == Refusal::UNORDERED_ZERO)
+        bus.sdk.push(frame(0x81, 8, 0), bus.now);
+    if (reason == Refusal::MISSING_ROUTE)
+        bus.motor.networkSlot = UINT8_MAX;
+    if (reason == Refusal::WRONG_ROUTE)
+        bus.motor.networkSlot = bus.peer.networkSlot;
+    const bool deferred = reason == Refusal::INTERLOCK || reason == Refusal::DEFERRED_FAULT;
     bus.sdk.defer = deferred;
     bus.turn();
     if (deferred) {
         CHECK(bus.adapter.txDepth() == 1 && bus.interlocks == interlocks + 1);
+        CHECK(bus.enqueued == before + 1 && bus.sdk.attempts == attempts + 1);
+        CHECK(bus.sdk.sent == sent && !bus.unsent && !bus.motor.native.faultBlocked());
         bus.sdk.defer = false;
-        bus.permitted = false;
+        if (reason == Refusal::DEFERRED_FAULT)
+            bus.queueEmergencyPair();
+        else
+            bus.permitted = false;
         bus.turn();
         CHECK(bus.interlocks == interlocks + 2);
     }
     bus.turn();
+    if (paired) {
+        CHECK(node->emcyCount == 2 && !node->emcy.errorCode && bus.permitted);
+        std::printf("%s EMCY pair: count=%u code=%u enqueued=%u attempts=%u sent=%u "
+                    "faultBlocked=%d provedUnsent=%u\n",
+                    deferred ? "Deferred" : "Handoff", unsigned(node->emcyCount),
+                    unsigned(node->emcy.errorCode), bus.enqueued - before,
+                    bus.sdk.attempts - attempts, bus.sdk.sent - sent,
+                    int(bus.motor.native.faultBlocked()), bus.unsent);
+    }
     bus.move.capture(bus.motor, Op::MOVE_ABSOLUTE);
     CHECK(bus.move.value.state == M::ActionState::FAILED);
     CHECK(bus.move.value.execution == M::ActionExecution::NOT_TRANSMITTED && !bus.move.uncertain);
     CHECK(bus.motor.native.moveAction().setup == M::ActionExecution::NOT_TRANSMITTED);
-    if (reason == Refusal::FAULT)
+    const bool fault = paired || reason == Refusal::SINGLE_FAULT || reason == Refusal::STALE_ZERO ||
+                       reason == Refusal::UNORDERED_ZERO || reason == Refusal::MISSING_ROUTE ||
+                       reason == Refusal::WRONG_ROUTE;
+    if (fault)
         CHECK(bus.motor.native.faultBlocked());
+    if (reason == Refusal::SINGLE_FAULT)
+        CHECK(node->emcyCount == 1 && node->emcy.errorCode == 1);
+    if (reason == Refusal::STALE_ZERO || reason == Refusal::UNORDERED_ZERO) {
+        CHECK(node->emcyCount == 2 && !node->emcy.errorCode);
+        CHECK(node->emcyTime.receivedUs == bus.motor.emergency.handledThroughUs);
+    }
     if (reason == Refusal::AGE)
         CHECK(!bus.motor.native.moveRefusal());
     CHECK(bus.guards == guards + 1);
     CHECK(bus.matched == matched + (reason != Refusal::BINDING));
-    const bool owned = deferred || reason == Refusal::AGE || reason == Refusal::FAULT;
+    const bool owned = fault || deferred || reason == Refusal::AGE;
     CHECK(bus.preflights == checks + owned);
     CHECK(bus.enqueued == before + deferred && bus.unsent == unsigned(deferred));
-    CHECK(bus.sdk.attempts == attempts + deferred && bus.sdk.sent == before);
+    CHECK(bus.sdk.attempts == attempts + deferred && bus.sdk.sent == sent);
     bus.inject = Refusal::NONE;
     bus.permitted = true;
     CHECK(!bus.startMove(21));
     bus.readMode(bus.peer);
     CHECK(bus.enqueued == before + deferred + 2 && bus.sdk.attempts == attempts + deferred + 2);
+    CHECK(bus.sdk.sent == sent + 2);
+    if (reason == Refusal::SINGLE_FAULT) {
+        // A later unambiguous zero does not clear either latch or permit a new move.
+        bus.sdk.push(frame(0x81, 8, 0), bus.now + 1);
+        bus.turn();
+        bus.observeEmergency(bus.motor, bus.now);
+        CHECK(node->emcyCount == 2 && !node->emcy.errorCode);
+        CHECK(bus.motor.emergency.possibleFault && bus.motor.native.faultBlocked());
+        Result saved;
+        CHECK(bus.move.take(20, saved) && !bus.startMove(21));
+        bus.turn();
+        CHECK(bus.enqueued == before + 2 && bus.sdk.sent == sent + 2);
+    }
     if (reason == Refusal::TRANSFER) {
         Result saved;
         CHECK(!bus.move.take(21, saved) && bus.move.take(20, saved));
@@ -399,6 +525,12 @@ void interrupt(bool missStopBudget) {
     bus.trigger();
     const unsigned before = bus.sdk.sent;
     dispatchDuringMove(bus); // TX confirmed. Withhold the trigger's SDO acknowledgement.
+    bus.queueEmergencyPair();
+    bus.turn();
+    bus.observeEmergency(bus.motor, bus.now);
+    CHECK(bus.motor.emergency.possibleFault && bus.motor.native.moveActive());
+    CHECK(bus.services.node(0)->emcyCount == 2 && !bus.services.node(0)->emcy.errorCode);
+    CHECK(bus.sdk.sent == before);
     // In one case a service gap uses the stop's full initial queue budget.
     // In the other the application requests it close to the trigger timeout.
     const unsigned remaining = missStopBudget ? bus.motor.options.responseTimeoutUs : 10;
@@ -412,6 +544,7 @@ void interrupt(bool missStopBudget) {
     bus.motor.inputs.stop = &policy;
     CHECK(bus.motor.common.prepareStop(M::AxisStopKind::QUICK_STOP, policy.deadlineUs, bus.now));
     bus.stop.reserve(bus.motor, Op::QUICK_STOP, 21);
+    const unsigned interlocks = bus.interlocks;
     bus.now += remaining;
     for (unsigned i = 0; i < 10 && bus.motor.native.busy(); ++i) {
         const unsigned sent = bus.sdk.sent;
@@ -426,7 +559,7 @@ void interrupt(bool missStopBudget) {
         }
     }
     CHECK(!bus.motor.native.busy() && bus.services.unresolved(0));
-    CHECK(bus.sdk.sent == before + 1);
+    CHECK(bus.sdk.sent == before + 1 && bus.interlocks == interlocks);
     bus.move.capture(bus.motor, Op::MOVE_ABSOLUTE);
     bus.stop.capture(bus.motor, Op::QUICK_STOP);
     CHECK(bus.motor.native.moveAction().interruption == M::MoveInterruption::STOP);
@@ -475,8 +608,13 @@ void retireBinding() {
 
 void checkMotionConsumer() {
     completeMove();
+    eligibleEmergency(true);
+    eligibleEmergency(false);
+    ambiguousEmergencySnapshots();
     const Refusal cases[] = {Refusal::BINDING, Refusal::SEQUENCE, Refusal::TRANSFER,
-                             Refusal::AGE, Refusal::FAULT, Refusal::INTERLOCK};
+                             Refusal::AGE, Refusal::FAULT, Refusal::SINGLE_FAULT,
+                             Refusal::STALE_ZERO, Refusal::UNORDERED_ZERO, Refusal::MISSING_ROUTE,
+                             Refusal::WRONG_ROUTE, Refusal::INTERLOCK, Refusal::DEFERRED_FAULT};
     for (Refusal reason : cases)
         refuse(reason);
     interrupt(false);

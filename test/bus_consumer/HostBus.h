@@ -88,6 +88,44 @@ struct Controller {
     }
 };
 
+struct EmergencyGuard {
+    C::NetworkRoute route;
+    uint32_t handledCount = 0;
+    uint64_t handledThroughUs = 0;
+    bool possibleFault = false;
+
+    bool matches(const C::NetworkRoute& observed) const {
+        return route.generation == observed.generation &&
+               M::sameBinding(route.binding, observed.binding) &&
+               route.heartbeatId == observed.heartbeatId && route.emcyId == observed.emcyId;
+    }
+
+    void observe(const C::NodeSnapshot* node, uint64_t at) {
+        if (possibleFault)
+            return;
+        if (!node || !matches(node->route) || node->exhausted ||
+            node->emcyCount == UINT32_MAX || node->emcyCount < handledCount) {
+            possibleFault = true;
+            return;
+        }
+        if (node->emcyCount == handledCount)
+            return;
+        // The latest record can account for only one new event. An older
+        // event can increase the count without replacing the retained zero.
+        const auto& time = node->emcyTime;
+        uint64_t first = 0, last = 0;
+        if (node->emcyCount - handledCount != 1 || node->emcy.errorCode ||
+            node->emcy.kind != C::NetworkEventKind::EMCY || !matches(node->emcy.route) ||
+            time.generation != route.generation || time.processedUs > at ||
+            !C::observationTimeBounds(time, first, last) || first <= handledThroughUs) {
+            possibleFault = true;
+            return;
+        }
+        handledCount = node->emcyCount;
+        handledThroughUs = last;
+    }
+};
+
 struct Axis {
     O::LichuanAxisSession native;
     O::LichuanAxisInputs inputs;
@@ -96,6 +134,8 @@ struct Axis {
     L::ReadTarget target;
     L::ReadContext read;
     L::ReadOptions options;
+    EmergencyGuard emergency;
+    uint8_t networkSlot = 0;
 
     explicit Axis(O::CanBusOwner& owner) : native(owner), profile(native, inputs), common(profile) {
         options.responseTimeoutUs = 2000;
@@ -105,7 +145,10 @@ struct Axis {
     }
 };
 
-enum class Refusal { NONE, BINDING, SEQUENCE, TRANSFER, AGE, FAULT, INTERLOCK };
+enum class Refusal {
+    NONE, BINDING, SEQUENCE, TRANSFER, AGE, FAULT, SINGLE_FAULT, STALE_ZERO, UNORDERED_ZERO,
+    MISSING_ROUTE, WRONG_ROUTE, INTERLOCK, DEFERRED_FAULT
+};
 
 struct Bus {
     Controller sdk;
@@ -119,6 +162,18 @@ struct Bus {
     Refusal inject = Refusal::NONE;
     bool permitted = true;
 
+    Axis* axisFor(const M::Binding& binding) {
+        if (M::sameBinding(binding, motor.native.binding()))
+            return &motor;
+        if (M::sameBinding(binding, peer.native.binding()))
+            return &peer;
+        return nullptr;
+    }
+
+    void observeEmergency(Axis& axis, uint64_t at) {
+        axis.emergency.observe(services.node(axis.networkSlot), at);
+    }
+
     bool guard(O::SequenceId id, C::SdoTransfer t, uint64_t at) {
         ++guards;
         // Corrupt only the copy presented to the application, after admission.
@@ -128,17 +183,15 @@ struct Bus {
             ++id.generation;
         if (inject == Refusal::TRANSFER)
             t.data[0] ^= 1;
-        Axis* axis = M::sameBinding(t.channel.binding, motor.native.binding()) ? &motor :
-                     M::sameBinding(t.channel.binding, peer.native.binding()) ? &peer : nullptr;
+        Axis* axis = axisFor(t.channel.binding);
         if (!axis)
             return false;
         ++matched;
         if (!axis->native.ownsDownload(id, t))
             return false;
         ++preflights;
-        const auto* node = services.node(axis == &motor ? 0 : 1);
-        const bool pendingFault = node && node->emcyCount && node->emcy.errorCode;
-        return axis->native.preflight(id, t, at, pendingFault);
+        observeEmergency(*axis, at);
+        return axis->native.preflight(id, t, at, axis->emergency.possibleFault);
     }
 
     O::Transport transport() {
@@ -190,6 +243,12 @@ struct Bus {
         // Distinct simulated servers, exclusive use and empty initial queues.
         CHECK(services.configure(slot, t.channel, true, true));
         CHECK(services.configureNetwork(slot, network, C::NetworkObserver(), now));
+        const auto* snapshot = services.node(slot);
+        CHECK(snapshot && !snapshot->emcyCount && !snapshot->emcyTime.present);
+        axis.networkSlot = slot;
+        axis.emergency.route = network;
+        axis.emergency.handledCount = 0;
+        axis.emergency.handledThroughUs = now;
         O::SdoReuse reuse;
         reuse.policy = O::SdoReusePolicy::NONE;
         CHECK(owner.setSdoReuse(binding, reuse, now));
@@ -206,12 +265,21 @@ struct Bus {
         config.sdkTxQueueDepth = 1;
         config.rxQueueDepth = 4;
         CHECK(adapter.start(config));
-        // Session preflight guards handoff only. The board independently checks
-        // its permit on every promotion, including after a deferred submission.
-        adapter.setDownloadInterlock(this, [](void* p, const C::SdoTransfer& t, uint64_t) {
+        // Resample faults and the board permit before each ordinary SDK attempt.
+        // The adapter excludes best-effort stops from this callback.
+        adapter.setDownloadInterlock(this, [](void* p, const C::SdoTransfer& t, uint64_t at) {
             Bus& b = *static_cast<Bus*>(p);
             ++b.interlocks;
-            return b.permitted && M::sameBinding(t.channel.binding, b.motor.native.binding());
+            Axis* axis = b.axisFor(t.channel.binding);
+            if (axis != &b.motor || !axis->native.ownsDownload(axis->native.sequence(), t))
+                return false;
+            b.observeEmergency(*axis, at);
+            if (axis->emergency.possibleFault) {
+                // Mark the exact action withdrawn. The adapter reports the held frame unsent.
+                axis->native.preflight(axis->native.sequence(), t, at, true);
+                return false;
+            }
+            return b.permitted;
         });
         open(motor, 0, 1, 3);
         open(peer, 1, 2, 3);

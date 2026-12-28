@@ -15,7 +15,7 @@ have different scopes.
 | [O2, O4 and soft limits](P6.md#06) | Checked selector ordering, retreat, recovery and reference timing. Fixed [selector evidence and move window checks](P6.md#bound-window-and-trigger-handoff) | Independent sign and travel evidence, switch response, home offset and drive enforcement |
 | [First homing observation](P6.md#07) | Checked S2 refusals, owner setup and reference invalidation. Fixed [boot-up during settlement and contradictory HALT evidence](P6.md#boot-up-and-stop-evidence-review) | Per-method witnessed edges and bounded travel, mode-6 transition and Q14 offset effects |
 | [Combined P6 review](P6.md#09) | Checked 51 indexes, 73 entries and 22 manual keys. Fixed stale input restoration, retained home parameters and stop correlation | [Attended P6 work and P8 exclusions](P6.md#attended-checks-and-p8-exclusions) |
-| [I02](#installed-consumer--i02) | Added relocated consumer coverage for motion and loss. A paired emergency still bypasses the fixture guard. | [Step 11 regression](#preparation-checks), P8 application on a live pair |
+| [I02](#installed-consumer--i02) | The relocated TWAI fixture now refuses a paired emergency at owner handoff and after a deferred SDK attempt. | [Step 11 host evidence](P8.md#11), guarded integration and P8 application on a live pair |
 | [Soak](#preparation-checks) | Reproduced an out-of-range dump and premature reuse of an unsettled trial | Steps 13 and 14 need regressions, loaded capture and restoration |
 | [S15](#bench-grants) | Removed the fixed grant range. The general claim about later identity reads was too broad | Same-boot live map and restoration |
 | [S50 and S51](#03) | Checked probe eligibility and rejected stale presence, faults and return notifications | Replug, independent CAN ordering and probe policy |
@@ -1445,7 +1445,9 @@ prerequisites, one simulated moving axis, one peer and one receiver.
 - Match the binding and verify ownership of the exact sequence and
   transfer before session preflight. Wrong binding, sequence or bytes,
   stale evidence and one pending nonzero emergency each prevent the download.
-  The [paired-event case](#preparation-checks) remains open.
+  [Step 11](P8.md#11) reproduced and fixed the paired-event bypass at both
+  transmission boundaries. The [preparation check](#preparation-checks)
+  records the original failure.
   A successful absolute move reaches rearm through the same path.
 - After a deferred SDK attempt, withdrawing the board interlock yields
   an unsent result. No later submission occurs. The peer remains
