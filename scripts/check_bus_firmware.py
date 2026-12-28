@@ -221,7 +221,7 @@ def check_two_axis_idf(runner, command, env, fixture):
     example = ROOT / "examples/two_axis_idf"
     application = ["main/" + source for source in ("main.cpp", "Application.cpp", "Refresh.cpp")]
     members = ["CMakeLists.txt", "sdkconfig.defaults", "main/CMakeLists.txt",
-               "main/Application.h", "main/EmergencyGuard.h", *application]
+               "main/Application.h", "main/EmergencyGuard.h", "main/Console.h", *application]
     (project / "main").mkdir(parents=True)
     for member in members:
         shutil.copy2(example / member, project / member)

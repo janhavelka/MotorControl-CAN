@@ -4,6 +4,9 @@ This ESP32-S3 example uses the core and bus exports, one TWAI controller,
 one receive owner and two independent CL86-C bindings. The ESP-IDF entry
 starts with CAN inactive. The console accepts an explicit
 `start-exclusive TX RX BITRATE NODE1 NODE2` and `mode AXIS` (1 or 2).
+Use unsigned decimal values separated by spaces or tabs. The parser
+rejects missing separators, overflow and trailing arguments before
+starting the controller or requesting a mode read.
 The start command asserts exclusive use of both SDO servers and that old
 local and remote work cannot be mistaken for current replies. Check the
 actual board, transceiver, pins, bitrate and connection set before using
@@ -42,10 +45,14 @@ that the host fake exercises.
   200 ms ramps and 12 s duration belong to the separately admitted
   mode 3 case. No mode selection is part of these operations. The
   example's ordinary release is limited to mode 1.
-- Before a download, the callback matches the binding and exact sequence
-  and transfer. Preflight checks session evidence. Every ordinary SDK
-  submission attempt samples the board interlock, route and accumulated
-  EMCY evidence again. An explicit quick stop has its own request and
+- Before a download, the callback matches the binding, sequence and exact
+  transfer. Every ordinary SDK submission attempt repeats session preflight
+  and checks the board interlock, route and accumulated EMCY evidence.
+  A deferred position download can lose its reference before submission.
+  The first enable or release word needs a refresh no older than one second.
+  Each later enable word uses the preceding word's accepted observation
+  with the same age limit. This time limit is an example policy.
+  An explicit quick stop has its own request and
   result. An unconfirmed quick stop is a best-effort command.
 - Use increasing request IDs. Consume the ordinary or stop result before
   reusing its slot. Each result owns its operation values and needed

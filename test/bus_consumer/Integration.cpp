@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // These identities, sequence observations, fixture approvals and envelopes are host inputs.
 #include "Application.h"
+#include "Console.h"
 #include "HostBus.h"
 #include <MotorControlCAN/profiles/lichuan_c/Pdo.h>
 #include <cstring>
@@ -153,8 +154,10 @@ struct Rig {
         return b;
     }
 
-    Rig() : app(sdk.driver(), board()) {
+    explicit Rig(bool start = true) : app(sdk.driver(), start ? board() : App::Board()) {
         CHECK(!app.turn(now) && !sdk.sent && !sdk.attempts);
+        if (!start)
+            return;
         E::TwaiConfig bus;
         bus.txPin = 4;
         bus.rxPin = 5;
@@ -421,6 +424,29 @@ void enable(Rig& r, unsigned slot) {
 
 void operation(unsigned slot) {
     {
+        Rig r(false);
+        App::Console console;
+        const char* invalid[] = {"start-exclusive4+5+250000+1+2", "start-exclusive 4 5 250000 1 4294967298",
+                                 "start-exclusive 4 5 250000 1 2 extra", "mode 1"};
+        for (const char* line : invalid) {
+            CHECK(console.command(r.app, line, r.now));
+            CHECK(!r.app.turn(r.now) && !r.sdk.attempts);
+        }
+        CHECK(!std::strcmp(console.command(r.app, "start-exclusive 4 5 250000 1 2", r.now),
+                           "controller started"));
+        CHECK(console.command(r.app, "mode1", r.now));
+        CHECK(console.command(r.app, "mode 4294967297", r.now));
+        r.tick();
+        CHECK(!r.sdk.attempts);
+        CHECK(!console.command(r.app, slot ? "mode 2" : "mode 1", r.now));
+        App::Result result;
+        for (unsigned i = 0; i < 50 && !console.take(r.app, slot, result); ++i)
+            r.tick();
+        CHECK(result.request == 1 && result.target.channel.binding.logicalAxisId == slot + 1);
+        CHECK(result.value.state == M::ActionState::SUCCEEDED && r.uploads(slot, 0x6061) == 1);
+        CHECK(!r.uploads(1 - slot, 0x6061) && !r.writes(slot) && !r.writes(1 - slot));
+    }
+    {
         Rig r;
         const auto bound = positionRecord();
         const auto absent = motion(r, slot, bound);
@@ -511,12 +537,14 @@ void operation(unsigned slot) {
 }
 
 void guard(unsigned slot) {
-    for (unsigned variation = 0; variation < 4; ++variation) {
+    for (unsigned variation = 0; variation < 5; ++variation) {
         Rig r;
         enable(r, slot);
         CHECK(r.refresh(slot).outcome == M::ReadOutcome::SUCCESS);
         const auto bound = positionRecord();
-        const auto intent = motion(r, slot, bound);
+        auto intent = motion(r, slot, bound);
+        if (variation == 4)
+            intent.reference.maximumAgeUs = 250; // Valid at handoff, expired on the next SDK attempt.
         const unsigned writes = r.writes(slot), attempts = r.sdk.attempts, handoffs = r.handoffs;
         const auto counts = r.app.transportCounts();
         const uint32_t id = r.next;
@@ -547,26 +575,68 @@ void guard(unsigned slot) {
             }
             if (variation == 2)
                 r.allow = false;
-            else {
+            else if (variation != 4) {
                 r.event(0x81 + slot, 8, 1);
                 r.event(0x81 + slot, 8, 0);
             }
             r.sdk.defer = false;
         }
         const auto result = r.result(slot, id);
+        const unsigned deferred = variation == 1 || variation == 2 || variation == 4 ? 1 : 0;
         CHECK(result.value.execution == M::ActionExecution::NOT_TRANSMITTED && !result.effectsPossible);
-        CHECK(r.writes(slot) == writes && r.sdk.attempts == attempts + (variation == 1 || variation == 2));
+        CHECK(r.writes(slot) == writes && r.sdk.attempts == attempts + deferred);
         CHECK(r.handoffs == handoffs + (variation == 3 ? 0 : 1));
         const auto after = r.app.transportCounts();
-        const unsigned deferred = variation == 1 || variation == 2 ? 1 : 0;
         CHECK(after.enqueued == counts.enqueued + deferred);
         CHECK(after.provedUnsent == counts.provedUnsent + deferred);
-        std::printf("guard axis=%u case=%u handoff=%u enqueue=%u submit=%u proved_unsent=%u\n",
+        std::printf("guard axis=%u case=%u handoff=%u enqueue=%u submit=%u proved_unsent=%u downloads=%u\n",
                     slot + 1, variation, r.handoffs - handoffs, after.enqueued - counts.enqueued,
-                    r.sdk.attempts - attempts, after.provedUnsent - counts.provedUnsent);
+                    r.sdk.attempts - attempts, after.provedUnsent - counts.provedUnsent,
+                    r.writes(slot) - writes);
         if (variation < 2)
             CHECK(r.app.node(slot)->emcyCount == 2 && r.app.node(slot)->emcy.errorCode == 0);
         r.peerMode(slot);
+        CHECK(r.writes(slot) == writes);
+    }
+    for (bool release : {false, true}) {
+        Rig r;
+        if (release) {
+            r.drives[slot].status = 0x8037;
+            r.drives[slot].monitor = 1;
+        }
+        CHECK(r.refresh(slot).outcome == M::ReadOutcome::SUCCESS);
+        const auto bound = enableRecord();
+        const auto intent = motion(r, slot, bound);
+        const auto id = r.next;
+        const auto attempts = r.sdk.attempts;
+        CHECK(r.command(slot, release ? Op::RELEASE : Op::ENABLE, &intent));
+        r.tick(1000001);
+        const auto terminal = r.result(slot, id, 1000);
+        std::printf("axis=%u stale %s downloads=%u attempts=%u possible=%d\n", slot + 1,
+                    release ? "release" : "enable", r.writes(slot), r.sdk.attempts - attempts,
+                    int(terminal.effectsPossible));
+        CHECK(terminal.value.execution == M::ActionExecution::NOT_TRANSMITTED);
+        CHECK(!r.writes(slot) && !terminal.effectsPossible);
+        CHECK(r.sdk.attempts == attempts + (release ? 0u : 2u));
+        if (!release) {
+            // Enable checks the retained targets before offering its first controlword.
+            CHECK(r.trace.size() == attempts + 2);
+            CHECK(r.trace[attempts].data[0] == 0x40 && indexOf(r.trace[attempts]) == 0x607a);
+            CHECK(r.trace[attempts + 1].data[0] == 0x40 && indexOf(r.trace[attempts + 1]) == 0x60ff);
+        }
+        r.peerMode(slot);
+    }
+    {
+        Rig r;
+        CHECK(r.refresh(slot).outcome == M::ReadOutcome::SUCCESS);
+        const auto bound = enableRecord();
+        auto intent = motion(r, slot, bound);
+        intent.action.commandIntervalUs = 1100000; // Word six's accepted report expires before seven.
+        const uint32_t id = r.next;
+        CHECK(r.command(slot, Op::ENABLE, &intent, 6000000));
+        CHECK(r.result(slot, id, 1000).value.state == M::ActionState::FAILED);
+        r.peerMode(slot);
+        CHECK(r.writes(slot) == 1 && r.writes(slot, 0x6040, 6) == 1);
     }
     for (bool shortStopBudget : {false, true}) {
         Rig r;

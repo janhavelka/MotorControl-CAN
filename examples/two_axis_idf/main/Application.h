@@ -113,7 +113,7 @@ class Application {
         return slot < 2 ? services_.pdo(slot) : nullptr;
     }
     TransportCounts transportCounts() const { return counts_; }
-    const C::NodeSnapshot* node(unsigned slot) const { return services_.node(slot); }
+    const C::NodeSnapshot* node(unsigned slot) const { return slot < 2 ? services_.node(slot) : nullptr; }
 
   private:
     enum class ReadPhase { NONE, IDENTITY, ASSIGNMENTS, LIMITS, STATE, DRIVER, CONTROL };
@@ -158,6 +158,7 @@ class Application {
     bool open(Axis& a, uint64_t now);
     bool current(const Axis& a) const;
     bool permit(const Axis& a, uint64_t now) const;
+    bool downloadAllowed(Axis& a, O::SequenceId id, const C::SdoTransfer& t, uint64_t now);
     bool observeEmergency(Axis& a, uint64_t now);
     bool promote(const C::SdoTransfer& transfer, uint64_t now);
     O::Transport transport();

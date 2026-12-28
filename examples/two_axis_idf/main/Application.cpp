@@ -181,8 +181,7 @@ bool Application::beforeDownload(O::SequenceId id, const C::SdoTransfer& t, uint
         return false;
     if (board_.observeDownload)
         board_.observeDownload(board_.context, id, t, now);
-    const bool fault = observeEmergency(*a, now);
-    return a->native.preflight(id, t, now, fault) && (quickStop(t) || permit(*a, now));
+    return downloadAllowed(*a, id, t, now);
 }
 
 bool Application::promote(const C::SdoTransfer& t, uint64_t now) {
@@ -191,11 +190,31 @@ bool Application::promote(const C::SdoTransfer& t, uint64_t now) {
         return false;
     if (quickStop(t))
         return true;
-    if (observeEmergency(*a, now)) {
-        a->native.preflight(a->native.sequence(), t, now, true);
+    // A held download can outlive its position witness even with a true board permit.
+    return downloadAllowed(*a, a->native.sequence(), t, now);
+}
+
+bool Application::downloadAllowed(Axis& a, O::SequenceId id, const C::SdoTransfer& t, uint64_t now) {
+    if (!a.native.preflight(id, t, now, observeEmergency(a, now)))
         return false;
+    if (quickStop(t))
+        return true;
+    // Enable and release preflight checks withdrawal. The application still
+    // owns the age of the decision. After each enable word use its accepted
+    // observation, including the settled pair after word seven.
+    if (a.ordinary.operation == Op::ENABLE || a.ordinary.operation == Op::RELEASE) {
+        uint64_t earliest = a.identity.window.earliestUs;
+        const auto& enable = a.native.enableAction();
+        if (a.ordinary.operation == Op::ENABLE && enable.commandCursor) {
+            const auto& step = enable.enable.steps[enable.commandCursor - 1];
+            if (!step.present)
+                return false;
+            earliest = step.earliestUs;
+        }
+        if (now < earliest || now - earliest > evidenceAgeUs)
+            return false;
     }
-    return permit(*a, now);
+    return permit(a, now);
 }
 
 bool Application::turn(uint64_t now) {
