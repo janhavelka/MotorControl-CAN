@@ -5,10 +5,13 @@ Take the remaining [v2](../archive/v2/README.md) checks from 33, 47, 54,
 58, 59 and 60, reusing 35 and 52. Define a range and show how a firmware
 caller requests, observes and stops motion. P4 owns synchronized starts.
 
-Execute only this package. Follow the [session instructions](README.md#running-one-package)
-and update [its progress row](PROGRESS.md) with the results.
-If selected in AgentCore, use host checks and retained evidence only.
-Run live procedures only in a separate [attended session](../COMMON.md#current-bench-rules).
+Case specification for [30](30_hil.md). Follow the
+[session rules](README.md#running-one-package) and [progress](PROGRESS.md).
+[Host 27](27_drive_host.md) owns all software, examples, source
+checks and offline tests below, including the host checks in Exit.
+[29](29_campaign_host.md) delivers the rehearsed procedures. Reuse
+verified results for unchanged paths. Run only the admitted observations
+under the [bench rules](../COMMON.md#current-bench-rules) during 30.
 
 ## Evidence
 
@@ -41,6 +44,10 @@ Run live procedures only in a separate [attended session](../COMMON.md#current-b
   as bounds. There is no need to seek another overspeed fault.
 
 ## Work
+
+Host 27 covers items 1–3 and 5. Prepare all mixed items offline.
+Take only the observations in items 4–5.
+Use campaign groups `P2-travel`, `P2-velocity`, `P2-change`.
 
 1. Review [captures 019 and 025](../../bench/20261208-attended/runs.zip)
    separately against the [record criteria](../../reports/prompt_58.md#remaining).
@@ -92,7 +99,7 @@ Run live procedures only in a separate [attended session](../COMMON.md#current-b
 
 ## Exit
 
-Run `move_absolute`, `move_relative`, `move_angle`, `move_commanded`,
+Before freeze, run `move_absolute`, `move_relative`, `move_angle`, `move_commanded`,
 `lichuan_motion_parity`, `lichuan_axis_profile`, `velocity`, `velocity_owner`,
 `acceleration_ramp`, `velocity_change`, `move_replacement`, `record_checks`,
 `reviewed_records` and `record_console`. Reconcile the [P7 assignments](../../reports/P7.md#inventory-at-30b976e4)

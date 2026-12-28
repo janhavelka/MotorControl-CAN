@@ -134,9 +134,9 @@ class PromptSequenceTests(unittest.TestCase):
         self.assertEqual(result["counts"]["archived_stages"], 78)
         self.assertEqual(result["counts"]["superseded_stages"], 21)
         self.assertEqual(result["counts"]["driver_packages"], 7)
-        self.assertEqual(result["counts"]["software_stages"], 19)
+        self.assertEqual(result["counts"]["software_stages"], 22)
         self.assertEqual(result["counts"]["retired_host_stages"], 6)
-        self.assertEqual(result["counts"]["active_host_stages"], 13)
+        self.assertEqual(result["counts"]["active_host_stages"], 16)
         # Family reference packs added on 2026-11-19 (docs/reference/<pack>/SOURCES.json), plus
         # the two canopen_supervision records added on 2026-12-15.
         self.assertEqual(result["counts"]["hashed_artifacts"], 340)
@@ -319,7 +319,7 @@ class PromptSequenceTests(unittest.TestCase):
 
     def test_platform_scope_is_separate(self):
         plan = json.loads(SEQUENCE.read_text(encoding="utf-8"))
-        next(p for p in plan["prompts"] if p["id"] == "20")["v2"].append(67)
+        next(p for p in plan["cases"] if p["id"] == "20")["v2"].append(67)
         self.assert_rejected({SEQUENCE: json.dumps(plan)}, "Keep platform-only work outside the driver")
 
     def test_unified_manifest_requires_both_phases_in_order(self):
@@ -339,15 +339,16 @@ class PromptSequenceTests(unittest.TestCase):
                           ("19", {"phase": "qualification"}), ("20", {"phase": "host"}),
                           ("23", {"legacy_id": "P4"}), ("26", {"id": "25"})):
             with self.subTest(key=key, edit=edit):
-                changed = [dict(p, **edit) if p["id"] == key else p for p in plan["prompts"]]
-                self.assertTrue(CHECKER.manifest_errors(dict(plan, prompts=changed)))
+                group = "cases" if key in CHECKER.DRIVER_STEPS else "prompts"
+                changed = [dict(p, **edit) if p["id"] == key else p for p in plan[group]]
+                self.assertTrue(CHECKER.manifest_errors({**plan, group: changed}))
 
     def test_host_stage_selection_and_audit_inputs(self):
         plan = json.loads(SEQUENCE.read_text(encoding="utf-8"))
         stages = [p for p in plan["prompts"] if p["phase"] == "host"]
         self.assertFalse(CHECKER.host_errors(SEQUENCE.parent, stages))
-        for edit in ({"version": True}, {"version": 2}, {"scope": "Driver"}):
-            self.assertIn("version 4", " ".join(CHECKER.manifest_errors(dict(plan, **edit))))
+        for edit in ({"version": True}, {"version": 4}, {"scope": "Driver"}):
+            self.assertIn("version 5", " ".join(CHECKER.manifest_errors(dict(plan, **edit))))
         for key, edit, error in (
                 ("07", {"file": "../driver/23_faults.md"}, "invalid host filename"),
                 ("09", {"kind": "work"}, "selectable with kind audit"),
@@ -365,6 +366,9 @@ class PromptSequenceTests(unittest.TestCase):
                 ("14", {"depends_on": ["03"]}, "required direct inputs"),
                 ("16", {"depends_on": ["01"]}, "required direct inputs"),
                 ("17", {"depends_on": ["13", "15"]}, "required direct inputs"),
+                ("28", {"depends_on": ["09"]}, "required direct inputs"),
+                ("29", {"depends_on": ["17", "27"]}, "required direct inputs"),
+                ("18", {"depends_on": ["09", "12", "17"]}, "audit all work"),
                 ("18", {"depends_on": ["12"]}, "audit all work"),
                 ("19", {"depends_on": ["12"]}, "audit all work")):
             with self.subTest(key=key, edit=edit):
@@ -375,7 +379,7 @@ class PromptSequenceTests(unittest.TestCase):
     def test_retired_hosts_keep_evidence_outside_the_queue(self):
         plan = json.loads(SEQUENCE.read_text(encoding="utf-8"))
         self.assertEqual([p["id"] for p in plan["prompts"] if not p.get("archived")],
-                         [f"{i:02}" for i in range(7, 27) if i != 20])
+                         [f"{i:02}" for i in range(7, 18)] + ["27", "28", "29", "18", "19", "30"])
         plan["prompts"].insert(0, {"id": "06", "file": "06_limits.md"})
         self.assertTrue(CHECKER.manifest_errors(plan))
         progress = SEQUENCE.parent / "PROGRESS.md"
@@ -443,7 +447,7 @@ class PromptSequenceTests(unittest.TestCase):
             for item in stages:
                 key = item["id"]
                 owner = item["legacy_id"][:2]
-                name = "residual_software_audit.md" if owner == "SC" else owner + ".md"
+                name = "residual_software_audit.md" if owner not in ("P6", "P8") else owner + ".md"
                 report = reports / name
                 link = f"[evidence](../../reports/{name}#{key})"
                 done = re.sub(r"^(\| " + key + r" \| [^|]+ \| ).*$", r"\g<1>COMPLETE | " + link + " |",
@@ -476,12 +480,77 @@ class PromptSequenceTests(unittest.TestCase):
             parent.write_text("", encoding="utf-8")
             self.assertIn("two-way driver assignment", validate(pending))
 
+    def test_campaign_is_the_only_physical_assignment_and_preserves_every_case(self):
+        plan = json.loads(SEQUENCE.read_text(encoding="utf-8"))
+        *host, campaign, ci = plan["prompts"]
+        for edit in ({"archived": True}, {"kind": "work"}, {"phase": "host"},
+                     {"file": "20_enable_stop.md"}, {"depends_on": ["18"]}):
+            changed = [*host, dict(campaign, **edit), ci]
+            self.assertTrue(CHECKER.manifest_errors(dict(plan, prompts=changed)))
+        changed = [*host, *plan["cases"], campaign, ci]
+        self.assertTrue(CHECKER.manifest_errors(dict(plan, prompts=changed)))
+        first, *rest = plan["cases"]
+        trials = first["trials"]
+        for edit in ({"host": "28"}, {"trials": []}, {"trials": trials[1:]},
+                     {"trials": trials[::-1]}, {"trials": [*trials, trials[0]]},
+                     {"trials": [dict(trials[0], requires=" "), *trials[1:]]},
+                     {"trials": [dict(trials[0], observe=None), *trials[1:]]}):
+            changed = [dict(first, **edit), *rest]
+            self.assertTrue(CHECKER.manifest_errors(dict(plan, cases=changed)))
+        self.assertTrue(CHECKER.manifest_errors(dict(plan, cases=plan["cases"][::-1])))
+        self.assert_rejected({SEQUENCE: json.dumps(dict(plan, cases=[dict(first, archived=False), *rest]))},
+                             "preserve the archived P1 handoff")
+        path = SEQUENCE.parent / campaign["file"]
+        self.assert_rejected({path: path.read_text(encoding="utf-8").replace("](20_enable_stop.md)", "")},
+                             "P1: missing campaign")
+        path = SEQUENCE.parent / "27_drive_host.md"
+        self.assert_rejected({path: path.read_text(encoding="utf-8").replace("](20_enable_stop.md)", "")},
+                             "P1: missing campaign")
+        malformed = [dict(first, v2=[{}]), *rest]
+        self.assert_rejected({SEQUENCE: json.dumps(dict(plan, cases=malformed))}, "P1: missing or repeated")
+        progress = SEQUENCE.parent / "PROGRESS.md"
+        hidden = progress.read_text(encoding="utf-8") + "\n| Hidden | [30](30_hil.md) | CLOSED |\n"
+        self.assert_rejected({progress: hidden}, "30_hil.md: AgentCore completion hint")
+
+    def test_campaign_offline_plan_and_host_preflight(self):
+        spec = importlib.util.spec_from_file_location("hil", ROOT / "scripts/hil.py")
+        hil = importlib.util.module_from_spec(spec)
+        with patch.dict(sys.modules, check_promptset=CHECKER), patch.object(sys, "dont_write_bytecode", True):
+            spec.loader.exec_module(hil)
+        result, cases, progress = CHECKER.check_plan()
+        self.assertTrue(result["passed"], result["errors"])
+
+        def run(option, expected, checked=result):
+            output = io.StringIO()
+            with patch.object(hil, "check_plan", return_value=(checked, cases, progress)), \
+                    contextlib.redirect_stdout(output):
+                self.assertEqual(hil.main([option]), expected)
+            report = json.loads(output.getvalue())
+            self.assertIs(report["offline"], True)
+            return report
+
+        plan = run("--plan", 0)
+        self.assertEqual([case["id"] for case in plan["cases"]], list(CHECKER.DRIVER_STEPS))
+        self.assertEqual(plan["trial_groups"], 21)
+        for key in CHECKER.HOST_STEPS:
+            progress[key][1] = "COMPLETE"
+        run("--preflight", 0)
+        for key in CHECKER.HOST_STEPS:
+            progress[key][1] = "Partial"
+            self.assertEqual(run("--preflight", 2)["pending_host"], {key: "Partial"})
+            progress[key][1] = "COMPLETE"
+        for option in ("--plan", "--preflight"):
+            self.assertIn("errors", run(option, 1, {"passed": False, "errors": ["malformed"]}))
+        for invalid in ([], ["--live"], ["--plan", "--preflight"], ["--plan", "--port", "x"]):
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                hil.main(invalid)
+
     def test_driver_order_and_coverage(self):
         plan = json.loads(SEQUENCE.read_text(encoding="utf-8"))
-        plan["prompts"] = [p for p in plan["prompts"] if p["id"] != "26"]
+        plan["cases"] = [p for p in plan["cases"] if p["id"] != "26"]
         self.assert_rejected({SEQUENCE: json.dumps(plan)}, "seven remaining CL86-C driver packages")
         plan = json.loads(SEQUENCE.read_text(encoding="utf-8"))
-        next(p for p in plan["prompts"] if p["id"] == "20")["v2"].remove(31)
+        next(p for p in plan["cases"] if p["id"] == "20")["v2"].remove(31)
         self.assert_rejected({SEQUENCE: json.dumps(plan)}, "Every superseded prompt needs a destination")
 
     def test_mixed_prompt_keeps_consumer_assignment(self):
@@ -489,16 +558,16 @@ class PromptSequenceTests(unittest.TestCase):
         plan["optional"].remove(54)
         self.assert_rejected({SEQUENCE: json.dumps(plan)}, "Keep the consumer and platform assignments")
 
-    def test_runner_requires_local_files_and_active_entries(self):
+    def test_case_files_are_local_and_preserve_host_handoff(self):
         plan = json.loads(SEQUENCE.read_text(encoding="utf-8"))
-        first = next(p for p in plan["prompts"] if p["id"] == "21")
+        first = next(p for p in plan["cases"] if p["id"] == "21")
         filename = first["file"]
         for invalid in ("driver/" + filename, "README.md"):
             first["file"] = invalid
             self.assert_rejected({SEQUENCE: json.dumps(plan)}, "P2: invalid driver filename")
         first["file"] = filename
         first["archived"] = True
-        self.assert_rejected({SEQUENCE: json.dumps(plan)}, "P2: keep every driver assignment selectable")
+        self.assert_rejected({SEQUENCE: json.dumps(plan)}, "P2: only P1 has an archived host pass")
 
     def test_driver_progress_cannot_hide_work_from_agentcore(self):
         path = SEQUENCE.parent / "PROGRESS.md"
@@ -524,12 +593,12 @@ class PromptSequenceTests(unittest.TestCase):
             with self.subTest(edit=edit):
                 changed = [*steps, dict(ci, **edit)]
                 self.assertTrue(CHECKER.manifest_errors(dict(plan, prompts=changed)))
-        next(p for p in plan["prompts"] if p["id"] == "21")["kind"] = "ci"
+        next(p for p in plan["cases"] if p["id"] == "21")["kind"] = "ci"
         self.assert_rejected({SEQUENCE: json.dumps(plan)}, "P2: driver qualification requires kind physical")
 
-    def test_only_accepted_p1_can_leave_the_numbered_queue(self):
+    def test_only_accepted_p1_can_archive_its_host_handoff(self):
         plan = json.loads(SEQUENCE.read_text(encoding="utf-8"))
-        p1 = next(item for item in plan["prompts"] if item["id"] == "20")
+        p1 = next(item for item in plan["cases"] if item["id"] == "20")
         p1["archived"] = True
         progress = SEQUENCE.parent / "PROGRESS.md"
         original = progress.read_text(encoding="utf-8")

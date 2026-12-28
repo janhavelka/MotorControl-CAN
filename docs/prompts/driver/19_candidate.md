@@ -45,6 +45,14 @@ separate. A consumer regression cannot certify an installation.
    case and final restoration. Include any unverified no-traffic claim.
    Retain uncertainty and name the next measurement for each open case.
 
+4. Freeze the [campaign](30_hil.md) with its exact reviewed commands,
+   manifest and trial IDs, tool and firmware versions, hashes, candidate
+   inputs, artifact locations, fixture assumptions and restoration records.
+   Rehearse the combined inputs offline and verify the host and hardware
+   gates fail closed. Keep live work blocked pending a verified final SHA,
+   all host exits and fresh attendance. Cross-link the freeze in the P8
+   report and record any outstanding observation beside its case.
+
 ## Exit
 
 Run all seven named [P8 tests](26_handoff.md#exit) and the

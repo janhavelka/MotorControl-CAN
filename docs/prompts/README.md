@@ -12,15 +12,15 @@ own machine behavior.
 
 ## Execution order
 
-- [Host steps 07–19](driver/PROGRESS.md#host-work) build on the completed
+- [Host steps 07–17, 27–29 and 18–19](driver/PROGRESS.md#host-work) build on the completed
   results for 01–06. Use local tests,
   compile-only builds and retained evidence. Follow the [stage instructions](driver/README.md#select-one-stage)
   and record each result in [its own report section](driver/README.md#record-the-result).
-- [Qualification steps 20–26](driver/PROGRESS.md#driver-qualification)
-  keep the existing package IDs and [acceptance criteria](driver/README.md#running-one-package).
-  AgentCore skips step 20 after the [P1 host handoff](START_HERE.md#scheduled-codex-agentloop).
-  P1 still needs attended measurements. Select steps 21–26 only when
-  explicitly assigned. [P7](../reports/P7.md) is the completed inventory.
+- [30](driver/30_hil.md) handles all physical qualification after host
+  implementation, rehearsal, review and freeze. Cases 20–26 retain their
+  [verdicts](driver/PROGRESS.md#driver-qualification) and [acceptance criteria](driver/README.md#running-one-package).
+  Include outstanding measurements after the [P1 host handoff](START_HERE.md#scheduled-codex-agentloop).
+  [P7](../reports/P7.md) is the completed inventory.
 
 Use [AgentCore](START_HERE.md#agentcore-in-vs-code) for unattended work.
 Keep live procedures in separately attended sessions under the

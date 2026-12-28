@@ -123,17 +123,17 @@ def evidence_links(source, text, directory):
 
 
 def driver_queue_errors(driver, item, state, evidence):
-    """Only the P1 host handoff can retire a driver prompt from AgentCore."""
+    """Preserve P1’s accepted host handoff without losing its physical cases."""
     key = item.get("legacy_id", "")
     archived = item.get("archived", False)
     if item.get("kind") != "physical":
         return [key + ": driver qualification requires kind physical"]
     if item.get("depends_on"):
         return [key + ": driver packages must remain independent"]
-    if archived is False:
-        return []
-    if key != "P1" or archived is not True:
-        return [key + ": keep every driver assignment selectable in manifest order except accepted P1"]
+    if key != "P1":
+        return [] if archived is False else [key + ": only P1 has an archived host pass"]
+    if archived is not True:
+        return [key + ": preserve the archived P1 handoff"]
     reports = driver.parent.parent / "reports"
     report = reports / "P1.md"
     links = evidence_links(driver / "PROGRESS.md", evidence, reports)
@@ -210,10 +210,22 @@ HOST_STEPS = {
     "13": ("SC05", ("03",)), "14": ("SC05a", ("13",)),
     "15": ("SC06", ("01",)), "16": ("SC06a", ("15",)),
     "17": ("SC07", ("13", "14", "15", "16")),
-    "18": ("SC08", ("02", "04", "09", "12", "17")),
+    "27": ("H1", ("01", "03", "04")),
+    "28": ("H2", ("09", "12")),
+    "29": ("H3", ("17", "27", "28")),
+    "18": ("SC08", ("02", "04", "09", "12", "17", "29")),
     "19": ("P8c", ("10", "12", "09", "18")),
 }
 DRIVER_STEPS = {"20": "P1", "21": "P2", "22": "P3", "23": "P5", "24": "P4", "25": "P6", "26": "P8"}
+CASE_TRIALS = {
+    "20": ("27", ("enable", "release", "stop")),
+    "21": ("27", ("travel", "velocity", "change")),
+    "22": ("27", ("route", "retention", "heartbeat")),
+    "23": ("27", ("fault", "counter", "loss")),
+    "24": ("28", ("maps", "sync", "group-stop")),
+    "25": ("28", ("inputs", "home", "limits", "outputs")),
+    "26": ("28", ("consumer", "interruption")),
+}
 RETIRED_HOST = {
     "01": "01_claims.md", "02": "02_startup.md", "03": "03_recovery.md",
     "04": "04_stop.md", "05": "05_inputs.md", "06": "06_limits.md",
@@ -274,23 +286,40 @@ def has_stage_evidence(text, key):
 
 def manifest_errors(plan):
     """Check both phases and the separate AgentCore CI handoff."""
-    items = plan.get("prompts") if isinstance(plan, dict) else None
-    if (not isinstance(items, list) or not all(isinstance(item, dict) for item in items)
-            or [item.get("id") for item in items] != [*ACTIVE_HOST, *DRIVER_STEPS, "CI"]):
-        return ["Expected active host stages and seven remaining CL86-C driver packages followed by the CI handoff"]
-    if type(plan.get("version")) is not int or plan["version"] != 4 or plan.get("scope") != "CL86-C":
-        return ["Expected version 4 and CL86-C scope"]
+    if not isinstance(plan, dict):
+        plan = {}
+    items, cases = plan.get("prompts"), plan.get("cases")
+    for group, ids in ((items, [*ACTIVE_HOST, "30", "CI"]), (cases, list(DRIVER_STEPS))):
+        if (not isinstance(group, list) or not all(isinstance(item, dict) for item in group)
+                or [item.get("id") for item in group] != ids):
+            return ["Expected active host stages and seven remaining CL86-C driver packages "
+                    "under one campaign followed by the CI handoff"]
+    if type(plan.get("version")) is not int or plan["version"] != 5 or plan.get("scope") != "CL86-C":
+        return ["Expected version 5 and CL86-C scope"]
+    campaign = items[-2]
+    if (campaign.get("phase") != "qualification" or campaign.get("kind") != "physical"
+            or campaign.get("archived", False) is not False or campaign.get("depends_on") != ["19"]
+            or campaign.get("file") != "30_hil.md"):
+        return ["30: keep one physical campaign after the frozen candidate"]
     ci = items[-1]
     if (ci.get("kind") != "ci" or ci.get("archived") is not True
             or ci.get("file") != "CI.md" or ci.get("phase") != "verification"):
         return ["Keep CI.md archived with kind ci during the remote CI deferral"]
     errors = []
-    for item in items[:-1]:
+    for item in items[:-2] + cases:
         step = item["id"]
         if step in HOST_STEPS:
             phase, key = "host", HOST_STEPS[step][0]
         else:
             phase, key = "qualification", DRIVER_STEPS[step]
+            host, names = CASE_TRIALS[step]
+            trials = item.get("trials")
+            if (item.get("host") != host or not isinstance(trials, list)
+                    or not all(isinstance(t, dict) for t in trials)
+                    or [t.get("id") for t in trials] != [f"{key}-{name}" for name in names]
+                    or any(not isinstance(t.get(field), str) or not t[field].strip()
+                           for t in trials for field in ("observe", "requires"))):
+                errors.append(f"{step}: incomplete trial coverage or wrong host owner")
         if item.get("phase") != phase or item.get("legacy_id") != key:
             errors.append(f"{step}: expected {phase} step for {key}")
     return errors
@@ -404,6 +433,16 @@ def main():
     parser.add_argument("--json-report", type=Path,
                         help="Write this planning-check result as JSON")
     args = parser.parse_args()
+    result, _, _ = check_plan(args.check_git_ref, args.check_live_baseline)
+    if args.json_report:
+        args.json_report.parent.mkdir(parents=True, exist_ok=True)
+        args.json_report.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(result, indent=2))
+    return 0 if result["passed"] else 1
+
+
+def check_plan(check_git_ref=None, check_live_baseline=False):
+    """Validate the checkout and return the case list and progress from that same read."""
     root = Path(__file__).resolve().parents[1]
     errors = []
     counts = {"stages": 0, "requirements": 0, "multidrive_stage_gates": 0,
@@ -447,15 +486,15 @@ def main():
             local_only = record.get("retention") == "local_only"
             if local_only:
                 local_only_paths.add(path)
-                if args.check_git_ref:
-                    prefix = "HEAD:" if args.check_git_ref == "HEAD" else ":"
+                if check_git_ref:
+                    prefix = "HEAD:" if check_git_ref == "HEAD" else ":"
                     try:
                         stored = subprocess.run(
                             ["git", "cat-file", "-e", prefix + relative], cwd=root,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                             timeout=10, check=False)
                         require(stored.returncode != 0,
-                                "Git " + args.check_git_ref + ": local-only artifact is stored "
+                                "Git " + check_git_ref + ": local-only artifact is stored "
                                 + relative)
                     except (OSError, subprocess.TimeoutExpired) as exc:
                         errors.append("Git artifact check: " + str(exc))
@@ -473,18 +512,18 @@ def main():
             require(hashlib.sha256(content).hexdigest() == record.get("sha256"),
                     label + ": SHA-256 mismatch " + rel)
             counts["local_only_artifacts" if local_only else "hashed_artifacts"] += 1
-            if args.check_git_ref and not local_only:
-                prefix = "HEAD:" if args.check_git_ref == "HEAD" else ":"
+            if check_git_ref and not local_only:
+                prefix = "HEAD:" if check_git_ref == "HEAD" else ":"
                 try:
                     stored = subprocess.run(
                         ["git", "cat-file", "blob", prefix + relative], cwd=root,
                         stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                         timeout=10, check=False)
                     require(stored.returncode == 0,
-                            "Git " + args.check_git_ref + ": missing artifact " + relative)
+                            "Git " + check_git_ref + ": missing artifact " + relative)
                     if stored.returncode == 0:
                         require(hashlib.sha256(stored.stdout).hexdigest() == record.get("sha256"),
-                                "Git " + args.check_git_ref + ": SHA-256 mismatch " + relative)
+                                "Git " + check_git_ref + ": SHA-256 mismatch " + relative)
                         counts["git_artifact_files"] += 1
                 except (OSError, subprocess.TimeoutExpired) as exc:
                     errors.append("Git artifact check: " + str(exc))
@@ -577,25 +616,25 @@ def main():
                     for path in (fit / "vendor").rglob("*") if path.is_file()}
     require(actual_paths == required_paths, label + ": missing/unexpected vendored files")
     check_records(fit, records, label)
-    if args.check_git_ref:
+    if check_git_ref:
         relative = "experiments/canopen_service_fit/UPSTREAM.json"
-        prefix = "HEAD:" if args.check_git_ref == "HEAD" else ":"
+        prefix = "HEAD:" if check_git_ref == "HEAD" else ":"
         try:
             stored = subprocess.run(["git", "cat-file", "blob", prefix + relative], cwd=root,
                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                     timeout=10, check=False)
             require(stored.returncode == 0 and stored.stdout == (fit / "UPSTREAM.json").read_bytes(),
-                    "Git " + args.check_git_ref + ": upstream manifest missing/differs " + relative)
+                    "Git " + check_git_ref + ": upstream manifest missing/differs " + relative)
             vendor_relative = "experiments/canopen_service_fit/vendor"
             inventory_command = (["git", "ls-tree", "-r", "--name-only", "-z", "HEAD", "--", vendor_relative]
-                                 if args.check_git_ref == "HEAD" else
+                                 if check_git_ref == "HEAD" else
                                  ["git", "ls-files", "--cached", "-z", "--", vendor_relative])
             inventory = subprocess.run(inventory_command, cwd=root, stdout=subprocess.PIPE,
                                        stderr=subprocess.PIPE, timeout=10, check=False)
             expected_git_paths = {"experiments/canopen_service_fit/" + path for path in required_paths}
             require(inventory.returncode == 0 and
                     set(inventory.stdout.decode("utf-8", errors="replace").split("\0")) - {""} == expected_git_paths,
-                    "Git " + args.check_git_ref + ": missing/unexpected vendored files")
+                    "Git " + check_git_ref + ": missing/unexpected vendored files")
         except (OSError, subprocess.TimeoutExpired) as exc:
             errors.append("Git upstream manifest check: " + str(exc))
 
@@ -666,7 +705,7 @@ def main():
                        for path in (baseline / "MotorControl-RS").rglob("*") if path.is_file()}
     require(actual_snapshot == expected_snapshot, "Baseline has unexpected or unlisted files")
     require((baseline / "MotorControl-RS/LICENSE").is_file(), "Copied source lacks license")
-    if args.check_live_baseline:
+    if check_live_baseline:
         source_root = Path(snapshot.get("source_repository", {}).get("local_path", ""))
         for record in snapshot.get("files", []):
             live = source_root / record["source"]
@@ -736,7 +775,7 @@ def main():
     errors.extend(problems)
     steps = [] if problems else active["prompts"]
     stages = [item for item in steps if item["phase"] == "host"]
-    packages = [item for item in steps if item["phase"] == "qualification"]
+    packages = [] if problems else active["cases"]
     counts["software_stages"] = len(HOST_STEPS)
     counts["active_host_stages"] = len(stages)
     counts["retired_host_stages"] = len(RETIRED_HOST)
@@ -764,15 +803,35 @@ def main():
             "Keep the consumer and platform assignments in the optional index")
     driver_docs = {"README.md", "PROGRESS.md"}
     require({path.name for path in driver.glob("*.md")} ==
-            driver_docs | {item["file"] for item in steps if isinstance(item.get("file"), str)},
+            driver_docs | {item["file"] for item in steps + packages if isinstance(item.get("file"), str)},
             "Driver Markdown must match SEQUENCE.json plus README.md and PROGRESS.md")
     owned = set()
-    driver_states = {}
+    # The seven historical verdicts cannot mark the entire campaign complete.
+    driver_states = {"30_hil.md": "Pending"}
+    campaign = driver / "30_hil.md"
+    brief = campaign.read_text(encoding="utf-8") if campaign.is_file() else ""
+    if not problems:
+        require(brief.startswith("# 30 ") and brief.splitlines()[0][2:] == steps[-2].get("title")
+                and all("](" + name + ")" in brief for name in
+                        ("README.md", "PROGRESS.md", "19_candidate.md", "29_campaign_host.md"))
+                and re.findall(r"^## (Evidence|Work|Exit)$", brief, re.M) == ["Evidence", "Work", "Exit"],
+                "30: missing campaign title, inputs or exit")
+    hosts = {item["id"]: item.get("file") for item in stages}
+    owner_docs = {}
+    for key in ("27", "28"):
+        filename = hosts.get(key)
+        if isinstance(filename, str) and re.fullmatch(key + r"_[a-z0-9_]+\.md", filename):
+            path = driver / filename
+            if path.is_file():
+                owner_docs[key] = path.read_text(encoding="utf-8")
     for item in packages:
         step, key = item["id"], item["legacy_id"]
         name = item.get("file", "")
         sources = item.get("v2", [])
-        require(sources and sources == sorted(set(sources)), key + ": missing or repeated v2 source")
+        if (not isinstance(sources, list) or not sources or not all(type(n) is int for n in sources)
+                or sources != sorted(set(sources))):
+            errors.append(key + ": missing or repeated v2 source")
+            continue
         owned.update(sources)
         if not isinstance(name, str) or not re.fullmatch(step + r"_[a-z0-9_]+\.md", name):
             errors.append(key + ": invalid driver filename")
@@ -780,8 +839,7 @@ def main():
         work, origin, fixture = index.get(key, ("", "", ""))
         assignment, state, evidence = progress.get(step, ("", "", ""))
         errors.extend(driver_queue_errors(driver, item, state, evidence))
-        if item.get("archived") is not True:
-            driver_states[name] = state
+        driver_states[name] = state
         require("](" + name + ")" in work and
                 re.fullmatch(r"\[" + key + r" [^]]+\]\(" + re.escape(name) + r"\)", assignment),
                 key + ": driver index and progress must link the assigned file")
@@ -792,6 +850,12 @@ def main():
             errors.extend(completion_errors(driver, key, evidence))
         path = driver / name
         body = path.read_text(encoding="utf-8") if path.is_file() else ""
+        owner = hosts[item["host"]]
+        require("](" + name + ")" in brief and "](30_hil.md)" in body
+                and f"]({owner})" in body and "](29_campaign_host.md)" in body
+                and f"]({name})" in owner_docs.get(item["host"], "")
+                and all("`" + trial["id"] + "`" in body for trial in item["trials"]),
+                key + ": missing campaign, host or trial link")
         require(body.startswith("# " + step + " " + key + " ") and body.splitlines()[0][2:] == item.get("title")
                 and "](../COMMON.md)" in body and
                 "](../archive/v2/README.md)" in body, key + ": missing driver title or contract")
@@ -973,11 +1037,7 @@ def main():
 
     result = {"scope": "Planning package integrity only; no CAN library/HIL validation",
               "passed": not errors, "counts": counts, "errors": errors}
-    if args.json_report:
-        args.json_report.parent.mkdir(parents=True, exist_ok=True)
-        args.json_report.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps(result, indent=2))
-    return 0 if not errors else 1
+    return result, packages, progress
 
 
 if __name__ == "__main__":

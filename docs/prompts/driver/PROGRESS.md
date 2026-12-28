@@ -17,8 +17,8 @@ Update this pointer and the relevant row when handing off.
 Steps 01–06 are complete and retired from the queue. Their titles link to
 the original instructions at `ea106f59`. For an offline copy, use
 `git show ea106f59:docs/prompts/driver/06_limits.md` with the relevant filename.
-The evidence column links to the local reports. Steps 07–19 remain in the
-manifest. Preserve applicable earlier results. Link a completed
+The evidence column links to the local reports. Host order continues with 07–17, 27–29,
+then the integrated review and candidate in 18–19. Preserve applicable earlier results. Link a completed
 step to [its own report section](README.md#record-the-result). A host pass
 leaves the package's physical and CI requirements open.
 
@@ -41,12 +41,18 @@ leaves the package's physical and CI requirements open.
 | 15 | [Measure capacity and retained storage](15_memory.md) | Pending | B04–B06, S65. Match the size and stack checks to each image's channel and route counts. |
 | 16 | [Check axis placement and retained data](16_storage.md) | Pending | B04–B06, S65. Compare allocation failures and explicit transfers at equal capacity. |
 | 17 | [Measure service gaps and queue pressure](17_timing.md) | Pending | S33, S41, S54, S45, T05. Separate queue, wire, capture and CI timing. |
+| 27 | [Drive host closure](27_drive_host.md) | Pending | Check P1, P2, P3 and P5 against retained evidence and fakes. |
+| 28 | [Bus and consumer host closure](28_bus_host.md) | Pending | Integrate P4, P6 and P8 after 09 and 12. |
+| 29 | [Campaign rehearsal](29_campaign_host.md) | Pending | Implement and exercise every trial offline after 17, 27 and 28. |
 | 18 | [Audit the integrated software independently](18_review.md) | Pending | Reconcile cross-module regressions, evidence and unresolved findings. |
 | 19 | [Prepare the scoped firmware handoff](19_candidate.md) | Pending | P8 work 4–5. Verify the supported subset and identify every deferred check. |
 
 ## Driver qualification
 
-Steps 20–26 retain their package and report IDs. P1 has a
+After all host exits, [30](30_hil.md) is the sole attended assignment.
+Use `python scripts/hil.py --plan` to inspect coverage offline. The rows
+below are its case verdicts. All seven must satisfy their original exits.
+Cases 20–26 retain their package and report IDs. P1 has a
 [recorded host pass](../START_HERE.md#scheduled-codex-agentloop) and is
 excluded from automatic selection. Its physical work stays open. Use the
 [package rules](README.md#running-one-package) and check prerequisites

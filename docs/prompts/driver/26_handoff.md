@@ -2,11 +2,13 @@
 
 [Driver index](README.md) · [Common rules](../COMMON.md) · [Version 2](../archive/v2/README.md) 47, 48, 66 and 71
 
-Use this package to integrate the following work and decide the P8
-verdict. Follow the [session instructions](README.md#running-one-package)
-and update [its progress row](PROGRESS.md). Run only this package.
-If selected in AgentCore, use host checks and retained evidence only.
-Keep the host results in the corresponding sections of `docs/reports/P8.md`.
+Case specification for [30](30_hil.md). Follow the
+[session rules](README.md#running-one-package) and [progress](PROGRESS.md).
+[Host 28](28_bus_host.md) owns all software, examples, source
+checks and offline tests below, including the host checks in Exit.
+[29](29_campaign_host.md) delivers the rehearsed procedures. Reuse
+verified results for unchanged paths. Run only the admitted observations
+under the [bench rules](../COMMON.md#current-bench-rules) during 30.
 
 | Host stage | Result consumed by P8 |
 | --- | --- |
@@ -16,11 +18,9 @@ Keep the host results in the corresponding sections of `docs/reports/P8.md`.
 | [19](19_candidate.md) | Integration guide, exclusions and candidate checks after the independent review |
 
 Reuse checked artifacts from the [stage progress table](PROGRESS.md).
-Reconcile remaining host obligations against those sections. Follow
-[rework](README.md#rework) for any stage that needs another assignment.
-Keep live work in items 2 and 3 for a separate
-[attended session](../COMMON.md#current-bench-rules). A host exit alone
-cannot close P8. Record missing measurements and CI separately.
+Keep numbered host results in `docs/reports/P8.md`. Record integrated
+checks in 28, the final build in 19 and physical evidence under a separate
+heading. Leave exact-commit CI to the lead. A host exit alone cannot close P8.
 
 ## Evidence
 
@@ -45,6 +45,11 @@ Demonstrate motion separately with the isolated exports.
 Keep test control, clocks and hardware configuration outside the installed core.
 
 ## Work
+
+Host 28 covers items 1–5 and Consumer checks. Prepare mixed items offline.
+Take only the observations in items 2–3 and record them in item 4.
+Keep guide, build and regression work with 28 and 19.
+Use campaign groups `P8-consumer`, `P8-interruption`.
 
 1. Build a minimal native example and one real ESP-IDF consumer from the
    isolated core and bus exports using only public interfaces. Verify the
@@ -127,7 +132,7 @@ of the TWAI executable. Use the
 
 ## Exit
 
-Run `common_axis_session`, `lichuan_axis_profile`, `fieldcore_consumer`,
+Before freeze, run `common_axis_session`, `lichuan_axis_profile`, `fieldcore_consumer`,
 `minimal_axis`, `move_relative`, `twai_adapter`, `sdo_reconciliation` and
 the consumer regression.
 Run `python scripts/verify.py --mode full --compiler gcc --build-dir .build/driver-candidate`.

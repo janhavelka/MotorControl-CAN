@@ -6,10 +6,13 @@ Take the drive and bus primitives from [v2](../archive/v2/README.md) 32,
 The firmware decides when to retry, reconcile, declare a node offline or
 permit new motion. Exclude application startup policy and long soaks.
 
-Execute only this package. Follow the [session instructions](README.md#running-one-package)
-and update [its progress row](PROGRESS.md) with the results.
-If selected in AgentCore, use host checks and retained evidence only.
-Run live procedures only in a separate [attended session](../COMMON.md#current-bench-rules).
+Case specification for [30](30_hil.md). Follow the
+[session rules](README.md#running-one-package) and [progress](PROGRESS.md).
+[Host 27](27_drive_host.md) owns all software, examples, source
+checks and offline tests below, including the host checks in Exit.
+[29](29_campaign_host.md) delivers the rehearsed procedures. Reuse
+verified results for unchanged paths. Run only the admitted observations
+under the [bench rules](../COMMON.md#current-bench-rules) during 30.
 
 ## Evidence
 
@@ -40,6 +43,11 @@ Run live procedures only in a separate [attended session](../COMMON.md#current-b
   NMT command kept motion inhibited after boot until explicit reconciliation.
 
 ## Work
+
+Host 27 covers items 1, 2 and 4. Prepare all mixed items offline.
+Take only the observations in items 3–4. Account for the retained
+counter trial and one-use reads without repeating them by default.
+Use campaign groups `P5-fault`, `P5-counter`, `P5-loss`.
 
 1. Keep [`AlarmClearMethod` and `prepareClearAlarm`](../../../include/MotorControlCAN/profiles/lichuan_c/Actions.h),
    [the fault guide](../../fault_reference_actions.md#physical-cases),
@@ -95,7 +103,7 @@ outcome, P6 owns limit admission and P8 demonstrates the consumer path.
 
 ## Exit
 
-Run `alarm_clear`, `counter_clear`, `reference_action`, `release_action`,
+Before freeze, run `alarm_clear`, `counter_clear`, `reference_action`, `release_action`,
 `can_bus_recovery`, `supervisor_recovery`, `probe_motion_actions`, `reads`,
 `network_events`, `sdo_reconciliation`, `nmt_services`, `driver_settings`
 and `driver_settings_preview`. Reconcile each

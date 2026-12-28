@@ -1,8 +1,9 @@
 # CL86-C software and driver completion
 
 Use [progress](PROGRESS.md#next-ready) to choose one numbered step.
-The [manifest](SEQUENCE.json) orders host work **07–19**, then driver
-qualification **20–26**. The number in the filename identifies the
+The [manifest](SEQUENCE.json) orders host work **07–17, 27–29, 18–19**
+then one attended campaign **30**. The seven specifications **20–26** live
+in `cases` outside the dispatch list. The number in the filename identifies the
 assignment. Package IDs such as P5 identify owners and reports across
 revisions. See [earlier paths](#earlier-paths) for work before the rename.
 
@@ -33,12 +34,12 @@ recovery in the consumer. Use the existing bench tools as instruments.
    AgentCore checks order but does not add prerequisites to a selection.
    On restart inspect the latest runner commit for that path, even if the
    row says Pending. Check later edits before reusing prior results.
-4. Steps 01–19 and all unattended sessions use host checks, fakes, builds
+4. Host steps and all unattended sessions use host checks, fakes, builds
    and retained captures only. No port access, flashing, live traffic,
    motion, resets, sibling edits, publication or runner changes. Record the
    required fixture, observation and restoration for a separately attended
    session under [the bench rules](../COMMON.md#current-bench-rules).
-   For 20–26 follow [Running one package](#running-one-package).
+   Use the [case rules](#running-one-package) during [30](30_hil.md).
 
 ## Boundaries
 
@@ -48,8 +49,10 @@ recovery in the consumer. Use the existing bench tools as instruments.
 | 05–09 | Supply the host evidence for [25 · P6](25_homing_io.md). Keep switch evidence, polarity, home and drive enforcement distinct. |
 | 10–12 | Verify exports, the consumer fault guard and two-axis use for [26 · P8](26_handoff.md). |
 | 13–17 | Check accounting, trial settlement, capacity, placement and timing. [Application and platform decisions](../optional/README.md) stay with their owners. No long soak or board qualification is required here. |
+| 27–28 | Complete all source work, examples, tests, capture preparation and offline drills for the seven case specifications. |
+| [29](29_campaign_host.md) | Implement the single campaign entry point and rehearse every trial, hold, refusal, interruption and restoration offline. |
 | 18–19 | Independently review the integrated revision and prepare the scoped candidate. The final package still requires its own consumer, physical evidence and exact-commit CI. |
-| 20–26 | Apply the [package exits](#when-to-stop) to each supported procedure. Use the host results above and retain exclusions. |
+| [30](30_hil.md) | Execute only the reviewed physical observations. Apply all seven [package exits](#when-to-stop) and retain exclusions. |
 
 Do not expand an example policy into a library default. Keep the installed
 core bounded and portable and keep ownership, traffic, time and decisions
@@ -121,7 +124,7 @@ lower-level headings for subsections.
 
 | Host steps | Report |
 | --- | --- |
-| 01–04, 13–18 | [Residual software audit](../../reports/residual_software_audit.md) |
+| 01–04, 13–18, 27–29 | [Residual software audit](../../reports/residual_software_audit.md) |
 | 05–09 | `docs/reports/P6.md` |
 | 10–12, 19 | `docs/reports/P8.md` |
 
@@ -148,23 +151,28 @@ alone. Stop after the assigned stage.
 
 ## Running one package
 
-Use [qualification progress](PROGRESS.md#driver-qualification). Read the
-corresponding package report and the [earlier checkpoints](#earlier-paths)
-before treating a renamed path as new work. Of the seven packages, only
-P1 is archived. AgentCore uses `kind: physical` to select review effort.
-Unattended work still uses host checks and retained evidence only.
-Verify each prerequisite at the point of use. For example, P2
-uses P1 stops, and part of P1 requires a P3 restart. Keep independent
-procedures available. For P6 and P8 use the linked host steps as inputs.
-Route invalidated results through [Rework](#rework).
+Read [qualification progress](PROGRESS.md#driver-qualification), the
+corresponding package reports and [earlier checkpoints](#earlier-paths).
+The [seven specifications](#package-sources) retain original Work numbers,
+checks and exits. They are inputs to [27](27_drive_host.md),
+[28](28_bus_host.md), [29](29_campaign_host.md) and [30](30_hil.md).
+Never dispatch a specification as a separate assignment. Preserve P1's
+archived host handoff and include its outstanding physical observations.
 
-For both work and review, follow [AGENTS.md](../../../AGENTS.md) and
-[COMMON](../COMMON.md). Read this package's [progress](PROGRESS.md),
-the cited reports and any earlier changes for this assignment. Check the
-specific prerequisites before each procedure. Reuse valid evidence and
-finish the remaining implementation, examples, tests and documentation.
-Run the named CTest tests in a configured build and check the affected
-repository gates. Record commands, results, restoration and missing evidence
+Use `python scripts/hil.py --plan` from the repository root to inspect
+the seven packages, their 21 trial groups, required witnesses and open
+host checks. Use `python scripts/hil.py --preflight` to check host exits.
+Both commands validate the plan offline. Exit 1 means invalid inputs.
+Preflight returns 2 for incomplete host work. Neither command authorizes
+devices. Stage 29 owns the attended execution mode and all automation.
+Keep 30 outside unattended selections.
+
+Verify each prerequisite at the point of use. For example, P2 uses P1
+stops, and part of P1 requires a P3 restart. For P6 and P8 use the linked
+host steps as inputs. Complete all implementation, examples, tests,
+procedure design, documentation and named host checks before the freeze.
+Route invalidated results through [Rework](#rework) outside the live session.
+Record commands, results, restoration and missing evidence
 in `docs/reports/Pn.md`, replacing `Pn` with the package ID. Put the source
 and independent review sections in that same report. The `prompt_N.md`
 names in older contracts belong to v2. Link the report from the progress
@@ -176,9 +184,8 @@ section and the captures cited only there cannot close the package.
 Use relative Markdown links. The [prompt checker](../../../scripts/check_promptset.py)
 checks these links. Review whether the cited trials support the claim.
 P8 must identify its own consumer, image and trials.
-Stop after this package.
 
-For P1–P6, check the [P7 allocation](../../reports/P7.md#inventory-at-30b976e4)
+Before freeze, for P1–P6, check the [P7 allocation](../../reports/P7.md#inventory-at-30b976e4)
 and the open issues assigned to the package. In the report, account
 for each owned key or group of keys with its result, exclusion or exact
 blocker. Update the [operation map](../../reference/lichuan_operations.json)
@@ -200,9 +207,8 @@ report and bench evidence are linked. Keep unresolved work Partial or
 Blocked with the next concrete test.
 
 A queued session cannot assume attendance from a previous session.
-Finish independent work using retained evidence and host checks. Identify
-any missing physical step, leave the affected capability unqualified and
-report the external blocker. Follow the [bench rules](../COMMON.md#current-bench-rules)
+Identify any missing physical step, leave the affected capability
+unqualified and report the external blocker. Follow the [bench rules](../COMMON.md#current-bench-rules)
 in a separately attended session. A review is no reason to repeat a motor action.
 
 ## Package sources
@@ -271,7 +277,10 @@ requirements. Also check the evidence specified by the step.
 | [15](15_memory.md) | `SC06_memory.md` | 01 |
 | [16](16_storage.md) | `SC06a_storage.md` | 15 |
 | [17](17_timing.md) | `SC07_timing.md` | 13, 14, 15, 16 |
-| [18](18_review.md) | `SC08_review.md` | 02, 04, 09, 12, 17 |
+| [27](27_drive_host.md) | New | 01, 03, 04 |
+| [28](28_bus_host.md) | New | 09, 12 |
+| [29](29_campaign_host.md) | New | 17, 27, 28 |
+| [18](18_review.md) | `SC08_review.md` | 02, 04, 09, 12, 17, 29 |
 | [19](19_candidate.md) | `P8c_handoff.md` | 10, 12, 09, 18 |
 
 The following paths were under `docs/prompts/driver/`. The middle column

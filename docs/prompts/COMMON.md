@@ -11,12 +11,13 @@ Follow the [Git workflow](../../AGENTS.md#git-workflow) on `main` through versio
 ## Read and prepare
 
 [Select one step](START_HERE.md#select-one-step) and check its inputs.
-For [host steps 01–19](driver/README.md#select-one-stage), use host tests,
+For [all host steps including 27–29](driver/README.md#select-one-stage), use host tests,
 compile-only builds and retained evidence. Apply the relevant package's
 evidence rules. Keep failed checks open and record missing physical tests
 for the package. A host pass does not close a package or start a bench
-procedure. Take up a [qualification step](driver/README.md#running-one-package)
-only when explicitly assigned.
+procedure. Complete all software and offline rehearsal before review
+and freeze. Use [30](driver/30_hil.md) only when explicitly assigned
+and attended. Cases 20–26 are [specifications](driver/README.md#running-one-package).
 
 1. Read the applicable parent and root instructions, the assigned step, its current evidence and the progress row. Inspect the branch, upstream, worktree and incoming changes. Maintenance of these prompts does not start implementation.
 2. Read the relevant sections of [CONVENTIONS.md](CONVENTIONS.md), [DOCUMENTATION.md](DOCUMENTATION.md), [MAINTAINABILITY.md](MAINTAINABILITY.md), [DELEGATION.md](DELEGATION.md) and the [MULTIDRIVE.md](MULTIDRIVE.md) rows for the source prompts listed in the driver index. Read relevant requirement/architecture/API-map sections and changed contracts, not every historical report. These contracts remain binding; a short reading route does not waive them. In a fresh session, reload the relevant contracts rather than relying on remembered identifiers.

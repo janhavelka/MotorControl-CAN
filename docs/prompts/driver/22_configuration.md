@@ -6,10 +6,13 @@ and 70, reusing 38 and 39. Establish what can be configured,
 how to find the drive again and which fields survive
 power loss. P4 owns PDO behavior. MCU settings storage is application work.
 
-Execute only this package. Follow the [session instructions](README.md#running-one-package)
-and update [its progress row](PROGRESS.md) with the results.
-If selected in AgentCore, use host checks and retained evidence only.
-Run live procedures only in a separate [attended session](../COMMON.md#current-bench-rules).
+Case specification for [30](30_hil.md). Follow the
+[session rules](README.md#running-one-package) and [progress](PROGRESS.md).
+[Host 27](27_drive_host.md) owns all software, examples, source
+checks and offline tests below, including the host checks in Exit.
+[29](29_campaign_host.md) delivers the rehearsed procedures. Reuse
+verified results for unchanged paths. Run only the admitted observations
+under the [bench rules](../COMMON.md#current-bench-rules) during 30.
 
 ## Evidence
 
@@ -41,6 +44,10 @@ Run live procedures only in a separate [attended session](../COMMON.md#current-b
   run 1114 matched all 190 communication entries after cold restoration.
 
 ## Work
+
+Host 27 covers items 1, 3, 5 and 6. Prepare all mixed items offline.
+Take only the observations in items 2–4 and 6.
+Use campaign groups `P3-route`, `P3-retention`, `P3-heartbeat`.
 
 1. Use the corrected [report 61](../../reports/prompt_61.md#december-results)
    and [campaign open items](../../bench/20261210-attended/README.md#open-items).
@@ -95,7 +102,7 @@ Run live procedures only in a separate [attended session](../COMMON.md#current-b
 
 ## Exit
 
-Run `node_setting`, `communication`, `heartbeat_communication`, `discovery`,
+Before freeze, run `node_setting`, `communication`, `heartbeat_communication`, `discovery`,
 `persistence`, `configuration_restore`, `probe_commissioning_app`,
 `probe_console` and `raw_evidence`.
 Reconcile the [P7](../../reports/P7.md#inventory-at-30b976e4) assignments in the P3 report. Separate

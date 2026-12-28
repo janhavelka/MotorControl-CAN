@@ -7,8 +7,8 @@ the driver can use. Machine wiring policy and watchdog design stay separate.
 
 ## Execution stages
 
-This package owns the device evidence and final acceptance. Its software
-work spans five host stages. Steps 05 and 06 link to completed results.
+This package owns the device evidence and final acceptance. These five stages feed the
+integrated host checks in 28. Steps 05 and 06 link to completed results.
 Steps 07–09 remain selectable.
 
 | Stage | Responsibility | Parent work |
@@ -19,16 +19,13 @@ Steps 07–09 remain selectable.
 | [08](08_outputs.md) | Read coverage and write restrictions for outputs, filters and tuning | 5 |
 | [09](09_review.md) | Independent review of the integrated results and P7 inventory | Host checks in Exit |
 
-Execute only this package. Follow the [session instructions](README.md#running-one-package).
-If selected in AgentCore, use host checks and retained evidence only.
-Inspect the [stage results](PROGRESS.md) and `docs/reports/P6.md`.
-Reconcile the requirements below. Reuse valid checks for unchanged
-inputs. Finish outstanding package checks in stage order and record
-each result once in its section. If a host stage needs more work, follow
-[rework](README.md#rework) without launching another assignment.
-Run live procedures only in a separate [attended session](../COMMON.md#current-bench-rules).
-Update the [P6 progress row](PROGRESS.md) with the evidence and exact
-remaining blockers. Five host passes alone cannot close P6.
+Case specification for [30](30_hil.md). Follow the
+[session rules](README.md#running-one-package) and [progress](PROGRESS.md).
+[Host 28](28_bus_host.md) owns all software, examples, source
+checks and offline tests below, including the host checks in Exit.
+[29](29_campaign_host.md) delivers the rehearsed procedures. Reuse
+verified results for unchanged paths. Run only the admitted observations
+under the [bench rules](../COMMON.md#current-bench-rules) during 30.
 
 ## Evidence
 
@@ -54,6 +51,10 @@ remaining blockers. Five host passes alone cannot close P6.
   Settings readback alone cannot establish electrical behavior.
 
 ## Work
+
+Host 28 covers items 1–5. Prepare all mixed items offline.
+Take only the observations in items 1–5.
+Use campaign groups `P6-inputs`, `P6-home`, `P6-limits`, `P6-outputs`.
 
 1. Follow [77 O1–O4](../../reports/prompt_77.md#deferred-to-owner-return).
    After a cold baseline record identity, DICOM, wiring, active levels and
@@ -134,7 +135,7 @@ remaining blockers. Five host passes alone cannot close P6.
 
 ## Exit
 
-Run `input_settings`, `motion_limits`, `homing_owner`, `stop_input`,
+Before freeze, run `input_settings`, `motion_limits`, `homing_owner`, `stop_input`,
 `io_settings`, `tuning`, `homing`, `homing_action`, `settings_write`,
 `settings_owner`, `probe_settings_app`, `move_absolute`, `velocity`
 and `bench_route`. Reconcile each

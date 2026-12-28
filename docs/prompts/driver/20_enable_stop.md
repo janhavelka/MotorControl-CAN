@@ -5,10 +5,15 @@ Take the remaining [v2](../archive/v2/README.md) checks from 31, 47 and 57,
 reusing 30, 35 and 72. Establish which starting states a caller can use on
 the tested CL86-C. Keep machine interlocks and recovery policy in the caller.
 
-Execute only this package. Follow the [session instructions](README.md#running-one-package)
-and update [its progress row](PROGRESS.md) with the results.
-AgentCore skips this package after its [host pass](../../reports/P1.md).
-Run live procedures only in a separate [attended session](../COMMON.md#current-bench-rules).
+Case specification for [30](30_hil.md). Follow the
+[session rules](README.md#running-one-package) and [progress](PROGRESS.md).
+[Host 27](27_drive_host.md) owns all software, examples, source
+checks and offline tests below, including the host checks in Exit.
+[29](29_campaign_host.md) delivers the rehearsed procedures. Reuse
+verified results for unchanged paths. Run only the admitted observations
+under the [bench rules](../COMMON.md#current-bench-rules) during 30.
+
+Preserve the [P1 host pass](../../reports/P1.md) and open measurements.
 
 ## Evidence
 
@@ -40,6 +45,11 @@ Run live procedures only in a separate [attended session](../COMMON.md#current-b
   Use the result as final-state evidence. It does not measure braking time.
 
 ## Work
+
+Host 27 covers items 1–2. Prepare all mixed items offline.
+Take only the observations in items 3–4. Retain the Q20 restrictions
+on item 2 and require separate evidence for any one-use read.
+Use campaign groups `P1-enable`, `P1-release`, `P1-stop`.
 
 1. Compare [drive actions](../../drive_actions.md) and [stops](../../stop_actions.md)
    with those traces. Test each action by mode, loop and starting report.
@@ -94,7 +104,7 @@ Run live procedures only in a separate [attended session](../COMMON.md#current-b
 
 ## Exit
 
-Run `enable_action`, `release_action`, `stop_action`, `probe_motion_actions`,
+Before freeze, run `enable_action`, `release_action`, `stop_action`, `probe_motion_actions`,
 `mode_select`, `drive_state`, `motion_console` and `reads`.
 Reconcile the [P7 assignments](../../reports/P7.md#inventory-at-30b976e4) in the P1 report. For each
 starting state record the measured transition, refusal or missing evidence.

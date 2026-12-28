@@ -227,7 +227,7 @@ REQUIRED = {
     "adapters/canopennode/Driver.cpp",
     "test/frame_test.cpp", "test/sdo_codec_test.cpp", "test/sdo_adapter_test.cpp",
     "scripts/verify.py", "scripts/check_repository.py", "scripts/generate_version.py",
-    "scripts/export_package.py", "scripts/check_promptset.py",
+    "scripts/export_package.py", "scripts/check_promptset.py", "scripts/hil.py",
     "scripts/check_lichuan_ledger.py", "scripts/doxygen_filter.py",
     "scripts/generate_lichuan_objects.py", "scripts/generate_lichuan_objects_test.py",
     "docs/reference/lichuan_objects.json", "docs/reference/lichuan_generated.md",

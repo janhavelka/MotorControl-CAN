@@ -4,7 +4,8 @@ Follow the [queue](README.md) and [COMMON](../COMMON.md) for one host
 stage. Inspect [progress](PROGRESS.md), including the exact results
 consumed from earlier stages. Verify the [startup](../../reports/residual_software_audit.md#02) and
 [stop](../../reports/residual_software_audit.md#04) results, the [P6 review](09_review.md), the
-[consumer integration](12_integration.md) and the [timing comparison](17_timing.md).
+[consumer integration](12_integration.md), the [timing comparison](17_timing.md)
+and the [rehearsed campaign](29_campaign_host.md).
 Record findings in the [residual audit](../../reports/residual_software_audit.md).
 
 ## Evidence
@@ -25,7 +26,11 @@ revision. A new compile cannot update an old physical observation.
    The other starts from a clean consumer of the exports and follows
    identity, handoff, deferred submission, retained results, trace loss,
    workload classification and memory claims through P8 and the tools.
-   Include scenarios outside the original audits.
+   Include scenarios outside the original audits. Check all seven case
+   exits against 27–29. One reviewer follows admission, sequencing and
+   interrupted restoration. The other traces installed consumers, recorded
+   outcomes and evidence integrity. Exercise the combined runner offline.
+   Missing code or automation returns to the host owner before freeze.
 2. Check interactions. Combine a held result with recovery or a reboot,
    blocked output with a queued release and a later STOP, and a delayed
    reply with renewed traffic on a peer. Check no unrequested write,

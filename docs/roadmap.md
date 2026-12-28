@@ -42,9 +42,10 @@ move, save or enable automatically.
 ## What comes next
 
 Follow the [manifest](prompts/driver/SEQUENCE.json) one step at a time.
-Steps 01–06 are complete. Steps 07–19 continue [host work](prompts/driver/PROGRESS.md#host-work).
-Steps 20–26 retain the [driver qualification](prompts/driver/PROGRESS.md#driver-qualification)
-requirements. The following findings affect the firmware interface.
+Steps 01–06 are complete. Steps 07–17, 27–29 and 18–19 continue
+[host work](prompts/driver/PROGRESS.md#host-work) through campaign rehearsal,
+review and freeze. [Stage 30](prompts/driver/30_hil.md) covers the seven
+[driver qualification cases](prompts/driver/PROGRESS.md#driver-qualification). The following findings affect the firmware interface.
 
 Keep the common motion API stable while checking the two installed packages.
 Prioritize findings that change how a firmware caller must use a CL86-C.

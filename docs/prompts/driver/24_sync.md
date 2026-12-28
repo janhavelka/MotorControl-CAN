@@ -2,10 +2,13 @@
 
 [Driver index](README.md) · [Common rules](../COMMON.md) · [Version 2](../archive/v2/README.md) 18, 51, 54 and 61
 
-Execute only this package. Follow the [session instructions](README.md#running-one-package)
-and update [its progress row](PROGRESS.md) with the results.
-If selected in AgentCore, use host checks and retained evidence only.
-Run live procedures only in a separate [attended session](../COMMON.md#current-bench-rules).
+Case specification for [30](30_hil.md). Follow the
+[session rules](README.md#running-one-package) and [progress](PROGRESS.md).
+[Host 28](28_bus_host.md) owns all software, examples, source
+checks and offline tests below, including the host checks in Exit.
+[29](29_campaign_host.md) delivers the rehearsed procedures. Reuse
+verified results for unchanged paths. Run only the admitted observations
+under the [bench rules](../COMMON.md#current-bench-rules) during 30.
 
 ## Evidence
 
@@ -29,6 +32,11 @@ and both 86C manuals pp. 11–12, 15–16. Check the actual map on each unit.
   apart in one console trial. Use this only as a comparison.
 
 ## Work
+
+Host 28 covers items 1, 3, 5 and 6. Prepare all mixed items offline.
+Take only the observations in items 1–6, including the independent
+receiver timing and map readbacks in item 1.
+Use campaign groups `P4-maps`, `P4-sync`, `P4-group-stop`.
 
 1. For each of four RPDOs and four TPDOs distinguish observed maps,
    supported typed edits and actual use. Check direction, payload, COB-ID,
@@ -92,7 +100,7 @@ and both 86C manuals pp. 11–12, 15–16. Check the actual map on each unit.
 
 ## Exit
 
-Run `pdo_configuration`, `pdo_observations`, `pdo_experiment`,
+Before freeze, run `pdo_configuration`, `pdo_observations`, `pdo_experiment`,
 `probe_commissioning_app`, `sync`, `sync_owner`, `probe_sync_console`,
 `sync_watch_contract`, `paired_motion` and `group_stop`. Reconcile the
 [P7](../../reports/P7.md#inventory-at-30b976e4) assignments in the P4 report. Provide example commands,

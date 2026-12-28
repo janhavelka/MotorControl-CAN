@@ -93,10 +93,16 @@ The planning checks validate the [CL86-C sequence](prompts/driver/SEQUENCE.json)
 and compare AgentCore's completion hints with the states in
 [progress](prompts/driver/PROGRESS.md). For retired steps 01–06 the checker
 requires the original revision links and completed reports. For steps
-07–19 it verifies order, direct inputs, assignments and parent links. Each completed
-host step needs a link to its own numbered report section. Qualification
-steps 20–26 require package reports and bench evidence for completion.
-A reviewer checks what the evidence establishes.
+07–17, 27–29 and 18–19 it verifies order, direct inputs, assignments and
+parent links. Each completed host step needs a link to its own numbered
+report section. Campaign 30 preserves cases 20–26. Each case requires
+its package report and bench evidence for completion. A reviewer
+checks what the evidence establishes.
+
+Use `python scripts/hil.py --plan` to inspect coverage offline. The
+`--preflight` option also requires all host exits. Both modes are
+read-only and confer no bench access. [Stage 29](prompts/driver/29_campaign_host.md)
+owns execution support and rehearsal before review and candidate freeze.
 
 The checker also verifies the [completed P7 allocation](reports/P7.md#inventory-at-30b976e4)
 against the ledger and cited evidence. The [historical register](prompts/archive/v2/README.md)

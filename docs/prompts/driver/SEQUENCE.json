@@ -1,5 +1,5 @@
 {
-  "version": 4,
+  "version": 5,
   "scope": "CL86-C",
   "prompts": [
     {
@@ -119,6 +119,40 @@
       ]
     },
     {
+      "id": "27",
+      "file": "27_drive_host.md",
+      "title": "27 Close drive, commissioning and recovery work on the host",
+      "phase": "host",
+      "legacy_id": "H1",
+      "kind": "work",
+      "depends_on": []
+    },
+    {
+      "id": "28",
+      "file": "28_bus_host.md",
+      "title": "28 Close PDO, I/O and installed consumer work on the host",
+      "phase": "host",
+      "legacy_id": "H2",
+      "kind": "work",
+      "depends_on": [
+        "09",
+        "12"
+      ]
+    },
+    {
+      "id": "29",
+      "file": "29_campaign_host.md",
+      "title": "29 Implement and rehearse the attended campaign runner",
+      "phase": "host",
+      "legacy_id": "H3",
+      "kind": "work",
+      "depends_on": [
+        "17",
+        "27",
+        "28"
+      ]
+    },
+    {
       "id": "18",
       "file": "18_review.md",
       "title": "18 Audit the integrated software independently",
@@ -128,7 +162,8 @@
       "depends_on": [
         "09",
         "12",
-        "17"
+        "17",
+        "29"
       ]
     },
     {
@@ -146,104 +181,13 @@
       ]
     },
     {
-      "id": "20",
-      "file": "20_enable_stop.md",
-      "title": "20 P1 Enable, release, mode selection and stops",
+      "id": "30",
+      "file": "30_hil.md",
+      "title": "30 Qualify the frozen CL86-C candidate",
       "phase": "qualification",
-      "legacy_id": "P1",
       "kind": "physical",
-      "archived": true,
-      "v2": [
-        31,
-        47,
-        57
-      ]
-    },
-    {
-      "id": "21",
-      "file": "21_motion.md",
-      "title": "21 P2 Position, velocity, ramps and changes during motion",
-      "phase": "qualification",
-      "legacy_id": "P2",
-      "kind": "physical",
-      "v2": [
-        33,
-        47,
-        54,
-        58,
-        59,
-        60
-      ]
-    },
-    {
-      "id": "22",
-      "file": "22_configuration.md",
-      "title": "22 P3 Node address, bitrate and persistence",
-      "phase": "qualification",
-      "legacy_id": "P3",
-      "kind": "physical",
-      "v2": [
-        48,
-        57,
-        61,
-        70
-      ]
-    },
-    {
-      "id": "23",
-      "file": "23_faults.md",
-      "title": "23 P5 Faults, counter clear, communication loss and reboot",
-      "phase": "qualification",
-      "legacy_id": "P5",
-      "kind": "physical",
-      "v2": [
-        32,
-        48,
-        66,
-        70,
-        74
-      ]
-    },
-    {
-      "id": "24",
-      "file": "24_sync.md",
-      "title": "24 P4 PDO, synchronization and two drives",
-      "phase": "qualification",
-      "legacy_id": "P4",
-      "kind": "physical",
-      "v2": [
-        18,
-        51,
-        54,
-        61
-      ]
-    },
-    {
-      "id": "25",
-      "file": "25_homing_io.md",
-      "title": "25 P6 Homing, limits, digital I/O and tuning",
-      "phase": "qualification",
-      "legacy_id": "P6",
-      "kind": "physical",
-      "v2": [
-        47,
-        54,
-        71,
-        77
-      ]
-    },
-    {
-      "id": "26",
-      "file": "26_handoff.md",
-      "title": "26 P8 Installed-package regression and firmware handoff",
-      "phase": "qualification",
-      "legacy_id": "P8",
-      "kind": "physical",
-      "v2": [
-        47,
-        48,
-        66,
-        71
+      "depends_on": [
+        "19"
       ]
     },
     {
@@ -266,5 +210,234 @@
     74,
     76,
     78
+  ],
+  "cases": [
+    {
+      "id": "20",
+      "file": "20_enable_stop.md",
+      "title": "20 P1 Enable, release, mode selection and stops",
+      "phase": "qualification",
+      "legacy_id": "P1",
+      "kind": "physical",
+      "archived": true,
+      "v2": [
+        31,
+        47,
+        57
+      ],
+      "host": "27",
+      "trials": [
+        {
+          "id": "P1-enable",
+          "observe": "Released states, mode readback and displacement through enable",
+          "requires": "Marked shaft and camera or encoder"
+        },
+        {
+          "id": "P1-release",
+          "observe": "Missing release rows including word-seven cancellation",
+          "requires": "Word-level trigger log and shaft witness"
+        },
+        {
+          "id": "P1-stop",
+          "observe": "Separate halt, quick stop and holding torque evidence",
+          "requires": "Bounded travel, timebase and torque fixture for torque"
+        }
+      ]
+    },
+    {
+      "id": "21",
+      "file": "21_motion.md",
+      "title": "21 P2 Position, velocity, ramps and changes during motion",
+      "phase": "qualification",
+      "legacy_id": "P2",
+      "kind": "physical",
+      "v2": [
+        33,
+        47,
+        54,
+        58,
+        59,
+        60
+      ],
+      "host": "27",
+      "trials": [
+        {
+          "id": "P2-travel",
+          "observe": "Absolute and relative endpoints, direction and scaling",
+          "requires": "Calibrated independent travel witness"
+        },
+        {
+          "id": "P2-velocity",
+          "observe": "Signed velocity and finite stop within the admitted record",
+          "requires": "Shaft speed, independent time and travel bounds"
+        },
+        {
+          "id": "P2-change",
+          "observe": "Ramps and one target replacement",
+          "requires": "Timestamped trajectory measurement"
+        }
+      ]
+    },
+    {
+      "id": "22",
+      "file": "22_configuration.md",
+      "title": "22 P3 Node address, bitrate and persistence",
+      "phase": "qualification",
+      "legacy_id": "P3",
+      "kind": "physical",
+      "v2": [
+        48,
+        57,
+        61,
+        70
+      ],
+      "host": "27",
+      "trials": [
+        {
+          "id": "P3-route",
+          "observe": "Isolated address confirmation, host rates and route recovery",
+          "requires": "DIP photo, one released drive and verified return route"
+        },
+        {
+          "id": "P3-retention",
+          "observe": "Cold field comparison within the reviewed save budget",
+          "requires": "Power-cycle witness, backup and recovery path"
+        },
+        {
+          "id": "P3-heartbeat",
+          "observe": "Admitted heartbeat settings, cadence and restoration",
+          "requires": "Independent bus capture and verified return path"
+        }
+      ]
+    },
+    {
+      "id": "23",
+      "file": "23_faults.md",
+      "title": "23 P5 Faults, counter clear, communication loss and reboot",
+      "phase": "qualification",
+      "legacy_id": "P5",
+      "kind": "physical",
+      "v2": [
+        32,
+        48,
+        66,
+        70,
+        74
+      ],
+      "host": "27",
+      "trials": [
+        {
+          "id": "P5-fault",
+          "observe": "Naturally occurring reviewed alarm and permitted clear",
+          "requires": "EMCY, LED and stationary shaft witness"
+        },
+        {
+          "id": "P5-counter",
+          "observe": "Counter clear and reference invalidation",
+          "requires": "Verified starting coordinate and stationary shaft"
+        },
+        {
+          "id": "P5-loss",
+          "observe": "Interrupted communication, reboot, peer continuity and late replies",
+          "requires": "Independent listen-only bus timestamps and physical identification"
+        }
+      ]
+    },
+    {
+      "id": "24",
+      "file": "24_sync.md",
+      "title": "24 P4 PDO, synchronization and two drives",
+      "phase": "qualification",
+      "legacy_id": "P4",
+      "kind": "physical",
+      "v2": [
+        18,
+        51,
+        54,
+        61
+      ],
+      "host": "28",
+      "trials": [
+        {
+          "id": "P4-maps",
+          "observe": "Map and timer readback, route retirement and restoration",
+          "requires": "Both peer identifier lists and reversible mapping baseline"
+        },
+        {
+          "id": "P4-sync",
+          "observe": "Released-axis cycle observation, then only qualified common triggers",
+          "requires": "Independent wire timestamps, remote withdrawal proof and both shaft marks"
+        },
+        {
+          "id": "P4-group-stop",
+          "observe": "Member stops, skew and terminal outcomes",
+          "requires": "Simultaneous shaft observations and bus capture"
+        }
+      ]
+    },
+    {
+      "id": "25",
+      "file": "25_homing_io.md",
+      "title": "25 P6 Homing, limits, digital I/O and tuning",
+      "phase": "qualification",
+      "legacy_id": "P6",
+      "kind": "physical",
+      "v2": [
+        47,
+        54,
+        71,
+        77
+      ],
+      "host": "28",
+      "trials": [
+        {
+          "id": "P6-inputs",
+          "observe": "Input polarity, assignments, wired stop and cold restoration",
+          "requires": "DICOM levels, independent switches and displacement witness"
+        },
+        {
+          "id": "P6-home",
+          "observe": "Admitted first observations for methods 17, 18, 24 and 29",
+          "requires": "Independent travel bounds, switches and interruption witness"
+        },
+        {
+          "id": "P6-limits",
+          "observe": "Qualified reference and reversible soft-limit window",
+          "requires": "Independent end protection and coordinates"
+        },
+        {
+          "id": "P6-outputs",
+          "observe": "Output mapping, filtering and tuning observations",
+          "requires": "Isolated loads, DOCOM measurement and motor ratings"
+        }
+      ]
+    },
+    {
+      "id": "26",
+      "file": "26_handoff.md",
+      "title": "26 P8 Installed-package regression and firmware handoff",
+      "phase": "qualification",
+      "legacy_id": "P8",
+      "kind": "physical",
+      "v2": [
+        47,
+        48,
+        66,
+        71
+      ],
+      "host": "28",
+      "trials": [
+        {
+          "id": "P8-consumer",
+          "observe": "Two installed bindings and separately admitted motion and stop cases",
+          "requires": "Frozen consumer image, two independent shaft witnesses"
+        },
+        {
+          "id": "P8-interruption",
+          "observe": "Bounded loss, stale work retirement and final restoration",
+          "requires": "Controlled interruption and separate peer evidence"
+        }
+      ]
+    }
   ]
 }

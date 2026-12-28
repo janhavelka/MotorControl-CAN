@@ -29,9 +29,11 @@ a failing scenario or an explicit finding of no defect. Resolve disputes
 against actual code, tests and primary evidence.
 
 Maintain docs/prompts/driver as the single completion plan. Reconcile
-completed host evidence for 01–06, then host steps 07–19 in manifest
-order and package exits 20–26 for P1, P2,
-P3, P5, P4, P6 and P8. Keep package keys stable for reports, allocation
+completed host evidence for 01–06, then host steps 07–17, 27–29 and 18–19
+in manifest order. Finish all software and rehearse every trial before
+the integrated review and candidate freeze. Keep one final physical
+assignment 30. Its case specifications 20–26 preserve the exits for
+P1, P2, P3, P5, P4, P6 and P8. Keep package keys stable for reports, allocation
 and earlier reviews. Check prior paths in the driver README. Review
 each reproduction under “Preparation checks” in the central audit before
 handoff. Add missing assignments for confirmed unowned work. Split
@@ -58,6 +60,7 @@ work is marked complete or hidden by another row.
 Check AgentCore's installed loader read-only when available. Run
 python scripts/check_promptset.py
 python scripts/check_promptset_test.py
+python scripts/hil.py --plan
 python scripts/check_promptset.py --check-git-ref INDEX
 git diff --check
 git diff --cached --check

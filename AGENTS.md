@@ -16,7 +16,7 @@ directed in prompt 42. Do not create branches or worktrees for packages,
 agents or resumed sessions. No release publication or history rewrite is
 authorized.
 
-Use [AgentCore 0.8.1](docs/prompts/START_HERE.md#agentcore-in-vs-code)
+Use [AgentCore 0.10.2](docs/prompts/START_HERE.md#agentcore-in-vs-code)
 for the unified driver plan after the [P1 host handoff](docs/prompts/START_HERE.md#scheduled-codex-agentloop).
 Run only one queue per checkout. Keep the scheduled wrapper disabled.
 
@@ -43,9 +43,11 @@ For direct sessions, use the following workflow.
 
 Select [one numbered step](docs/prompts/driver/PROGRESS.md#next-ready)
 from `docs/prompts/driver`. Follow [START_HERE](docs/prompts/START_HERE.md#select-one-step).
-Steps 01–19 provide host evidence. Steps 20–26 retain the seven package
-exits and the original P1–P8 report keys. P7 is evidence only. Step 20
-retains P1's archived host handoff. Its physical work remains open.
+Host work follows manifest order 07–17, 27–29, 18–19 after completed
+steps 01–06. Complete and rehearse all software before candidate review
+and freeze. Step 30 is the only attended HIL assignment. Keep it outside
+unattended selections. Case specifications 20–26 retain all seven exits,
+P1's archived host handoff and original report keys. P7 is evidence only.
 Check [earlier paths](docs/prompts/driver/README.md#earlier-paths) for
 existing reviews before resuming a renamed assignment.
 
