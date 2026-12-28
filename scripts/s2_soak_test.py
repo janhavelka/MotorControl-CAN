@@ -960,6 +960,38 @@ def check_transcript(path):
     if summary["compared"] < 2 or summary["balanced"] != summary["windows"] or summary["without_counters"]:
         problems.append("console accounting %s" % {key: summary[key] for key in (
             "soak_con", "without_counters", "compared", "balanced", "reported")})
+    problems.extend(check_frozen_dumps(path))
+    return problems
+
+
+def check_frozen_dumps(path):
+    cases = (
+        ("0", list(range(905, 1001)), 0, False),
+        ("70", [905, 906, 907] + list(range(943, 1001)), 35, False),
+        ("128", [905, 906, 907], 93, False),
+        ("202", [905, 906, 907], 93, False),
+        ("202-abandoned", [905, 906, 907], 93, True),
+    )
+    problems = []
+    for label, expected, lost, abandoned in cases:
+        data = Path(f"{path}.dump-{label}").read_bytes()
+        records, tail = evidence.parse_bytes(data)
+        report = evidence.replay_bytes(data, {"command": "soak", "status": "captured", "trial": 1})
+        if tail or any(record.status != "parsed" for record in records) or report.errors:
+            problems.append(f"dump {label} parse errors {report.errors[:5]}")
+            continue
+        indices = [record.values["i"] for record in records if record.kind == "SOAK_T"]
+        ends = [record.values for record in records if record.kind == "SOAK_TEND"]
+        pressure = [record.values for record in records if record.kind == "SOAK_CON"]
+        if indices != expected:
+            problems.append(f"dump {label} indices {indices}")
+        if (len(ends) != 1 or ends[0]["a"] != 1 or ends[0]["abandoned"] != abandoned or
+                ends[0]["unprinted"] != (lost if abandoned else 0)):
+            problems.append(f"dump {label} end records {ends}")
+        if not pressure or pressure[-1]["trLost"] != lost or pressure[-1]["dumpAb"] != int(abandoned):
+            problems.append(f"dump {label} loss accounting {pressure[-1:]}")
+        if report.soak.get("end") != "stopped" or report.verdict != "failed-evidence":
+            problems.append(f"dump {label} verdict {report.verdict} end {report.soak.get('end')}")
     return problems
 
 

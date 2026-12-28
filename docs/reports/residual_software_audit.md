@@ -17,7 +17,8 @@ have different scopes.
 | [Combined P6 review](P6.md#09) | Checked 51 indexes, 73 entries and 22 manual keys. Fixed stale input restoration, retained home parameters and stop correlation | [Attended P6 work and P8 exclusions](P6.md#attended-checks-and-p8-exclusions) |
 | [I02](#installed-consumer--i02) | The relocated TWAI fixture now refuses a paired emergency at owner handoff and after a deferred SDK attempt. | [Step 11 host evidence](P8.md#11), guarded integration and P8 application on a live pair |
 | [Soak](#preparation-checks) | Reproduced an out-of-range dump and premature reuse of an unsettled trial | Steps 13 and 14 need regressions, loaded capture and restoration |
-| [S15](#bench-grants) | Removed the fixed grant range. The general claim about later identity reads was too broad | Same-boot live map and restoration |
+| [S13](#13) | Verified PDO disposition and per-trial trace accounting with host fakes | Loaded capture and timing remain open |
+| [S15](#bench-grants) | Rechecked the high-grant inventory, bounded mapping and typed identity in [step 13](#13) | Same-boot live map and restoration |
 | [S50 and S51](#03) | Checked probe eligibility and rejected stale presence, faults and return notifications | Replug, independent CAN ordering and probe policy |
 | [S61 and S62](#03) | Verified local discard. Fixed stale arming and snapshot reuse, velocity age and runner checks | Attended pause005 cleanup and refresh after resync or TPDO changes |
 | [S31, S32, S35, S59 and S74](#02) | Added lane and worker diagnostics and fixed a missed peer stop during a queued recheck | Original stalls, unexpected restarts, bus silence and watchdog reset classification |
@@ -1518,6 +1519,144 @@ The two-drive fixture supplied no measured wired-stop circuit. Check
 physical polarity, open-wire behavior, WDI and WDO, the DI 5 and 6
 responses, loaded latency and rearm with independent observation.
 Neither a GPIO write nor a group result establishes a physical stop.
+
+## 13
+
+Step 13 started at `e314a4a5c62cd44afdb951366814a5ae16872717` on `main`,
+equal to the local `origin/main` reference. The step 11 review changed its
+isolated guard and documentation. The S2 soak and grant inputs were unchanged.
+The working diff covers the S2 soak, its workload admission and trace records,
+the host fixture, the transcript grammar and their documentation. Stage 03's
+explicit recovery and fresh-evidence requirements still apply. The test load
+makes no recovery, availability or motion claim.
+
+### Workload and accounting
+
+- The [normal owner receive loop](../../adapters/owner/CanBusOwner.cpp) routes
+  each frame once. `unmatchedFrames` increments for a current frame that
+  neither dispatch nor the configured raw observer accepted. `rxDropped`
+  counts discarded receive envelopes, and `rxLost` and `twaiDrop` report
+  controller receive-loss evidence at their respective boundaries. Those
+  counters cannot identify or qualify an individual PDO.
+- [Soak::trackInterface](../../examples/s2_bench/Soak.cpp) records a starting
+  snapshot and later changes. A counter anomaly is limited to one per signal
+  per summary interval. `SOAK_SUM` retains cumulative totals. Use the raw
+  copied RX, route and network disposition for a frame diagnosis. The aggregate
+  unmatched anomaly can display the latest rejected ID from an owner copy.
+  It does not associate every increment with that ID.
+- `traceOverwritten`, `networkDropped` and `submitOverwritten` belong to
+  the owner diagnostic ring, copied network history and SDK submission tap,
+  respectively. A missing copy does not establish a missing receive. `trLost`
+  counts unprinted indices from the selected dump. `evFull` and `evLimit`
+  concern observation records queued for output. The [runner](../../scripts/s2_soak.py)
+  stores raw bytes and offset timestamps before parsing. The
+  [checker](../../scripts/s2_evidence.py) checks numbered line continuity,
+  promised dump ends and final counters. A numbered gap, missing end, or
+  drop report leaves the evidence incomplete or failed even if every upload
+  succeeded. Prompt 66's phased runs on separate images do not establish
+  one uninterrupted mixed run.
+- During an active simulated SDO, the test injected a qualified TPDO at the
+  distinct route `321`, then a valid-length `321` with interval-only ingress,
+  malformed `321` with DLC 7, and undeclared PDO `383`. The valid exact capture
+  published value 42. Neither rejected `321` replaced it. All frames passed
+  through the normal owner, the SDO completed, and three unmatched receives
+  remained visible. The two matched-route rejections produced separate
+  `rx` anomalies and there was one aggregate unmatched anomaly. No network
+  observation was dropped. Default undeclared traffic still raises an anomaly.
+  The S2 image has no verified declaration path. A request using `READS` bit 2
+  is explicitly refused as `background-pdo-unsupported`, before route setup
+  or trial storage. The qualified route exists only in the host fixture.
+
+### Frozen range and trial boundary
+
+The [soak rig](../../test/soak_test.cpp) reproduced the original dump failure
+with the default two-node state-read plan, 20 ms operation spacing and a
+1 ms simulated turn. After 1,000 turns it injects unmatched `123`, DLC 2,
+and waits for the first `SOAK_T`. It blocks the console, injects one `701`
+heartbeat with data byte 5 per turn, then resumes output. The frozen range
+is 905–1000 inclusive. The original 202-frame case printed 905–907 and 1075
+with 167 losses and one end. The fix clamps the next available index to the
+frozen end before copying. The abandonment end remains pending while the
+console is blocked, and normal read scheduling resumes at the deadline.
+
+| Added frames | Emitted indices | Lost entries | End records |
+| ---: | --- | ---: | --- |
+| 0 | 905–1000 | 0 | 1 normal |
+| 70 | 905–907, 943–1000 | 35 | 1 normal |
+| 128, first surviving index equals the exclusive end | 905–907 | 93 | 1 normal |
+| 202, first surviving index beyond the end | 905–907 | 93 | 1 normal |
+| 202, output held past the five-second deadline | 905–907 | 93 | 1 abandoned, `unprinted=93` |
+
+The transcript test checks the actual ordered indices, end identity, parsed
+verdict and final `trLost`/`dumpAb` counters in each case. The test matrix
+uses the same fixture in the two- and three-channel host builds. Stage 14
+can reuse the blocked-console trial and settlement boundary. Stage 17 can
+reuse the exact injection counts and 1 ms turns with its timestamped service
+and queue checks. These are synthetic inputs rather than measured bus load
+or hardware service gaps.
+
+The prior `copySubmission` could timestamp a queued pretrial failure at the
+first soak service turn and charge a TX anomaly to the new trial. Retained
+owner diagnostics were also copied without a trial boundary. Admission now
+retires and counts the three queues independently in `SOAK_BEGIN` and `SOAK_GAP`. Empty tap,
+prior successful upload and prior `FAILED_UNSENT` tests verify the submission
+counts of 0, 1 and 1. The last two trials each retain one prior heartbeat
+observation separately from their owner diagnostic copies. The old heartbeat
+remains in normal node evidence. Old copies affect neither this trial's
+heartbeat count nor its TX anomalies, and the lifetime counters remain intact.
+
+### Grant and source checks
+
+- `pdo_experiment` runs the inventory at grants 10001–10009, refuses the
+  range with room for 23 grants, then completes the 24-transfer mapping
+  starting at 10010 with six synthetic downloads. The `m` handler still
+  marks its one-shot used and advances counters only on admission.
+  `device_evidence` runs nine typed identity reads after the raw grant of
+  12000 and checks the raw grant and operation are unchanged. Same-boot
+  attended mapping and restoration are still open.
+- MotorControl-RS `1d8d339` was clean on `main`. In `src/Traffic.cpp`,
+  `TrafficCapture::append` counts overwrite separately from invalid input
+  drops and `copyAfter` uses a caller cursor. CAN retains the separation
+  between copy loss and live dispatch. The S2 soak establishes its own
+  evidence boundary at admission.
+- FieldCore-node `e34e1e67` was clean. In
+  `src/devices/rs485_motor/Rs485MotorModule.cpp`, `startMotor` still refuses
+  active work or an unread result and `takeMotorResult` copies before release.
+  Settlement changes remain assigned to step 14. The host fixtures introduce
+  no vendor capability, address or timing claim.
+
+### Verification
+
+All nine requested cases passed together in the configured default GCC
+15.1.0 Release host build at `.build/ac11/native-make/`. The build has the
+default two channels and a separate `soak_n3` target. `ctest -N` listed
+`soak`, `soak_n3`, `soak_transcript`, `s2_soak_transcript`, `s2_soak_contract`,
+`s2_evidence_contract`, `bench_console`, `pdo_experiment` and `device_evidence`.
+The selection ran with `--no-tests=error --output-on-failure`. See
+`.build/ac13/ctest-final.log`, `ctest-final-details.log` and the retained
+`soak_transcript.bin` files for all five dump cases. The original failing
+trace is `.build/ac13/baseline-reproduction.log`.
+
+The first CTest run passed the native and transcript cases. The console
+Python 3.12 interpreter failed to access its own restricted temporary
+directories in the two contract suites. Automatic approval rejected an
+unsandboxed retry before launch. The successful run used a workspace-local
+temporary directory helper that lets test folders inherit that workspace
+directory's ACL. Test sources, assertions and registrations were unchanged
+by that environment adjustment. The retry exposed a format-width failure
+with the added counters in `SOAK_BEGIN`. Moving the counters to `SOAK_GAP`
+kept maximal line widths within the existing buffers and passed the original
+width regression.
+
+Repository, promptset integrity, generated objects, Lichuan operation coverage
+and `git diff --check` passed. All 60 supplemental promptset fixtures passed
+with the same temporary directory helper. The plan points to step 14, which
+depends on this host exit. Step 12 remains pending on step 11's package gate.
+
+Remote CI is deferred and unverified. Independent review is pending. The
+checks used only host fakes and captured evidence. The S2 entry point was
+reviewed in source, and a firmware build and attended restoration remain
+outside this host exit.
 
 ## Bench grants
 

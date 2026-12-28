@@ -660,8 +660,7 @@ only compiled. None of the three has run on the bench yet.
 `SOAK_END` incomplete. `PONG soak=0` reports inactivity only. The runner
 can misclassify that reply as `board_reset` and start another trial.
 A new `S` can replace an unsettled result. Preserve the earlier evidence
-and verify settlement before reuse. When a trace dump is overwritten
-during output it can include a later index and overcount losses.
+and verify settlement before reuse.
 See the [host reproductions](../../docs/reports/residual_software_audit.md#01).
 
 `S` followed by `TRIAL,DURATION_S,INTERVAL_MS,SUMMARY_S,READS` and a line end starts one
@@ -671,6 +670,10 @@ finite soak. Prompt 55 adds an optional tail, `,RESPONSE_US,NODES,MARKER_MS` (al
 the absent node 3) and a marker response budget (1..1000 ms, 0 none). `SOAK_BEGIN` records the effective
 `resp1Us`, `resp2Us` and `resp3Us` in microseconds, with zero for unselected nodes. Its legacy
 `queue` and `resp` fields hold the common timeout, or zero when selected bindings differ.
+`READS` bit 2 requests a declared background PDO workload. This image has no
+qualified declaration path and responds `SOAK_REFUSED reason=background-pdo-unsupported`
+before preparing routes or reserving trial storage. Ordinary trials continue to
+count undeclared PDOs as unmatched traffic.
 The marker budget applies to the planned nodes for the soak (`SdoReuse::markerResponseTimeoutUs`,
 restored at the end), so that the owner's one
 marker does not inherit a deliberately short read budget, and the budget of the soak's one explicit marker

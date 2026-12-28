@@ -51,6 +51,7 @@ struct SoakPlan {
     uint32_t summaryS = 0;   ///< Spacing of summaries, 1..3600 seconds.
     bool monitors = false;   ///< Alternate 2100/2101/2102 operations with the state operations.
     bool identity = false;   ///< One typed identity read per node first, with MEASURED_U8 widths.
+    bool backgroundPdo = false; ///< Requests a declared PDO workload, unsupported by this image.
     /** Optional experiment override for selected nodes, 100..250000 microseconds. Zero uses each binding's
      * configured timeout. A budget below the drive's reply time can force the first upload to time out. */
     uint32_t responseUs = 0;
@@ -65,7 +66,8 @@ struct SoakPlan {
 };
 /** Parse the text after the command byte: `TRIAL,DURATION_S,INTERVAL_MS,SUMMARY_S,READS`, optionally
  * followed by `,RESPONSE_US,NODES,MARKER_MS` (prompt 55; all three or none).
- * READS is 0 state only, 1 plus monitors, 2 plus identity, 3 plus both.
+ * READS bits 0 and 1 add monitors and identity. Bit 2 requests background PDO coverage
+ * and is refused at admission because this image cannot establish a PDO declaration.
  * @param text Borrowed characters; no terminator required.
  * @param size Character count.
  * @param output Published only on success.
@@ -214,7 +216,8 @@ struct SoakCallbacks {
 enum class SoakAdmission : uint8_t {
     ACCEPTED, ///< Reads begin at the first scheduled tick; the first output line is SOAK_BEGIN.
     BUSY,     ///< A soak, a typed read or an owner reservation is still present.
-    INVALID   ///< Invalid plan, a repeated trial, no running controller or no configured route.
+    INVALID,  ///< Invalid plan, a repeated trial, no running controller or no configured route.
+    BACKGROUND_PDO_UNSUPPORTED ///< The image cannot establish the requested PDO declaration.
 };
 /** Why a soak ended, as printed in SOAK_END. */
 enum class SoakEnd : uint8_t {
@@ -382,7 +385,7 @@ class Soak {
 
   private:
     enum Phase : uint8_t { PHASE_IDLE, PHASE_RUNNING, PHASE_FINISHING, PHASE_FINAL };
-    enum DumpPhase : uint8_t { DUMP_NONE, DUMP_COLLECT, DUMP_EMIT };
+    enum DumpPhase : uint8_t { DUMP_NONE, DUMP_COLLECT, DUMP_EMIT, DUMP_ABANDONED };
     // At type maxima SOAK_BEGIN needs 476 bytes plus its terminator. SOAK_CON needs 440 bytes.
     enum { SIGNAL_SLOTS = 46, LINE_BYTES = 480 };
     /** One compact copy of an owner diagnostic, a terminal or a submission. */
@@ -408,10 +411,10 @@ class Soak {
         SoakPlan plan;
         uint32_t responseUs[SOAK_NODES + 1]; ///< Per-selected-node timeout at admission, including the absent probe.
         uint64_t startUs, endUs, nextOpUs, nextSummaryUs, lastServiceUs, finishUs;
-        uint64_t dumpStartUs, dumpPostUs, tokenUs;
+        uint64_t dumpStartUs, dumpBoundaryUs, tokenUs; // Post-window cutoff or actual abandonment time.
         uint32_t tokens, line, operation, anomalyId, dumpId, dumpFirst, dumpLast, traceNext;
         uint32_t lastRejectedId;
-        uint32_t staleObservations; // Network observations copied before this soak began.
+        uint32_t staleObservations, staleDiagnostics, staleSubmissions; // Copies retired at admission.
         uint32_t last[SOAK_NODES + 1][SIGNAL_SLOTS];
         uint64_t known[SOAK_NODES + 1];
         uint64_t raised[SOAK_NODES + 1]; // Limited signals with an anomaly in this summary window.
@@ -481,6 +484,7 @@ class Soak {
               uint32_t c, uint32_t d, uint64_t nowUs, bool limited) noexcept;
     TraceEntry& addTrace(uint64_t processedUs) noexcept;
     void abandonDump(uint64_t nowUs) noexcept;
+    void freezeDump() noexcept;
     void finishPhases(uint64_t nowUs) noexcept;
     void pump(uint64_t nowUs) noexcept;
     bool formatNext(uint64_t nowUs) noexcept;

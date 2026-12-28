@@ -614,6 +614,8 @@ const char* startSoak(E::FirmwareProbe& firmware, E::Soak*& soak, SoakStorage st
     E::SoakPlan plan;
     if (!E::parseSoakCommand(text, size, plan))
         return "parse";
+    if (plan.backgroundPdo)
+        return "background-pdo-unsupported";
     if (!ensureFixtureRoutes(firmware, configured, now))
         return "route";
     // Prompt 55's absent node 3 (nodes bit 2) on the image's third SDO channel, configured on the first plan

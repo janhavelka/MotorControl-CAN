@@ -106,6 +106,11 @@ distinguishes host checks from physical observations.
 
 ### Fixed
 
+- S2 soak dumps count missing entries within the frozen range and retain the
+  end record through console backpressure. Pretrial diagnostic and submission
+  copies no longer create trial anomalies. The bench explicitly refuses
+  requested background PDO workloads it cannot establish.
+
 - Preserve acknowledged settings and raw replies across reservation loss
   without confirming a stale readback or input restoration.
 - Retire registered homing reads during setup, including before a cancelled

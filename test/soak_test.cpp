@@ -5,6 +5,7 @@
 // scenario here also checks that the soak sends nothing else.
 #include "Soak.h"
 #include "SupervisedTransfer.h"
+#include <MotorControlCAN/profiles/lichuan_c/Pdo.h>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -145,7 +146,8 @@ struct Driver {
     }
     static bool receive(void* context, O::ReceivedFrame& output, uint64_t cutoffUs) {
         Driver& d = *static_cast<Driver*>(context);
-        if (!d.count || d.incoming[d.head].receivedLatestUs > cutoffUs)
+        const auto& next = d.incoming[d.head];
+        if (!d.count || (next.receivedTimeKnown ? next.receivedUs : next.receivedLatestUs) > cutoffUs)
             return false;
         output = d.incoming[d.head];
         d.head = (d.head + 1) % 16;
@@ -165,11 +167,19 @@ struct Driver {
     void push(const M::Frame& value, uint32_t delayUs = 0) {
         CHECK(count < 16);
         O::ReceivedFrame& next = incoming[(head + count++) % 16];
+        next = O::ReceivedFrame();
         next.frame = value;
         next.controllerEpoch = epoch;
         next.receiveBoundsKnown = true;
         next.receivedEarliestUs = console->now - 400 + delayUs;
         next.receivedLatestUs = console->now - 100 + delayUs;
+    }
+    void pushExact(const M::Frame& value) {
+        push(value);
+        auto& next = incoming[(head + count - 1) % 16];
+        next.receiveBoundsKnown = false;
+        next.receivedTimeKnown = true;
+        next.receivedUs = console->now;
     }
     uint32_t raw(unsigned node, uint16_t index, uint8_t subindex) const {
         const uint32_t* v = values[node - 1];
@@ -343,7 +353,7 @@ void testParse() {
     E::SoakPlan untouched;
     const char* const bad[] = {"", "7", "7,120,250,60", "0,120,250,60,0", "7,0,250,60,0",
                                "7,172801,250,60,0", "7,120,19,60,0", "7,120,60001,60,0",
-                               "7,120,250,0,0", "7,120,250,3601,0", "7,120,250,60,4",
+                               "7,120,250,0,0", "7,120,250,3601,0", "7,120,250,60,8",
                                "7,120,250,60,0,1", "7,120,250,60,x", "-7,120,250,60,0",
                                "99999999999,120,250,60,0", "7, 120,250,60,0"};
     for (const char* text : bad) {
@@ -770,6 +780,164 @@ void testUnmatchedFrame() {
     CHECK(rig->has("id=123 "));
     rig->linesContiguous();
 }
+void testPdoDuringUpload() {
+    std::unique_ptr<Rig> rig(new Rig);
+    C::PdoMap map;
+    C::PdoMapEvidence declared;
+    const auto& route = rig->services.node(1)->route;
+    CHECK(L::pdoTemplate(C::PdoDirection::TPDO, 2, map));
+    CHECK(C::validatePdoMap(map, L::pdoProfile(1), declared.route.layout));
+    declared.route.binding = route.binding;
+    declared.route.generation = 1;
+    declared.route.cobId = declared.cobIdParameter = 0x321;
+    declared.nodeGeneration = route.generation;
+    declared.startedUs = declared.observedUs = rig->console.now;
+    declared.source = C::PdoMapSource::REVIEWED_CONFIGURATION;
+    declared.evidenceId = 1;
+    declared.communicationKnown = true;
+    declared.transmissionType = 255;
+    CHECK(rig->services.configurePdo(0, 1, declared, L::pdoProfile(1), C::PdoObserver(), rig->console.now));
+    C::PdoQualification proof;
+    proof.route = declared.route;
+    proof.nodeGeneration = declared.nodeGeneration;
+    proof.basis = C::PdoSampleBasis::PRODUCER_AND_INGRESS_RETIRED;
+    proof.establishedUs = rig->console.now;
+    proof.evidenceId = 2;
+    CHECK(rig->services.qualifyPdo(0, proof, rig->console.now));
+
+    const char command[] = "1,30,20,1,4";
+    E::SoakPlan unsupported;
+    CHECK(E::parseSoakCommand(command, sizeof command - 1, unsupported) && unsupported.backgroundPdo);
+    CHECK(rig->soak.begin(unsupported, rig->console.now) == E::SoakAdmission::BACKGROUND_PDO_UNSUPPORTED);
+    rig->turns(10);
+    CHECK(rig->driver.sent.empty() && rig->console.output.empty());
+    CHECK(rig->soak.begin(plan(), rig->console.now) == E::SoakAdmission::ACCEPTED);
+    for (unsigned i = 0; i < 200 && !rig->driver.active; ++i)
+        rig->turns(1);
+    CHECK(rig->driver.active && rig->driver.sent.size() == 1);
+    M::Frame sample = frame(0x321, 8);
+    sample.data[0] = 42;
+    rig->driver.pushExact(sample);   // Qualified capture on the distinctly configured route.
+    sample.data[0] = 99;
+    rig->driver.push(sample);        // Only a receive interval, so this sample cannot qualify.
+    rig->driver.pushExact(frame(0x321, 7)); // Matching identifier, wrong length.
+    rig->driver.pushExact(frame(0x383, 8)); // Undeclared background PDO.
+    rig->turns(1);
+    CHECK(rig->driver.count == 0);
+    CHECK(rig->services.pdo(0)->samplePresent);
+    CHECK(rig->services.pdo(0)->observation.sample.values[0].native == 42);
+    CHECK(rig->firmware.owner().stats().unmatchedFrames == 3);
+    CHECK(rig->services.droppedNetworkObservations() == 0);
+    rig->turns(1500);
+    CHECK(rig->soak.nodeStats(1).stepsOk > 0);
+    CHECK(rig->soak.nodeStats(1).stepsOk == rig->soak.nodeStats(1).steps);
+    CHECK(rig->count("kind=rx ") == 2 && rig->count("kind=unmatched ") == 1);
+    CHECK(rig->has("kind=rx node=2 dump=1 a=321 b=3"));
+    CHECK(rig->has("kind=rx node=2 dump=0 a=321 b=1"));
+    CHECK(rig->has(" a=383 b=3"));
+    rig->linesContiguous();
+}
+
+void testSubmissionsBeforeBegin() {
+    for (unsigned scenario = 0; scenario < 3; ++scenario) {
+        std::unique_ptr<Rig> rig(new Rig);
+        auto& app = rig->firmware.app();
+        auto& owner = rig->firmware.owner();
+        if (scenario) {
+            L::ReadTarget target;
+            target.channel = *rig->services.channel(0);
+            target.nodeGeneration = rig->services.node(0)->route.generation;
+            CHECK(app.select(target));
+            if (scenario == 2)
+                rig->tap.closeTransmit();
+            CHECK(app.requestProbe(rig->console.now, rig->console.now + 2000000, L::ReadOptions()));
+            for (unsigned i = 0; i < 50 && app.readContext().state == M::ReadState::ACTIVE; ++i) {
+                rig->turns(1);
+                if (owner.result(app.pendingRequest()))
+                    CHECK(app.advanceRead(rig->console.now));
+            }
+            CHECK(app.readContext().state == (scenario == 1 ? M::ReadState::SUCCEEDED : M::ReadState::FAILED));
+            CHECK(rig->driver.sent.size() == unsigned(scenario == 1));
+            CHECK(rig->tap.refused() == unsigned(scenario == 2));
+            CHECK(app.releaseRead());
+            rig->tap.openTransmit();
+            M::Frame beat = frame(0x701, 1);
+            beat.data[0] = 5;
+            rig->driver.push(beat);
+            rig->turns(1);
+        }
+        const auto diagnostics = owner.resources().traceUsed;
+        CHECK(!scenario || diagnostics > 0);
+        const auto txRejected = owner.stats().txRejected;
+        E::SoakPlan trial = plan();
+        trial.summaryS = 1;
+        CHECK(rig->soak.begin(trial, rig->console.now) == E::SoakAdmission::ACCEPTED);
+        CHECK(owner.stats().txRejected == txRejected && !owner.resources().traceUsed);
+        E::SoakSubmission old;
+        C::NetworkObservation observation;
+        CHECK(!rig->tap.take(old) && !rig->services.takeNetworkObservation(observation));
+        CHECK(!scenario || rig->services.node(0)->heartbeat.present);
+        rig->turns(1500);
+        CHECK(rig->has(" stale=" + std::to_string(scenario != 0) + " "));
+        CHECK(rig->has(" staleDiag=" + std::to_string(diagnostics) +
+                       " staleSubmit=" + std::to_string(scenario != 0) + " "));
+        CHECK(!rig->has("kind=tx ") && rig->soak.nodeStats(1).stepsOk > 0);
+        CHECK(!rig->soak.nodeStats(1).heartbeats);
+        rig->linesContiguous();
+    }
+}
+
+void saveTranscript(const char* path, const std::string& output) {
+    std::FILE* file = std::fopen(path, "wb");
+    CHECK(file);
+    CHECK(std::fwrite(output.data(), 1, output.size(), file) == output.size());
+    std::fclose(file);
+}
+
+void testFrozenDump(unsigned frames, unsigned kept, unsigned lost, bool abandon, const char* path) {
+    std::unique_ptr<Rig> rig(new Rig);
+    CHECK(rig->soak.begin(plan(), rig->console.now) == E::SoakAdmission::ACCEPTED);
+    rig->turns(1000);
+    rig->driver.push(frame(0x123, 2));
+    for (unsigned i = 0; i < 1000 && !rig->has("SOAK_T "); ++i)
+        rig->turns(1);
+    CHECK(rig->has("SOAK_T ") && !rig->has("SOAK_TEND "));
+    rig->console.blocked = true;
+    M::Frame heartbeat = frame(0x701, 1);
+    heartbeat.data[0] = 5;
+    for (unsigned i = 0; i < frames; ++i) {
+        rig->driver.push(heartbeat);
+        rig->turns(1);
+    }
+    if (abandon) {
+        rig->turns(5000);
+        CHECK(rig->soak.pressure().dumpsAbandoned == 1);
+        CHECK(!rig->has("SOAK_TEND "));
+    }
+    rig->console.blocked = false;
+    rig->turns(1000);
+    CHECK(rig->count("SOAK_T ") == kept && rig->count("SOAK_TEND ") == 1);
+    CHECK(rig->soak.pressure().traceLost == lost);
+    CHECK(rig->has(" abandoned=" + std::to_string(abandon) + " "));
+    CHECK(rig->has(" unprinted=" + std::to_string(abandon ? lost : 0) + "\n"));
+    CHECK(rig->soak.requestStop());
+    rig->turns(1000);
+    CHECK(rig->soak.settled());
+    rig->linesContiguous();
+    if (path) {
+        const auto name = std::string(path) + ".dump-" + std::to_string(frames) +
+                          (abandon ? "-abandoned" : "");
+        saveTranscript(name.c_str(), rig->console.output);
+    }
+}
+
+void testFrozenDumps(const char* path = nullptr) {
+    testFrozenDump(0, 96, 0, false, path);
+    testFrozenDump(70, 61, 35, false, path);
+    testFrozenDump(128, 3, 93, false, path); // Oldest surviving entry is exactly the frozen end.
+    testFrozenDump(202, 3, 93, false, path);
+    testFrozenDump(202, 3, 93, true, path);
+}
 void testDumpBudget() {
     std::unique_ptr<Rig> rig(new Rig);
     CHECK(rig->soak.begin(plan(), rig->console.now) == E::SoakAdmission::ACCEPTED);
@@ -1006,11 +1174,8 @@ void writeTranscript(const char* path) {
     rig->turns(6000);
     CHECK(!rig->soak.active());
     rig->linesContiguous();
-    std::FILE* file = std::fopen(path, "wb");
-    CHECK(file);
-    CHECK(std::fwrite(rig->console.output.data(), 1, rig->console.output.size(), file) ==
-          rig->console.output.size());
-    std::fclose(file);
+    saveTranscript(path, rig->console.output);
+    testFrozenDumps(path);
 }
 } // namespace
 
@@ -1142,6 +1307,9 @@ int main(int argc, char** argv) {
     testHeartbeatGapsAndNmt();
     testObservationsBeforeBeginBelongToNoSoak();
     testUnmatchedFrame();
+    testPdoDuringUpload();
+    testSubmissionsBeforeBegin();
+    testFrozenDumps();
     testDumpBudget();
     testConsoleBackpressure();
     testHeldOutputLetsAResponseThrough();

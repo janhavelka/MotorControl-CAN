@@ -449,7 +449,7 @@ GRAMMAR = (
         "cancelled:u busOff:u recov:u twaiErr:u twaiFlags:x twaiDrop:u", "t"),
     Row("SOAK_GAP", "SOAK_GAP ", "soak",
         "n:u t:u gapMax:u gapWin:u ownerGap:u qHw:u actHw:u retHw:u trHw:u trOver:u netDrop:u stack:u "
-        "heap:u heapMin:u tec:u? rec:u?", "t"),
+        "heap:u heapMin:u tec:u? rec:u? staleDiag:u? staleSubmit:u?", "t"),
     Row("SOAK_CON", "SOAK_CON ", "soak",
         "n:u t:u lines:u blocked:u conRej:u conHw:u evFull:u evLimit:u evHw:u anomalies:u dumps:u dumpSkip:u "
         "dumpAb:u trLost:u dumpUs:u defDump:u defBusy:u defTx:u defInh:u slips:u sdkDefer:u uartBytes:u? "

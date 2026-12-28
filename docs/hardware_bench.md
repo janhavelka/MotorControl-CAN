@@ -845,7 +845,11 @@ enqueue result, `k=6` SDK submission with `st` its `TwaiSubmit` result, `k=2` fi
 publication, `k=4` controller state, `k=5` recovery. In `k=3`, `id` is index and subindex, `data`
 is outcome, reason, stages, reply present and the little-endian abort code, `dlo` is admission to
 completion, `tr` the operation and `tf` the step. A dump holds up to 96 entries around the
-anomaly, including 50 ms after it. Latency buckets end at 2, 5, 10, 20, 50, 100 and 250 ms. A
+anomaly, including the 50 ms post-anomaly collection interval. Once output begins,
+the end index is fixed. `trLost` counts missing entries within the dump's range.
+At the five-second abandonment deadline, the remaining entries are counted once
+and the dump end waits for output room while reads resume. Latency buckets end at
+2, 5, 10, 20, 50, 100 and 250 ms. A
 successful reply processed before its final TX report counts as `earlyReply`, and local TX
 retirement after the operation as `retireMax`.
 
@@ -877,10 +881,21 @@ history, not loss during it. Two records are kept because a pass's end-of-pass h
 next pass's owner turn can each submit one frame before the soak takes them (images from
 2026-12-05 on; earlier images kept one and had no end-of-pass handoff).
 
-`stale` in `SOAK_BEGIN` counts the owner's network-observation copies still queued from before
-the soak (heartbeats, boot-ups, EMCYs between soaks). They are discarded at begin, so they never
-become a heartbeat gap or an event of this soak. Images before 2026-11-06's fix lack the field,
-and there the first heartbeat gap of a soak can span the time since the previous one.
+`SOAK_BEGIN.stale` counts network history copies retired at admission.
+`SOAK_GAP.staleDiag` and `staleSubmit` report how many owner diagnostic and TWAI
+submission copies were retired at the same boundary. Prior copies cannot become
+this trial's events or heartbeat gaps. Live network facts and cumulative counters
+stay available. Older images can omit the fields.
+
+`unmatched` counts current receives that no dispatch path accepted. Use the
+copied frame and disposition to identify an undeclared PDO, a rejected sample
+or another unmatched frame. The S2 image refuses requested background PDO
+workloads because it cannot establish a declaration. `rxDropped`, `rxLost` and
+`twaiDrop` cover owner envelope rejection and controller receive loss.
+`traceOverwritten`, `networkDropped` and `submitOverwritten` cover their separate
+copy buffers. `trLost` measures the selected dump range, while a host gap in `n`
+means the captured line sequence is incomplete. A successful read supplies no
+evidence about those losses.
 
 `uartBytes` and `queued` (images from 2026-11-06 on; optional in the grammar) are taken when
 `SOAK_CON` is formatted: the bytes the UART FIFO accepted since boot, modulo 2^32, and the bytes

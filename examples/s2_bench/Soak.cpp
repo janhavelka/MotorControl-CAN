@@ -38,7 +38,7 @@ const uint32_t MARKER_IDENTITY_BASE = 0xE0000000u;
 const uint8_t FLAG_OK = 1, FLAG_EXTENDED = 2, FLAG_RTR = 4, FLAG_BOUNDS = 8, FLAG_EXACT = 16;
 
 enum EventType : uint8_t { EVENT_TRANSITION, EVENT_ANOMALY, EVENT_OPERATION, EVENT_EMCY, EVENT_BOOT,
-                           EVENT_NODE_STOP, EVENT_DUMP_ABANDONED };
+                           EVENT_NODE_STOP };
 enum Kind : uint8_t { KIND_NONE, KIND_TERMINAL, KIND_STATUS, KIND_VALUE, KIND_UNMATCHED, KIND_TX,
                       KIND_RX, KIND_TRACE, KIND_EMCY, KIND_BOOT, KIND_CONTROLLER, KIND_ADMISSION,
                       KIND_BUS, KIND_INTERNAL };
@@ -165,7 +165,7 @@ bool parseSoakCommand(const char* text, size_t size, SoakPlan& output) noexcept 
                           !separated(cursor, end, marker)))
         return false;
     if (cursor != end || !trial || !duration || duration > 172800 || interval < 20 || interval > 60000 ||
-        !summary || summary > 3600 || reads > 3 || (response && (response < 100 || response > 250000)) ||
+        !summary || summary > 3600 || reads > 7 || (response && (response < 100 || response > 250000)) ||
         !(nodes & 3) || nodes > 7 || marker > 1000)
         return false;
     output.responseUs = response;
@@ -177,6 +177,7 @@ bool parseSoakCommand(const char* text, size_t size, SoakPlan& output) noexcept 
     output.summaryS = summary;
     output.monitors = (reads & 1) != 0;
     output.identity = (reads & 2) != 0;
+    output.backgroundPdo = (reads & 4) != 0;
     return true;
 }
 
@@ -392,6 +393,8 @@ Soak::Soak(FirmwareProbe& firmware, C::SdoClient& services, SoakTwaiTap& tap,
 }
 
 SoakAdmission Soak::begin(const SoakPlan& plan, uint64_t now) noexcept {
+    if (plan.backgroundPdo)
+        return SoakAdmission::BACKGROUND_PDO_UNSUPPORTED;
     if (active())
         return SoakAdmission::BUSY;
     if (!plan.trial || plan.trial <= lastTrial_ || !plan.durationS || plan.durationS > 172800 ||
@@ -436,10 +439,13 @@ SoakAdmission Soak::begin(const SoakPlan& plan, uint64_t now) noexcept {
     s_.beginPending = true;
     for (SoakNodeStats& node : s_.nodes)
         node.latencyMinUs = UINT32_MAX;
-    // Nothing drains the owner's observation copies between soaks, so the ring can still hold
-    // heartbeats, boot-ups or EMCYs from before this begin. They belong to no soak: counted here,
-    // never measured as a heartbeat gap or reported as an event of this one (2026-11-06: the first
-    // gap of a soak started 40 s after the last one read 38 to 39 s).
+    // Retire each retained pretrial copy separately. The live owner, its counters and the
+    // last accepted network facts stay intact. These copies cannot generate trial events.
+    SoakSubmission submitted;
+    while (s_.staleSubmissions < SoakTwaiTap::RECORDS && tap_.take(submitted))
+        ++s_.staleSubmissions;
+    while (s_.staleDiagnostics < CanBusOwner::TRACE_CAPACITY && firmware_.owner().takeDiagnostic(diagnostic_))
+        ++s_.staleDiagnostics;
     for (unsigned i = 0; i < C::SdoClient::NETWORK_HISTORY &&
                          services_.takeNetworkObservation(observation_);
          ++i)
@@ -558,7 +564,12 @@ void Soak::copyObservations(uint64_t now) noexcept {
                          services_.takeNetworkObservation(observation_);
          ++i) {
         const C::NetworkObservation& seen = observation_;
-        const unsigned address = unsigned(seen.frame.id & 0x7f);
+        // A qualified sample on a configured route has normal dispatch evidence. Rejections
+        // still get individual diagnostics as well as the owner's unmatched total.
+        if (seen.pdo && seen.disposition == C::NetworkDisposition::ACCEPTED)
+            continue;
+        const unsigned address = seen.pdo ? seen.route.binding.endpoint.address :
+                                            unsigned(seen.frame.id & 0x7f);
         const unsigned scope = address >= 1 && address <= SOAK_NODES ? address : 0;
         const uint64_t processed = seen.time.processedUs;
         if (seen.decoded && seen.event.kind == C::NetworkEventKind::HEARTBEAT &&
@@ -592,7 +603,8 @@ void Soak::anomaly(unsigned kind, unsigned scope, uint32_t a, uint32_t b, uint64
     if (s_.anomalyId != UINT32_MAX)
         ++s_.anomalyId;
     bool full = false;
-    if (s_.dump == DUMP_NONE && s_.kindDumps[kind] < SOAK_DUMPS_PER_KIND &&
+    if (s_.dump == DUMP_NONE && s_.eventCount < SOAK_EVENTS &&
+        s_.kindDumps[kind] < SOAK_DUMPS_PER_KIND &&
         s_.pressure.dumps < SOAK_DUMPS && s_.phase != PHASE_IDLE) {
         full = true;
         ++s_.kindDumps[kind];
@@ -600,7 +612,7 @@ void Soak::anomaly(unsigned kind, unsigned scope, uint32_t a, uint32_t b, uint64
         s_.dump = DUMP_COLLECT;
         s_.dumpId = s_.anomalyId;
         s_.dumpStartUs = now;
-        s_.dumpPostUs = now + DUMP_POST_US;
+        s_.dumpBoundaryUs = now + DUMP_POST_US;
         s_.dumpFirst = s_.traceNext > SOAK_DUMP_ENTRIES ? s_.traceNext - SOAK_DUMP_ENTRIES : 0;
     } else
         add(s_.pressure.dumpsSkipped);
@@ -1269,7 +1281,7 @@ void Soak::schedule(uint64_t now) noexcept {
     }
     if (now < s_.nextOpUs)
         return;
-    if (s_.dump != DUMP_NONE) {
+    if (s_.dump == DUMP_COLLECT || s_.dump == DUMP_EMIT) {
         add(s_.pressure.deferDump);
         return;
     }
@@ -1288,18 +1300,24 @@ void Soak::schedule(uint64_t now) noexcept {
     startOperation(slot, now);
 }
 
+void Soak::freezeDump() noexcept {
+    s_.dumpLast = s_.traceNext;
+    if (s_.dumpLast - s_.dumpFirst > SOAK_DUMP_ENTRIES)
+        s_.dumpFirst = s_.dumpLast - SOAK_DUMP_ENTRIES;
+}
+
 void Soak::abandonDump(uint64_t now) noexcept {
-    if (s_.dump == DUMP_NONE || now - s_.dumpStartUs < DUMP_DEADLINE_US)
+    if ((s_.dump != DUMP_COLLECT && s_.dump != DUMP_EMIT) ||
+        now - s_.dumpStartUs < DUMP_DEADLINE_US)
         return;
-    // A stalled console must not hold reads all night. Nothing in flight is touched.
-    const uint32_t last = s_.dump == DUMP_EMIT ? s_.dumpLast : s_.traceNext;
-    const uint32_t unprinted = last > s_.dumpFirst ? last - s_.dumpFirst : 0;
+    if (s_.dump == DUMP_COLLECT)
+        freezeDump();
+    // Keep the end record even when the ordinary event queue is full. Reads resume while it waits.
     add(s_.pressure.dumpsAbandoned);
-    add(s_.pressure.traceLost, unprinted);
+    add(s_.pressure.traceLost, s_.dumpLast - s_.dumpFirst);
     s_.pressure.dumpUs += now - s_.dumpStartUs;
-    s_.dump = DUMP_NONE;
-    push(EVENT_DUMP_ABANDONED, 0, 0, true, s_.dumpId, uint32_t(now - s_.dumpStartUs), unprinted, 0, now,
-         false);
+    s_.dumpBoundaryUs = now;
+    s_.dump = DUMP_ABANDONED;
 }
 
 void Soak::finishPhases(uint64_t now) noexcept {
@@ -1383,10 +1401,6 @@ bool Soak::formatEvent(const Event& e) noexcept {
                    static_cast<unsigned long>((e.b & 0xffu) << 24 | (e.b & 0xff00u) << 8 |
                                               (e.b >> 8 & 0xff00u) | e.b >> 24),
                    static_cast<unsigned long>(e.c));
-    case EVENT_DUMP_ABANDONED:
-        return put("SOAK_TEND n=%lu t=%llu a=%lu abandoned=1 held=%lu unprinted=%lu\n", n, t,
-                   static_cast<unsigned long>(e.a), static_cast<unsigned long>(e.b),
-                   static_cast<unsigned long>(e.c));
     case EVENT_NODE_STOP:
         return put("SOAK_NODE_STOP n=%lu t=%llu node=%u reason=%s lastOp=%lu\n", n, t, unsigned(e.node),
                    e.signal ? "exhausted" : "unresolved", static_cast<unsigned long>(e.a));
@@ -1397,16 +1411,29 @@ bool Soak::formatEvent(const Event& e) noexcept {
 
 bool Soak::formatDump(uint64_t now) noexcept {
     if (s_.dump == DUMP_COLLECT) {
-        if (now < s_.dumpPostUs)
+        if (now < s_.dumpBoundaryUs)
             return false;
         s_.dump = DUMP_EMIT;
-        // Fixed end, so that traffic arriving during output does not extend this dump.
-        s_.dumpLast = s_.traceNext;
-        if (s_.dumpLast - s_.dumpFirst > SOAK_DUMP_ENTRIES)
-            s_.dumpFirst = s_.dumpLast - SOAK_DUMP_ENTRIES;
+        freezeDump();
+    }
+    if (s_.dump == DUMP_ABANDONED) {
+        s_.dump = DUMP_NONE;
+        return put("SOAK_TEND n=%lu t=%llu a=%lu abandoned=1 held=%llu unprinted=%lu\n",
+                   static_cast<unsigned long>(s_.line),
+                   static_cast<unsigned long long>(s_.dumpBoundaryUs),
+                   static_cast<unsigned long>(s_.dumpId),
+                   static_cast<unsigned long long>(s_.dumpBoundaryUs - s_.dumpStartUs),
+                   static_cast<unsigned long>(s_.dumpLast - s_.dumpFirst));
     }
     if (s_.dump != DUMP_EMIT)
         return false;
+    // Count only overwritten entries inside the frozen range.
+    if (s_.traceNext - s_.dumpFirst > SOAK_TRACE) {
+        const uint32_t oldest = s_.traceNext - SOAK_TRACE;
+        const uint32_t next = oldest < s_.dumpLast ? oldest : s_.dumpLast;
+        add(s_.pressure.traceLost, next - s_.dumpFirst);
+        s_.dumpFirst = next;
+    }
     if (s_.dumpFirst >= s_.dumpLast) {
         s_.pressure.dumpUs += now - s_.dumpStartUs;
         s_.dump = DUMP_NONE;
@@ -1414,12 +1441,6 @@ bool Soak::formatDump(uint64_t now) noexcept {
                    static_cast<unsigned long>(s_.line), static_cast<unsigned long long>(now),
                    static_cast<unsigned long>(s_.dumpId),
                    static_cast<unsigned long long>(now - s_.dumpStartUs));
-    }
-    // Asynchronous frames may overwrite the oldest entries during output: count them.
-    if (s_.traceNext - s_.dumpFirst > SOAK_TRACE) {
-        const uint32_t oldest = s_.traceNext - SOAK_TRACE;
-        add(s_.pressure.traceLost, oldest - s_.dumpFirst);
-        s_.dumpFirst = oldest;
     }
     const uint32_t sequence = s_.dumpFirst++;
     const TraceEntry& e = s_.trace[sequence % SOAK_TRACE];
@@ -1473,13 +1494,16 @@ bool Soak::formatSummary(uint64_t now) noexcept {
     }
     if (cursor == 1) {
         put("SOAK_GAP n=%lu t=%llu gapMax=%llu gapWin=%llu ownerGap=%llu qHw=%u actHw=%u retHw=%u trHw=%u "
-            "trOver=%lu netDrop=%lu stack=%lu heap=%lu heapMin=%lu tec=%lu rec=%lu\n",
+            "trOver=%lu netDrop=%lu staleDiag=%lu staleSubmit=%lu stack=%lu heap=%lu heapMin=%lu "
+            "tec=%lu rec=%lu\n",
             n, t, static_cast<unsigned long long>(p.gapMaxUs),
             static_cast<unsigned long long>(p.gapWindowUs),
             static_cast<unsigned long long>(stats.maxServiceGapUs), unsigned(p.queuedHighWater),
             unsigned(p.activeHighWater), unsigned(p.retainedHighWater), unsigned(p.traceHighWater),
             static_cast<unsigned long>(stats.traceOverwritten),
             static_cast<unsigned long>(services_.droppedNetworkObservations()),
+            static_cast<unsigned long>(s_.staleDiagnostics),
+            static_cast<unsigned long>(s_.staleSubmissions),
             static_cast<unsigned long>(s_.resources.stackFree),
             static_cast<unsigned long>(s_.resources.heapFree),
             static_cast<unsigned long>(s_.resources.heapMinimum),
