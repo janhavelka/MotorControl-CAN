@@ -147,7 +147,7 @@ struct Axis {
 
 enum class Refusal {
     NONE, BINDING, SEQUENCE, TRANSFER, AGE, FAULT, SINGLE_FAULT, STALE_ZERO, UNORDERED_ZERO,
-    MISSING_ROUTE, WRONG_ROUTE, INTERLOCK, DEFERRED_FAULT
+    MISSING_ROUTE, WRONG_ROUTE, PEER_GUARD, INTERLOCK
 };
 
 struct Bus {
@@ -171,6 +171,13 @@ struct Bus {
     }
 
     void observeEmergency(Axis& axis, uint64_t at) {
+        // A misrouted slot and its tracker can agree with each other but belong to the peer.
+        const auto& target = axis.native.reservation().target;
+        if (!M::sameBinding(axis.emergency.route.binding, target.channel.binding) ||
+            axis.emergency.route.generation != target.nodeGeneration) {
+            axis.emergency.possibleFault = true;
+            return;
+        }
         axis.emergency.observe(services.node(axis.networkSlot), at);
     }
 

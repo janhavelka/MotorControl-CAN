@@ -346,20 +346,29 @@ void ambiguousEmergencySnapshots() {
     CHECK(bus.adapter.shutdown());
 }
 
-void refuse(Refusal reason) {
+void refuse(Refusal reason, bool deferred = false) {
     Motion bus;
     bus.admit(reason);
     const unsigned before = bus.enqueued, attempts = bus.sdk.attempts, sent = bus.sdk.sent;
     const unsigned guards = bus.guards, matched = bus.matched;
     const unsigned checks = bus.preflights, interlocks = bus.interlocks;
-    const bool paired = reason == Refusal::FAULT || reason == Refusal::DEFERRED_FAULT;
+    const bool paired = reason == Refusal::FAULT;
     const auto* node = bus.services.node(0);
     if (paired)
         CHECK(node && !node->emcyCount && !node->emcy.errorCode);
+    if (deferred) {
+        // Let the first attempt reach the SDK before changing the evidence.
+        bus.sdk.defer = true;
+        bus.turn();
+        CHECK(bus.adapter.txDepth() == 1 && bus.interlocks == interlocks + 1);
+        CHECK(bus.enqueued == before + 1 && bus.sdk.attempts == attempts + 1);
+        CHECK(bus.sdk.sent == sent && !bus.unsent && !bus.motor.native.faultBlocked());
+        bus.sdk.defer = false;
+    }
     bus.inject = reason;
     if (reason == Refusal::AGE)
         bus.now += bus.options.maximumAgeUs;
-    if (reason == Refusal::FAULT)
+    if (paired)
         bus.queueEmergencyPair();
     if (reason == Refusal::SINGLE_FAULT)
         bus.sdk.push(frame(0x81, 8, 1), bus.now + 1);
@@ -371,21 +380,16 @@ void refuse(Refusal reason) {
         bus.motor.networkSlot = UINT8_MAX;
     if (reason == Refusal::WRONG_ROUTE)
         bus.motor.networkSlot = bus.peer.networkSlot;
-    const bool deferred = reason == Refusal::INTERLOCK || reason == Refusal::DEFERRED_FAULT;
-    bus.sdk.defer = deferred;
-    bus.turn();
-    if (deferred) {
-        CHECK(bus.adapter.txDepth() == 1 && bus.interlocks == interlocks + 1);
-        CHECK(bus.enqueued == before + 1 && bus.sdk.attempts == attempts + 1);
-        CHECK(bus.sdk.sent == sent && !bus.unsent && !bus.motor.native.faultBlocked());
-        bus.sdk.defer = false;
-        if (reason == Refusal::DEFERRED_FAULT)
-            bus.queueEmergencyPair();
-        else
-            bus.permitted = false;
-        bus.turn();
-        CHECK(bus.interlocks == interlocks + 2);
+    if (reason == Refusal::PEER_GUARD) {
+        bus.motor.networkSlot = bus.peer.networkSlot;
+        bus.motor.emergency = bus.peer.emergency;
+        bus.sdk.push(frame(0x81, 8, 1), bus.now + 1);
     }
+    if (reason == Refusal::INTERLOCK)
+        bus.permitted = false;
+    bus.turn();
+    if (deferred)
+        CHECK(bus.interlocks == interlocks + 2);
     bus.turn();
     if (paired) {
         CHECK(node->emcyCount == 2 && !node->emcy.errorCode && bus.permitted);
@@ -402,11 +406,13 @@ void refuse(Refusal reason) {
     CHECK(bus.motor.native.moveAction().setup == M::ActionExecution::NOT_TRANSMITTED);
     const bool fault = paired || reason == Refusal::SINGLE_FAULT || reason == Refusal::STALE_ZERO ||
                        reason == Refusal::UNORDERED_ZERO || reason == Refusal::MISSING_ROUTE ||
-                       reason == Refusal::WRONG_ROUTE;
+                       reason == Refusal::WRONG_ROUTE || reason == Refusal::PEER_GUARD;
     if (fault)
         CHECK(bus.motor.native.faultBlocked());
-    if (reason == Refusal::SINGLE_FAULT)
+    if (reason == Refusal::SINGLE_FAULT || reason == Refusal::PEER_GUARD)
         CHECK(node->emcyCount == 1 && node->emcy.errorCode == 1);
+    if (reason == Refusal::PEER_GUARD)
+        CHECK(!bus.services.node(1)->emcyCount && bus.permitted && bus.motor.emergency.possibleFault);
     if (reason == Refusal::STALE_ZERO || reason == Refusal::UNORDERED_ZERO) {
         CHECK(node->emcyCount == 2 && !node->emcy.errorCode);
         CHECK(node->emcyTime.receivedUs == bus.motor.emergency.handledThroughUs);
@@ -614,9 +620,12 @@ void checkMotionConsumer() {
     const Refusal cases[] = {Refusal::BINDING, Refusal::SEQUENCE, Refusal::TRANSFER,
                              Refusal::AGE, Refusal::FAULT, Refusal::SINGLE_FAULT,
                              Refusal::STALE_ZERO, Refusal::UNORDERED_ZERO, Refusal::MISSING_ROUTE,
-                             Refusal::WRONG_ROUTE, Refusal::INTERLOCK, Refusal::DEFERRED_FAULT};
+                             Refusal::WRONG_ROUTE, Refusal::PEER_GUARD};
     for (Refusal reason : cases)
         refuse(reason);
+    refuse(Refusal::INTERLOCK, true);
+    refuse(Refusal::FAULT, true);
+    refuse(Refusal::PEER_GUARD, true);
     interrupt(false);
     interrupt(true);
     retireBinding();

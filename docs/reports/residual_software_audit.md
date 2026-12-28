@@ -1447,7 +1447,9 @@ prerequisites, one simulated moving axis, one peer and one receiver.
   stale evidence and one pending nonzero emergency each prevent the download.
   [Step 11](P8.md#11) reproduced and fixed the paired-event bypass at both
   transmission boundaries. The [preparation check](#preparation-checks)
-  records the original failure.
+  records the original failure. The [independent review](P8.md#independent-review-of-the-installed-guard)
+  also checked that a peer's matching slot and tracker cannot stand in for
+  the moving axis's emergency evidence.
   A successful absolute move reaches rearm through the same path.
 - After a deferred SDK attempt, withdrawing the board interlock yields
   an unsent result. No later submission occurs. The peer remains
@@ -1463,8 +1465,9 @@ prerequisites, one simulated moving axis, one peer and one receiver.
   assumes ordered servers, local retirement and a reviewed marker
   before reopening the route.
 
-The package check and seven [P8 native tests](../prompts/driver/26_handoff.md#exit)
-passed. The isolated build did not import the probe, board or checkout.
+The original I02 package check and seven [P8 native tests](../prompts/driver/26_handoff.md#exit)
+passed. The isolated build used only the relocated exports. See
+[step 11](P8.md#11) for verification of the updated guard.
 Live two-drive motion on an installed consumer, its loss case, the
 integration guide and final candidate CI remain P8 work.
 The [step 10 consumer checks](P8.md#10) record the standalone native preview
