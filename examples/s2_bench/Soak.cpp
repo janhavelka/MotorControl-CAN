@@ -612,8 +612,12 @@ void Soak::anomaly(unsigned kind, unsigned scope, uint32_t a, uint32_t b, uint64
         s_.dump = DUMP_COLLECT;
         s_.dumpId = s_.anomalyId;
         s_.dumpStartUs = now;
-        s_.dumpBoundaryUs = now + DUMP_POST_US;
         s_.dumpFirst = s_.traceNext > SOAK_DUMP_ENTRIES ? s_.traceNext - SOAK_DUMP_ENTRIES : 0;
+        if (s_.phase == PHASE_FINAL) {
+            // A dump can start after SOAK_CON. Publish a fresh final summary after its end.
+            s_.summaryPending = true;
+            s_.summaryCursor = 0;
+        }
     } else
         add(s_.pressure.dumpsSkipped);
     // The anomaly line is status: it is kept even when the value class is limited.
@@ -694,7 +698,7 @@ void Soak::track(unsigned scope, unsigned signal, uint32_t value, uint64_t now) 
             return;
         s_.raised[scope] |= bit;
     }
-    // A counter says how many; the rejected frame's identifier says which.
+    // The latest copied identifier is only a clue when several frames were rejected.
     if (kind != KIND_NONE)
         anomaly(kind, scope, signal == SIG_UNMATCHED ? s_.lastRejectedId : previous, value, now);
 }
@@ -1300,23 +1304,21 @@ void Soak::schedule(uint64_t now) noexcept {
     startOperation(slot, now);
 }
 
-void Soak::freezeDump() noexcept {
-    s_.dumpLast = s_.traceNext;
-    if (s_.dumpLast - s_.dumpFirst > SOAK_DUMP_ENTRIES)
-        s_.dumpFirst = s_.dumpLast - SOAK_DUMP_ENTRIES;
-}
-
-void Soak::abandonDump(uint64_t now) noexcept {
-    if ((s_.dump != DUMP_COLLECT && s_.dump != DUMP_EMIT) ||
-        now - s_.dumpStartUs < DUMP_DEADLINE_US)
+void Soak::advanceDump(uint64_t now) noexcept {
+    // A pending line or console response must not extend the collection window.
+    if (s_.dump == DUMP_COLLECT && now - s_.dumpStartUs >= DUMP_POST_US) {
+        s_.dumpLast = s_.traceNext;
+        if (s_.dumpLast - s_.dumpFirst > SOAK_DUMP_ENTRIES)
+            s_.dumpFirst = s_.dumpLast - SOAK_DUMP_ENTRIES;
+        s_.dump = DUMP_EMIT;
+    }
+    if (s_.dump != DUMP_EMIT || now - s_.dumpStartUs < DUMP_DEADLINE_US)
         return;
-    if (s_.dump == DUMP_COLLECT)
-        freezeDump();
     // Keep the end record even when the ordinary event queue is full. Reads resume while it waits.
     add(s_.pressure.dumpsAbandoned);
     add(s_.pressure.traceLost, s_.dumpLast - s_.dumpFirst);
     s_.pressure.dumpUs += now - s_.dumpStartUs;
-    s_.dumpBoundaryUs = now;
+    s_.dumpAbandonedUs = now;
     s_.dump = DUMP_ABANDONED;
 }
 
@@ -1410,19 +1412,13 @@ bool Soak::formatEvent(const Event& e) noexcept {
 }
 
 bool Soak::formatDump(uint64_t now) noexcept {
-    if (s_.dump == DUMP_COLLECT) {
-        if (now < s_.dumpBoundaryUs)
-            return false;
-        s_.dump = DUMP_EMIT;
-        freezeDump();
-    }
     if (s_.dump == DUMP_ABANDONED) {
         s_.dump = DUMP_NONE;
         return put("SOAK_TEND n=%lu t=%llu a=%lu abandoned=1 held=%llu unprinted=%lu\n",
                    static_cast<unsigned long>(s_.line),
-                   static_cast<unsigned long long>(s_.dumpBoundaryUs),
+                   static_cast<unsigned long long>(s_.dumpAbandonedUs),
                    static_cast<unsigned long>(s_.dumpId),
-                   static_cast<unsigned long long>(s_.dumpBoundaryUs - s_.dumpStartUs),
+                   static_cast<unsigned long long>(s_.dumpAbandonedUs - s_.dumpStartUs),
                    static_cast<unsigned long>(s_.dumpLast - s_.dumpFirst));
     }
     if (s_.dump != DUMP_EMIT)
@@ -1671,6 +1667,9 @@ bool Soak::formatNext(uint64_t now) noexcept {
     }
     if (formatDump(now))
         return true;
+    // The final loss counters must include the last dump, even on an early stop.
+    if (s_.dump == DUMP_COLLECT && s_.phase != PHASE_RUNNING)
+        return false;
     if (formatSummary(now))
         return true;
     if (s_.endPending) {
@@ -1710,6 +1709,8 @@ void Soak::pump(uint64_t now) noexcept {
 void Soak::service(uint64_t now, bool holdOutput) noexcept {
     if (s_.phase == PHASE_IDLE) {
         // SOAK_END may still be waiting for room: it is the last line of the record.
+        if (s_.endPending && now >= s_.lastServiceUs)
+            advanceDump(now);
         if (!holdOutput && (s_.lineReady || s_.endPending))
             pump(now);
         return;
@@ -1723,12 +1724,12 @@ void Soak::service(uint64_t now, bool holdOutput) noexcept {
     copyDiagnostics(now);
     copySubmission(now);
     copyObservations(now);
-    abandonDump(now);
     trackInterface(now);
     trackNodes(now);
     advance(now);
     serviceMarkers(now);
     serviceAbsent(now);
+    advanceDump(now);
     schedule(now);
     if (s_.phase == PHASE_RUNNING && now >= s_.nextSummaryUs) {
         s_.nextSummaryUs = now + uint64_t(s_.plan.summaryS) * 1000000u;

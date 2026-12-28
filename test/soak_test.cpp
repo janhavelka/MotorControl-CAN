@@ -295,12 +295,12 @@ struct Rig {
             CHECK(services.configureNetwork(uint8_t(node - 1), route, C::NetworkObserver(), console.now));
         }
     }
-    void turns(unsigned count) {
+    void turns(unsigned count, bool holdOutput = false) {
         for (unsigned i = 0; i < count; ++i) {
             console.now += 1000;
             driver.deliver();
             firmware.service();
-            soak.service(console.now);
+            soak.service(console.now, holdOutput);
             firmware.dispatchAdmitted(); // main.cpp's end of pass.
         }
     }
@@ -894,11 +894,14 @@ void saveTranscript(const char* path, const std::string& output) {
     std::fclose(file);
 }
 
-void testFrozenDump(unsigned frames, unsigned kept, unsigned lost, bool abandon, const char* path) {
+void testFrozenDump(unsigned frames, unsigned kept, unsigned lost, bool abandon, const char* path,
+                    bool stopAtAnomaly = false) {
     std::unique_ptr<Rig> rig(new Rig);
     CHECK(rig->soak.begin(plan(), rig->console.now) == E::SoakAdmission::ACCEPTED);
     rig->turns(1000);
     rig->driver.push(frame(0x123, 2));
+    if (stopAtAnomaly)
+        CHECK(rig->soak.requestStop());
     for (unsigned i = 0; i < 1000 && !rig->has("SOAK_T "); ++i)
         rig->turns(1);
     CHECK(rig->has("SOAK_T ") && !rig->has("SOAK_TEND "));
@@ -920,15 +923,47 @@ void testFrozenDump(unsigned frames, unsigned kept, unsigned lost, bool abandon,
     CHECK(rig->soak.pressure().traceLost == lost);
     CHECK(rig->has(" abandoned=" + std::to_string(abandon) + " "));
     CHECK(rig->has(" unprinted=" + std::to_string(abandon ? lost : 0) + "\n"));
-    CHECK(rig->soak.requestStop());
+    if (!stopAtAnomaly)
+        CHECK(rig->soak.requestStop());
     rig->turns(1000);
     CHECK(rig->soak.settled());
+    CHECK(rig->console.output.rfind("SOAK_CON ") > rig->console.output.find("SOAK_TEND "));
+    CHECK(rig->has(" trLost=" + std::to_string(lost) + " "));
     rig->linesContiguous();
     if (path) {
         const auto name = std::string(path) + ".dump-" + std::to_string(frames) +
-                          (abandon ? "-abandoned" : "");
+                          (abandon ? "-abandoned" : "") + (stopAtAnomaly ? "-stop" : "");
         saveTranscript(name.c_str(), rig->console.output);
     }
+}
+
+void testHeldDumpWindow(const char* path) {
+    std::unique_ptr<Rig> rig(new Rig);
+    CHECK(rig->soak.begin(plan(), rig->console.now) == E::SoakAdmission::ACCEPTED);
+    rig->turns(1000);
+    CHECK(rig->soak.requestStop());
+    for (unsigned i = 0; i < 100 && !rig->has("SOAK_CON "); ++i)
+        rig->turns(1);
+    CHECK(rig->has("SOAK_CON ") && rig->soak.active());
+
+    // A dump starts during the final summary. The console yields to another
+    // response through the entire post-window and the subsequent overwrite.
+    rig->driver.push(frame(0x123, 2));
+    rig->turns(51, true);
+    M::Frame heartbeat = frame(0x701, 1);
+    heartbeat.data[0] = 5;
+    for (unsigned i = 0; i < 202; ++i) {
+        rig->driver.push(heartbeat);
+        rig->turns(1, true);
+    }
+    rig->turns(2000);
+    CHECK(rig->soak.settled() && rig->count("SOAK_END ") == 1);
+    CHECK(!rig->has("SOAK_T ") && rig->count("SOAK_TEND ") == 1);
+    CHECK(rig->soak.pressure().traceLost == E::SOAK_DUMP_ENTRIES);
+    CHECK(rig->has(" trLost=96 ") && rig->count("SOAK_CON ") == 2);
+    rig->linesContiguous();
+    if (path)
+        saveTranscript((std::string(path) + ".dump-held").c_str(), rig->console.output);
 }
 
 void testFrozenDumps(const char* path = nullptr) {
@@ -937,6 +972,8 @@ void testFrozenDumps(const char* path = nullptr) {
     testFrozenDump(128, 3, 93, false, path); // Oldest surviving entry is exactly the frozen end.
     testFrozenDump(202, 3, 93, false, path);
     testFrozenDump(202, 3, 93, true, path);
+    testFrozenDump(202, 3, 93, false, path, true);
+    testHeldDumpWindow(path);
 }
 void testDumpBudget() {
     std::unique_ptr<Rig> rig(new Rig);

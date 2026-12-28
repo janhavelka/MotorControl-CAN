@@ -303,9 +303,9 @@ struct SoakPressure {
     uint32_t eventsLimited;  ///< Value records dropped by the rate limit.
     uint32_t anomalies;      ///< All anomalies, dumped or not.
     uint32_t dumps;          ///< Full dumps begun.
-    uint32_t dumpsSkipped;   ///< Anomalies past the dump budget or inside a running dump.
-    uint32_t dumpsAbandoned; ///< Dumps ended by the output deadline with entries unprinted.
-    uint32_t traceLost;      ///< Dump entries overwritten before printing.
+    uint32_t dumpsSkipped;   ///< Dump budget, active dump or full event queue prevented another dump.
+    uint32_t dumpsAbandoned; ///< Dumps ended by the output deadline.
+    uint32_t traceLost;      ///< Frozen entries lost to overwrite or abandonment, counted once.
     uint32_t deferDump;      ///< Turns a due operation waited for a dump.
     uint32_t deferBusy;      ///< Turns a due operation waited for the previous one.
     uint32_t deferTx;        ///< Ticks skipped for unretired local TX.
@@ -411,7 +411,7 @@ class Soak {
         SoakPlan plan;
         uint32_t responseUs[SOAK_NODES + 1]; ///< Per-selected-node timeout at admission, including the absent probe.
         uint64_t startUs, endUs, nextOpUs, nextSummaryUs, lastServiceUs, finishUs;
-        uint64_t dumpStartUs, dumpBoundaryUs, tokenUs; // Post-window cutoff or actual abandonment time.
+        uint64_t dumpStartUs, dumpAbandonedUs, tokenUs;
         uint32_t tokens, line, operation, anomalyId, dumpId, dumpFirst, dumpLast, traceNext;
         uint32_t lastRejectedId;
         uint32_t staleObservations, staleDiagnostics, staleSubmissions; // Copies retired at admission.
@@ -483,8 +483,7 @@ class Soak {
     void push(uint8_t type, unsigned node, unsigned signal, bool flag, uint32_t a, uint32_t b,
               uint32_t c, uint32_t d, uint64_t nowUs, bool limited) noexcept;
     TraceEntry& addTrace(uint64_t processedUs) noexcept;
-    void abandonDump(uint64_t nowUs) noexcept;
-    void freezeDump() noexcept;
+    void advanceDump(uint64_t nowUs) noexcept;
     void finishPhases(uint64_t nowUs) noexcept;
     void pump(uint64_t nowUs) noexcept;
     bool formatNext(uint64_t nowUs) noexcept;
