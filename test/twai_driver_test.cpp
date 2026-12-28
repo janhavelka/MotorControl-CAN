@@ -1095,8 +1095,6 @@ void ownerWake() {
 }
 void minimalStartup(bool failedRead) {
     reset();
-    const auto passive = AxisReadExample::runStartup(false, 1, 500000, 5, 6);
-    CHECK(!passive.attempted && passive.message && sdk.count == 0 && !sdk.live && sdk.transmissions == 0);
     auto invalid = AxisReadExample::runStartup(true, 1, 500000, 5, 5);
     CHECK(!invalid.attempted && invalid.message && sdk.count == 0 && !sdk.live && sdk.transmissions == 0);
     invalid = AxisReadExample::runStartup(true, 0, 500000, 5, 6);
@@ -1126,6 +1124,13 @@ void minimalStartup(bool failedRead) {
 
 int main(int argc, char** argv) {
     if (argc == 2) {
+        if (std::strcmp(argv[1], "passive") == 0) {
+            reset();
+            const auto result = AxisReadExample::runConfiguredStartup();
+            CHECK(!result.attempted && result.message && sdk.count == 0 && !sdk.live && sdk.transmissions == 0);
+            std::printf("Minimal IDF passive startup: %u assertions\n", checks);
+            return 0;
+        }
         CHECK(std::strcmp(argv[1], "startup") == 0 || std::strcmp(argv[1], "failed-read") == 0);
         minimalStartup(std::strcmp(argv[1], "failed-read") == 0);
         std::printf("Minimal IDF startup: %u assertions\n", checks);

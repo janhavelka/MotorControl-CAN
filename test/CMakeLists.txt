@@ -136,18 +136,23 @@ strict_test(twai_adapter_test)
 add_test(NAME twai_adapter COMMAND twai_adapter_test)
 set_tests_properties(twai_adapter PROPERTIES TIMEOUT 10)
 add_executable(twai_driver_test twai_driver_test.cpp)
-target_sources(twai_driver_test PRIVATE ../adapters/twai/IdfTwaiDriver.cpp
-    ../examples/minimal_idf/main/main.cpp)
-target_include_directories(twai_driver_test BEFORE PRIVATE twai_sdk_fake)
-target_compile_definitions(twai_driver_test PRIVATE
-    CONFIG_AXIS_READ_ON_BOOT=1 CONFIG_AXIS_NODE=1 CONFIG_AXIS_BITRATE=500000
-    CONFIG_AXIS_TX_GPIO=5 CONFIG_AXIS_RX_GPIO=6)
-target_link_libraries(twai_driver_test PRIVATE MotorControlCANTwai)
-strict_test(twai_driver_test)
+add_executable(minimal_idf_passive_test twai_driver_test.cpp)
+# Valid pins and node in both builds isolate the effect of the boot option.
+foreach(target twai_driver_test minimal_idf_passive_test)
+    target_sources(${target} PRIVATE ../adapters/twai/IdfTwaiDriver.cpp
+        ../examples/minimal_idf/main/main.cpp)
+    target_include_directories(${target} BEFORE PRIVATE twai_sdk_fake)
+    target_compile_definitions(${target} PRIVATE CONFIG_AXIS_NODE=1 CONFIG_AXIS_BITRATE=500000
+        CONFIG_AXIS_TX_GPIO=5 CONFIG_AXIS_RX_GPIO=6)
+    target_link_libraries(${target} PRIVATE MotorControlCANTwai)
+    strict_test(${target})
+endforeach()
+target_compile_definitions(twai_driver_test PRIVATE CONFIG_AXIS_READ_ON_BOOT=1)
 add_test(NAME twai_driver COMMAND twai_driver_test)
+add_test(NAME minimal_idf_passive COMMAND minimal_idf_passive_test passive)
 add_test(NAME minimal_idf_startup COMMAND twai_driver_test startup)
 add_test(NAME minimal_idf_failed_read COMMAND twai_driver_test failed-read)
-set_tests_properties(twai_driver minimal_idf_startup minimal_idf_failed_read PROPERTIES TIMEOUT 10)
+set_tests_properties(twai_driver minimal_idf_passive minimal_idf_startup minimal_idf_failed_read PROPERTIES TIMEOUT 10)
 add_library(MotorControlCANFirmwareProbe STATIC ../examples/common/FirmwareProbe.cpp)
 target_link_libraries(MotorControlCANFirmwareProbe PUBLIC MotorControlCANTwai MotorControlCANProbeApp)
 strict_test(MotorControlCANFirmwareProbe)

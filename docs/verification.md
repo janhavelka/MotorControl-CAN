@@ -16,8 +16,9 @@ an S3 firmware outside the checkout from the two ZIPs, check compiler inputs
 and require the same five nondefault capacities in the fixture library and consumer.
 The IDF gate also links the minimal public example in fresh passive and opt-in
 builds, checking resolved options, capacities, package versions and compile
-inputs. `minimal_idf_startup` and `minimal_idf_failed_read` exercise startup on
-host SDK fakes. Firmware inventory
+inputs. `minimal_idf_passive` exercises the configured entry with the read
+option absent. `minimal_idf_startup` and `minimal_idf_failed_read` exercise
+invalid settings and opt-in startup on host SDK fakes. Firmware inventory
 checks require both ProbeConsole.cpp and ProbeAppLocal.cpp. Conditional device
 and motion routes now use the same console; board-specific build and physical
 parity limits remain in [the firmware guide](firmware_examples.md).
