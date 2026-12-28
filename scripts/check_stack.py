@@ -18,6 +18,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -54,6 +55,12 @@ MEASURE_FLAGS = ["-fstack-usage", "-fcallgraph-info=su"]
 DRIFT_SAMPLES = ("src/profiles/lichuan_c/Actions.cpp",
                  "experiments/canopen_service_fit/vendor/CANopenNode/301/CO_SDOclient.c")
 DRIFT_IGNORED = ("-fdiagnostics-color", "-fmacro-prefix-map", "-fstack-usage", "-fcallgraph-info")
+CAPACITY_NAMES = ("SDO_CHANNELS", "PDO_ROUTES", "OWNER_REQUESTS", "OWNER_PRODUCERS", "DISCOVERY_TARGETS")
+CAPACITY_PREFIX = "MOTORCONTROLCAN_"
+LAYOUT_UNITS = ("adapters/canopennode/SdoClient.cpp", "adapters/owner/CanBusOwner.cpp",
+                "adapters/twai/TwaiAdapter.cpp", "examples/common/ProbeApp.cpp")
+IMAGE_ENTRIES = {"esp32s2": "examples/s2_bench/main/main.cpp",
+                 "esp32s3": "examples/probe_idf/main/main.cpp"}
 
 SOURCE_GLOBS = ("src/**/*.cpp", "adapters/owner/*.cpp", "adapters/canopennode/*.cpp",
                 "adapters/twai/*.cpp", "examples/common/*.cpp", "examples/s2_bench/*.cpp",
@@ -75,6 +82,17 @@ SDK_ONLY = {
     "examples/probe_idf/main/main.cpp": "includes FreeRTOS headers through EspProbeMain.h",
 }
 CONTEXT_TYPES = (
+    ("CanBusOwner", "CanBusOwner.h", "MotorControlCANOwner::CanBusOwner"),
+    ("SdoClient", "SdoClient.h", "MotorControlCAN::CANOPEN::SdoClient"),
+    ("Diagnostic", "CanBusTypes.h", "MotorControlCANOwner::Diagnostic"),
+    ("Completion", "CanBusTypes.h", "MotorControlCANOwner::Completion"),
+    ("PdoRoute", "MotorControlCAN/canopen/Pdo.h", "MotorControlCAN::CANOPEN::PdoRoute"),
+    ("PdoRecord", "MotorControlCAN/canopen/PdoState.h", "MotorControlCAN::CANOPEN::PdoRecord"),
+    ("ReadValue", "MotorControlCAN/profiles/lichuan_c/Reads.h", "MotorControlCAN::LICHUAN_C::ReadValue"),
+    ("ReadProvenance", "MotorControlCAN/profiles/lichuan_c/Reads.h", "MotorControlCAN::LICHUAN_C::ReadProvenance"),
+    ("ReadTarget", "MotorControlCAN/profiles/lichuan_c/Reads.h", "MotorControlCAN::LICHUAN_C::ReadTarget"),
+    ("Binding", "MotorControlCAN/Endpoint.h", "MotorControlCAN::Binding"),
+    ("FirmwareProbe", "FirmwareProbe.h", "MotorControlCANExample::FirmwareProbe"),
     ("PersistenceContext", "MotorControlCAN/profiles/lichuan_c/Persistence.h", "MotorControlCAN::LICHUAN_C::PersistenceContext"),
     ("ConfigurationRestoreContext", "ConfigurationRestore.h", "MotorControlCANExample::ConfigurationRestoreContext"),
     ("ActionContext", "MotorControlCAN/profiles/lichuan_c/Actions.h", "MotorControlCAN::LICHUAN_C::ActionContext"),
@@ -95,6 +113,17 @@ CONTEXT_TYPES = (
     ("ProbeDevice", "ProbeDevice.h", "MotorControlCANExample::ProbeDevice"),
     ("ProbeSettings", "ProbeSettings.h", "MotorControlCANExample::ProbeSettings"),
     ("ProbeCommissioning", "ProbeCommissioning.h", "MotorControlCANExample::ProbeCommissioning"),
+)
+BENCH_STORAGE_TYPES = (
+    ("BenchRoute", "BenchRoute.h", "MotorControlCANExample::BenchRoute"),
+    ("RawEvidence", "RawEvidence.h", "MotorControlCANExample::RawEvidence"),
+    ("PdoExperiment", "PdoExperiment.h", "MotorControlCANExample::PdoExperiment"),
+    ("DiscoveryBench", "DiscoveryBench.h", "MotorControlCANExample::DiscoveryBench"),
+    ("CommunicationReads", "CommunicationBench.h", "MotorControlCANExample::CommunicationReads"),
+    ("HeartbeatCommission", "CommunicationBench.h", "MotorControlCANExample::HeartbeatCommission"),
+    ("AcquisitionRecord", "DeviceEvidence.h", "MotorControlCANExample::AcquisitionRecord"),
+    ("RouteRecord", "BenchRoute.h", "MotorControlCANExample::RouteRecord"),
+    ("Soak", "Soak.h", "MotorControlCANExample::Soak"),
 )
 
 STRING = r'((?:[^"\\]|\\.)*)'
@@ -691,19 +720,22 @@ def source_inventory(root=ROOT):
     return measured, not_measured, ["include"] + include_dirs
 
 
-def compile_flags(source, opt, include_dirs):
+def compile_flags(source, opt, include_dirs, capacity=(), sdk_language=True):
     is_c = source.endswith(".c")
     language = (["-std=gnu99"] if is_c else ["-fno-rtti", "-std=c++11"])
     tail = (["-std=gnu17"] if is_c else ["-std=gnu++2b", "-fno-exceptions", "-fuse-cxa-atexit"])
-    return (DEFINES + ["-I" + path for path in include_dirs] + RESPONSE_FLAGS + language + SECTION_FLAGS +
+    if not sdk_language:
+        tail = tail[1:]  # The storage probe uses the public C++11 language contract.
+    capacity_flags = [f"-D{CAPACITY_PREFIX}{name}={value}" for name, value in capacity]
+    return (DEFINES + capacity_flags + ["-I" + path for path in include_dirs] + RESPONSE_FLAGS + language + SECTION_FLAGS +
             OPT_FLAGS[opt] + TAIL_FLAGS + tail)
 
 
-def compile_unit(compiler, source, opt, include_dirs, output_dir, number):
+def compile_unit(compiler, source, opt, include_dirs, output_dir, number, capacity):
     """Compile one source from the repository root so titles stay host-independent."""
     stem = output_dir / "{:03d}_{}".format(number, Path(source).stem)
     program = compiler.cc if source.endswith(".c") else compiler.cxx
-    command = [str(program)] + compile_flags(source, opt, include_dirs) + MEASURE_FLAGS + [
+    command = [str(program)] + compile_flags(source, opt, include_dirs, capacity) + MEASURE_FLAGS + [
         "-c", source, "-o", str(stem) + ".o"]
     result = subprocess.run(command, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                             errors="replace", timeout=600, check=False, stdin=subprocess.DEVNULL)
@@ -719,12 +751,12 @@ def compile_unit(compiler, source, opt, include_dirs, output_dir, number):
     return su, ci
 
 
-def measure(compiler, opt, sources, include_dirs, build_dir, jobs):
+def measure(compiler, opt, sources, include_dirs, build_dir, jobs, capacity):
     """Compile and parse every source for one target and level."""
     output_dir = Path(build_dir) / compiler.target / opt.lstrip("-")
     output_dir.mkdir(parents=True, exist_ok=True)
     with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
-        futures = [pool.submit(compile_unit, compiler, source, opt, include_dirs, output_dir, number)
+        futures = [pool.submit(compile_unit, compiler, source, opt, include_dirs, output_dir, number, capacity)
                    for number, source in enumerate(sources)]
         outputs = [future.result() for future in futures]
     units = []
@@ -738,65 +770,136 @@ def measure(compiler, opt, sources, include_dirs, build_dir, jobs):
     return analysis
 
 
-def context_sizes(compiler, include_dirs, build_dir):
-    """Read sizeof from generated assembly; a type another stage renamed reports as unavailable."""
+def context_sizes(compiler, flags, build_dir):
+    """Measure storage and resolved counts using the selected capacity and C++11."""
     output_dir = Path(build_dir) / compiler.target / "sizes"
     output_dir.mkdir(parents=True, exist_ok=True)
-    sizes = {}
-    for label, header, qualified in CONTEXT_TYPES:
-        source = output_dir / (label + ".cpp")
-        source.write_text('#include "{}"\nextern const unsigned mccan_size;\n'
-                          'const unsigned mccan_size = sizeof({});\n'.format(header, qualified), encoding="utf-8")
-        assembly = output_dir / (label + ".s")
-        command = [str(compiler.cxx)] + compile_flags("sizes.cpp", "-Os", include_dirs) + [
-            "-S", str(source), "-o", str(assembly)]
-        result = subprocess.run(command, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                                errors="replace", timeout=300, check=False, stdin=subprocess.DEVNULL)
-        match = None
-        if result.returncode == 0:
-            match = re.search(r"mccan_size:\s*\n\s*\.word\s+(\d+)", assembly.read_text(encoding="utf-8", errors="replace"))
-        sizes[label] = int(match.group(1)) if match else None
-    return sizes
+    types = CONTEXT_TYPES + BENCH_STORAGE_TYPES
+    headers = sorted({header for _, header, _ in types} | {"Capacity.h"})
+    queries = {"size_" + label: f"sizeof({qualified})" for label, _, qualified in types}
+    queries.update({"align_" + label: f"alignof({qualified})" for label, _, qualified in types})
+    queries.update({name: "MotorControlCAN::CANOPEN::AdapterCapacity::" + name for name in CAPACITY_NAMES})
+    queries["diagnostic_slots"] = "MotorControlCANOwner::CanBusOwner::TRACE_CAPACITY"
+    source = output_dir / "layout.cpp"
+    assembly = output_dir / "layout.s"
+    lines = [f'#include "{header}"' for header in headers]
+    lines.extend(f'extern "C" const unsigned mccan_{name} = {query};' for name, query in queries.items())
+    source.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    command = [str(compiler.cxx), *flags, "-S", str(source), "-o", str(assembly)]
+    result = subprocess.run(command, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                            errors="replace", timeout=300, check=False, stdin=subprocess.DEVNULL)
+    (output_dir / "layout.log").write_text(result.stdout, encoding="utf-8")
+    if result.returncode:
+        raise StackCheckError(f"{compiler.target} storage probe failed: {result.stdout[-2000:]}")
+    values = {name: int(value) for name, value in re.findall(
+        r"^mccan_(\w+):\s*\n\s*\.word\s+(\d+)", assembly.read_text(encoding="utf-8"), re.MULTILINE)}
+    if set(queries) != set(values):
+        raise StackCheckError(f"{compiler.target} storage probe lacks symbols: {sorted(set(queries) - set(values))}")
+    return ({label: values["size_" + label] for label, _, _ in types},
+            {label: values["align_" + label] for label, _, _ in types},
+            {name: values[name] for name in (*CAPACITY_NAMES, "diagnostic_slots")})
 
 
-def effective_flags(command):
-    """Frame-relevant options from one database command, with response files expanded if still present."""
+def command_tokens(row, database):
+    """Expand IDF response files, including copies retained beside the database."""
+    command = row.get("arguments") or shlex.split(row["command"])
     tokens = []
-    for token in command.replace('"', " ").split():
-        if token.startswith("@"):
-            try:
-                tokens.extend(Path(token[1:]).read_text(encoding="utf-8").split())
-            except OSError:
-                pass
-        else:
+    directory = Path(row["directory"])
+    for token in command:
+        if not token.startswith("@"):
             tokens.append(token)
-    return [token for token in tokens
-            if token.startswith(("-f", "-O", "-std=", "-m", "-g")) and not token.startswith(DRIFT_IGNORED)]
+            continue
+        path = directory / token[1:]
+        if (not path.is_file() and path.name in ("cflags", "cxxflags") and path.parent.name == "toolchain" and
+                path.parent.parent in (directory, *directory.parents)):
+            path = database.parent / "toolchain" / path.name
+        if not path.is_file():
+            raise StackCheckError(f"{database}: missing response file {path} for {row['file']}")
+        expanded = shlex.split(path.read_text(encoding="utf-8"))
+        if any(flag.startswith("@") for flag in expanded):
+            raise StackCheckError(f"{database}: nested response file in {path}")
+        tokens.extend(expanded)
+    return tokens
 
 
-def flag_drift(database, source, opt="-Og"):
-    """Compare this script's options with one real compile; returns differences, empty when equal."""
-    entries = json.loads(Path(database).read_text(encoding="utf-8"))
-    # Firmware gates already matched the SHA-checked packed translations against the
-    # checkout. IDF retains the packed path in its database after the build is removed.
+def source_rows(entries, source):
     member = package_member(source)
     suffixes = ("/" + source, "/published/" + member.as_posix()) if member else ("/" + source,)
-    rows = [item for item in entries if item.get("file", "").replace("\\", "/").endswith(suffixes)]
-    if not rows:
-        return ["{} has no entry for {}".format(database, source)]
-    real = effective_flags(rows[0]["command"])
+    return [row for row in entries if row["file"].replace("\\", "/").endswith(suffixes)]
+
+
+def flag_drift(database, entries, source, opt, target):
+    """Compare frame-relevant options and the effective language mode with one unique image unit."""
+    rows = source_rows(entries, source)
+    if len(rows) != 1:
+        return [f"{database} needs one entry for {source}, found {len(rows)}"]
+    tokens = command_tokens(rows[0], database)
+    require_target(tokens, target, database, rows[0]["file"])
+    real = [token for token in tokens
+            if token.startswith(("-f", "-O", "-std=", "-m", "-g")) and not token.startswith(DRIFT_IGNORED)]
     ours = [token for token in compile_flags(source, opt, []) if not token.startswith("-D")]
-    response_visible = "-mlongcalls" in real
-    if not response_visible:
-        # The response file sits in a deleted temporary build; those flags cannot be compared here.
-        ours = [token for token in ours if token not in RESPONSE_FLAGS + ["-fno-rtti"]]
     differences = ["real build adds " + token for token in sorted(set(real) - set(ours))]
     differences += ["real build lacks " + token for token in sorted(set(ours) - set(real))]
     standard = [token for token in real if token.startswith("-std=")]
     expected = [token for token in ours if token.startswith("-std=")]
     if standard[-1:] != expected[-1:]:
         differences.append("effective standard {} differs from {}".format(standard[-1:], expected[-1:]))
+    actual_opt = [flag for flag in real if flag.startswith("-O")]
+    if actual_opt[-1:] != [opt]:
+        differences.append(f"effective optimization {actual_opt[-1:]} differs from {opt}")
     return differences
+
+
+def require_target(tokens, target, database, source):
+    compiler = "g++" if source.endswith(".cpp") else "gcc"
+    if not tokens or not re.search(rf"xtensa-{target}-elf-{re.escape(compiler)}(?:\.exe)?$", tokens[0], re.I):
+        raise StackCheckError(f"{database}: {source} has no {target} {compiler} compile command")
+
+
+def capacity_defines(tokens, source):
+    """Resolve literal layout definitions emitted by capacity.cmake, with optional overrides."""
+    defines = {}
+    options = iter(tokens)
+    for token in options:
+        if token in ("-D", "-U"):
+            token += next(options, "")
+        if token[:2] not in ("-D", "-U") or not token[2:].startswith(CAPACITY_PREFIX):
+            continue
+        name, _, value = token[2 + len(CAPACITY_PREFIX):].partition("=")
+        if name not in CAPACITY_NAMES:
+            continue
+        if token.startswith("-U") or name in defines or not re.fullmatch(r"[1-9][0-9]{0,2}", value) or int(value) > 255:
+            raise StackCheckError(f"{source}: ambiguous or unsupported layout option {token}")
+        defines[name] = int(value)
+    if any(name not in defines for name in CAPACITY_NAMES[:2]):
+        raise StackCheckError(f"{source}: missing SDO channel or PDO route definition")
+    return tuple((name, defines[name]) for name in CAPACITY_NAMES if name in defines)
+
+
+def image_layout(database, entries, target):
+    required = (*LAYOUT_UNITS, IMAGE_ENTRIES[target])
+    for source in required:
+        if len(source_rows(entries, source)) != 1:
+            raise StackCheckError(f"{database}: expected one {source} compile command")
+    layout_source = source_rows(entries, required[0])[0]
+    capacity = capacity_defines(command_tokens(layout_source, database), layout_source["file"])
+    units = []
+    seen = set()
+    for row in entries:
+        path = row["file"].replace("\\", "/")
+        if not any(part in path for part in ("/published/MotorControlCANBus/", "/adapters/",
+                                             "/examples/common/", "/examples/s2_bench/", "/examples/probe_idf/")):
+            continue
+        if path in seen:
+            raise StackCheckError(f"{database}: ambiguous compile commands for {path}")
+        seen.add(path)
+        tokens = command_tokens(row, database)
+        require_target(tokens, target, database, path)
+        actual = capacity_defines(tokens, path)
+        if actual != capacity:
+            raise StackCheckError(f"{database}: capacity mismatch in {path}: {dict(actual)} != {dict(capacity)}")
+        units.append(path)
+    return capacity, units
 
 
 def source_hashes(sources, root=ROOT):
@@ -914,16 +1017,31 @@ def parse_arguments(argv):
     return parser.parse_args(argv)
 
 
-def check_drift(pairs, requested):
-    problems = []
+def image_inputs(pairs, requested):
+    databases = {}
     for pair in pairs:
         target, separator, path = pair.partition("=")
         if not separator or target not in requested:
             raise StackCheckError("--compile-commands needs TARGET=PATH with a measured target: " + pair)
+        database = Path(path).resolve()
+        if target in databases or database in databases.values():
+            raise StackCheckError("Duplicate target or image database: " + pair)
+        databases[target] = database
+    if databases and set(databases) != set(requested):
+        raise StackCheckError("Supply one image database for each requested target, or omit all for estimates")
+    layouts = {}
+    problems = []
+    for target, database in databases.items():
+        entries = json.loads(database.read_text(encoding="utf-8"))
+        if not isinstance(entries, list):
+            raise StackCheckError(f"{database}: expected a compilation database array")
+        capacity, units = image_layout(database, entries, target)
+        layouts[target] = {"kind": "image_layout", "database": str(database), "sha256": sha256_file(database),
+                           "defines": dict(capacity), "layout_units": units}
         for source in DRIFT_SAMPLES:
-            problems.extend("{} {}: {}".format(target, source, item)
-                            for item in flag_drift(path, source, FIRMWARE_OPT[target]))
-    return problems
+            problems.extend(f"{target} {source}: {item}" for item in
+                            flag_drift(database, entries, source, FIRMWARE_OPT[target], target))
+    return layouts, problems
 
 
 def run(args, report):
@@ -957,11 +1075,9 @@ def run(args, report):
     sources, not_measured, include_dirs = source_inventory()
     report["not_measured_sources"] = not_measured
     report["sources"] = source_hashes(sources + sorted(not_measured))
-    report["flags"] = {opt: {"c++": compile_flags("a.cpp", opt, []), "c": compile_flags("a.c", opt, [])}
-                       for opt in levels}
-    report["flags"]["measure"] = MEASURE_FLAGS
-
-    drift = check_drift(args.compile_commands, requested)
+    layouts, drift = image_inputs(args.compile_commands, requested)
+    report["layouts"] = layouts or {target: {"kind": "standalone_estimate", "defines": {}}
+                                    for target in requested}
     report["flag_drift"] = drift
     if drift:
         report["status"] = "failed"
@@ -971,14 +1087,32 @@ def run(args, report):
     measurements = {}
     report["measurements"] = {}
     report["context_sizes"] = {}
+    report["context_alignments"] = {}
+    report["flags"] = {}
     for target, compiler in compilers.items():
+        layout = report["layouts"][target]
+        capacity = tuple(layout["defines"].items())
+        size_flags = compile_flags("sizes.cpp", "-Os", [*include_dirs, "examples/s2_bench"], capacity,
+                                   sdk_language=False)
+        report["flags"][target] = {
+            "stack": {opt: {"c++": compile_flags("a.cpp", opt, include_dirs, capacity) + MEASURE_FLAGS,
+                             "c": compile_flags("a.c", opt, include_dirs, capacity) + MEASURE_FLAGS}
+                      for opt in levels},
+            "storage_probe_c++11": size_flags,
+        }
+        print(f"\n{target} layout: {layout['kind']} ({layout.get('database', 'header defaults')})")
         report["measurements"][target] = {}
         for opt in levels:
-            analysis = measure(compiler, opt, sources, include_dirs, args.build_dir, args.jobs)
+            analysis = measure(compiler, opt, sources, include_dirs, args.build_dir, args.jobs, capacity)
             measurements[(target, opt)] = analysis
             report["measurements"][target][opt] = measurement_report(analysis)
             print_measurement(target, opt, analysis)
-        report["context_sizes"][target] = context_sizes(compiler, include_dirs, args.build_dir)
+        sizes, alignments, counts = context_sizes(compiler, size_flags, args.build_dir)
+        report["context_sizes"][target] = sizes
+        report["context_alignments"][target] = alignments
+        layout["effective_counts"] = counts
+        if any(counts[name] != value for name, value in capacity):
+            raise StackCheckError(f"{target}: measured counts differ from the selected layout")
         print("\n{} sizes: {}".format(target, ", ".join(
             "{}={}".format(name, size if size is not None else "unavailable")
             for name, size in report["context_sizes"][target].items())))
@@ -1015,7 +1149,7 @@ def run(args, report):
 
 def main(argv=None):
     args = parse_arguments(argv)
-    report = {"schema": 1, "status": "running"}
+    report = {"schema": 2, "status": "running"}
     try:
         code = run(args, report)
     except (StackCheckError, OSError, ValueError, KeyError, subprocess.SubprocessError) as error:

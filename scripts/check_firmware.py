@@ -399,6 +399,12 @@ def retain_idf(runner, name, build, failed=False):
     for pattern in ("*.elf", "*.bin", "*.map", "compile_commands.json", "project_description.json", "sdkconfig"):
         for path in build.glob(pattern):
             shutil.copy2(path, output / path.name)
+    for relative in ("toolchain/cflags", "toolchain/cxxflags"):
+        path = build / relative
+        if path.is_file():
+            target = output / relative
+            target.parent.mkdir(exist_ok=True)
+            shutil.copy2(path, target)
     for directory in ("bootloader", "partition_table"):
         for path in (build / directory).glob("*.bin"):
             target = output / directory / path.name

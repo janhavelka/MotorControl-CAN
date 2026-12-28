@@ -149,6 +149,7 @@ jobs:
             .build/firmware-idf/**/*.json
             .build/firmware-idf/**/*.elf
             .build/firmware-idf/**/*.bin
+            .build/firmware-idf/**/toolchain/*flags
             .build/firmware-idf-stopline/**/*.log
             .build/firmware-idf-stopline/**/*.json
             .build/firmware-idf-stopline/**/sdkconfig
@@ -164,6 +165,7 @@ jobs:
             .build/firmware-s2/**/*.json
             .build/firmware-s2/**/*.elf
             .build/firmware-s2/**/*.bin
+            .build/firmware-s2/**/toolchain/*flags
             .build/firmware-bus-idf/**/*.log
             .build/firmware-bus-idf/**/*.json
             .build/firmware-bus-idf/**/*.elf
