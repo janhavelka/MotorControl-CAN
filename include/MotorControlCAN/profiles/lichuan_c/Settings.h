@@ -159,7 +159,9 @@ enum class SettingsState : uint8_t {
     SUCCEEDED,    ///< Requested register image matched; no electrical/physical activation claim.
     FAILED        ///< Retained failure, partial acknowledgements and possible effects survive.
 };
-/** Caller-owned finite driver/DI/control transaction; do not edit fields while active.
+/** Caller-owned finite driver/DI/control transaction. While READING_BACK, an owner
+ * that loses its reservation with a terminal pending must set readback.read.invalidated
+ * before delivering that terminal. Otherwise leave all active fields unchanged.
  * Masks use the fixed read group's field positions. Confirmed values are in
  * requested[]; the last exact terminal/abort is in evidence. No heap/hidden retry.
  */
@@ -338,6 +340,8 @@ Status noteDriverTransmission(DriverSettingsContext& context, const AxisReservat
  * @param[in] nowUs Supplied time at least completion and previous progression; deadline wins at equality.
  * @return Local validation status; valid failures settle context with retained partial effects.
  * Possible downloads require noteDriverTransmission before handoff. Readback mismatch fails atomically.
+ * On reservation loss during readback, mark the read invalidated and supply the original
+ * reservation for correlation only. A matching reply is retained and cannot verify the settings.
  */
 Status advanceDriver(DriverSettingsContext& context, const AxisReservation& live,
                      const Binding& current, const CANOPEN::SdoCompletion& evidence,
@@ -367,6 +371,7 @@ Status getIo(const DriverSettingsContext& context, const AxisReservation& live,
              const ReadTarget& current, uint64_t nowUs, uint64_t maximumAgeUs,
              IoObservation& output) noexcept;
 /** Withdraw a retained MOTION_PARAMETERS observation because a move's own write may reach the drive.
+ * Homing setup downloads (6098, 6099:01/02, 609A and 607C) also withdraw HOMING reads.
  * Without this, prepareDriverSettings could report an unchanged candidate as success, with no TX,
  * while the drive holds the move's value. A move owner calls this once per retained context,
  * including a finished settings context's `readback`, for each own download, after queue admission

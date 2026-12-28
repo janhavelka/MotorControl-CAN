@@ -188,6 +188,13 @@ is distinct from electrical observation or protective effectiveness. No-op
 candidates use fresh prior evidence without TX/epoch change. Per-field confirmed
 writes, raw terminal/abort, uncertainty and mismatches stay inspectable on failure.
 
+If the owner loses its reservation after receiving a readback reply but
+before delivering it, set `readback.read.invalidated` on the active settings
+context and deliver the exact terminal against the original reservation.
+Both the common probe and S2 bench do this. The reply remains available
+as history. Even a matching final field cannot verify restoration. Keep
+the axis inhibited until a fresh comparison resolves the change.
+
 The [real-owner suite](https://github.com/janhavelka/MotorControl-CAN/blob/main/test/settings_owner_test.cpp) runs DI through `CanBusOwner`
 and `SdoClient` against a scripted dictionary, with literal bytes: every code on every
 input, every polarity bit from words holding high bits, each failure position of abort,

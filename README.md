@@ -30,7 +30,9 @@ separates implemented operations from measurements and withheld features.
 The [homing guide](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/homing.md)
 explains when a reference is valid. A reboot before the session processes
 the final observation leaves a possible start unresolved, even if the
-drive answered the upload.
+drive answered the upload. A pending settings readback also loses validity
+on reboot. Register retained homing reads with `AxisSession::retainSettings`
+before setup so an interrupted home cannot leave old parameters usable.
 
 The ESP32-S2 bench runs cover two CL86-C specimens of one firmware. They
 do not qualify other firmware, OL86-C, CL57-C or OL57-C. Homing, wired

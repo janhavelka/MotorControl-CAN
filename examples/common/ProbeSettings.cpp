@@ -379,6 +379,10 @@ M::Status ProbeSettings::serviceSettings(uint64_t now) noexcept {
         completion_ = terminal;
         completionPresent_ = true;
         pending_ = false;
+        // A boot can retire the reservation after the owner received the final upload.
+        // Consume its real terminal so read and write effects stay distinguishable.
+        if (context_.state == L::SettingsState::READING_BACK && !reservationCurrent())
+            context_.readback.read.invalidated = true;
         const M::Status status =
             L::advanceDriver(context_, live_, current_.channel.binding, terminal, now);
         if (!status) {

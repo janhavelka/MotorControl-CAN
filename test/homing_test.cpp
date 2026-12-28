@@ -670,6 +670,8 @@ void failuresAndCorrelation() {
                          stopSuccess.target, M::HomeInterruption::STOP, stopSuccess.now));
     stop.reservation = stopSuccess.live;
     stop.reservation.target = stopSuccess.target;
+    stop.controlEvidence = stopSuccess.home.trigger;
+    stop.predecessorWord = 0x001f;
     stop.operation = 43;
     stop.startedUs = stopSuccess.now;
     stop.servicedUs = stopSuccess.now + 1;
@@ -688,6 +690,25 @@ void failuresAndCorrelation() {
     const Saved<L::HomeContext> interrupted(stopSuccess.home);
     auto inconsistent = stop;
     auto& word = inconsistent.commandHistory[0];
+    inconsistent.startedUs = stopSuccess.home.startedUs;
+    inconsistent.servicedUs = inconsistent.startedUs + 1;
+    word = reply(stopWord, inconsistent.startedUs, inconsistent.servicedUs);
+    CHECK(inconsistent.servicedUs < stopSuccess.home.trigger.admittedUs);
+    CHECK(!L::advanceHomeStop(stopSuccess.home, inconsistent, stop.servicedUs));
+    interrupted.unchanged(stopSuccess.home);
+    inconsistent = stop;
+    ++inconsistent.controlEvidence.transfer.request;
+    CHECK(!L::advanceHomeStop(stopSuccess.home, inconsistent, stop.servicedUs));
+    interrupted.unchanged(stopSuccess.home);
+    inconsistent = stop;
+    ++word.transfer.request;
+    CHECK(!L::advanceHomeStop(stopSuccess.home, inconsistent, stop.servicedUs));
+    interrupted.unchanged(stopSuccess.home);
+    word = stop.commandHistory[0];
+    ++word.transfer.step;
+    CHECK(!L::advanceHomeStop(stopSuccess.home, inconsistent, stop.servicedUs));
+    interrupted.unchanged(stopSuccess.home);
+    word = stop.commandHistory[0];
     word.outcome = C::SdoOutcome::TIMEOUT;
     word.protocolAcknowledged = false;
     word.effectUncertain = true;
@@ -843,7 +864,7 @@ void stationaryStatus() {
     }
 }
 void bestEffortStopEpochs() {
-    for (unsigned scenario = 0; scenario < 10; ++scenario) {
+    for (unsigned scenario = 0; scenario < 11; ++scenario) {
         Rig r;
         r.start();
         CHECK(L::advanceHome(r.home, r.observation, r.live, r.target,
@@ -865,7 +886,8 @@ void bestEffortStopEpochs() {
         if (scenario == 7)
             ++stopTarget.channel.binding.logicalAxisId;
         L::BestEffortStop stop;
-        CHECK(L::prepareBestEffortStop(stop, stopTarget, 43, r.now, DEADLINE, r.options.service));
+        const uint64_t start = scenario == 10 ? r.now - 1 : r.now;
+        CHECK(L::prepareBestEffortStop(stop, stopTarget, 43, start, DEADLINE, r.options.service));
         L::PreparedAction work;
         CHECK(L::nextBestEffortStop(stop, stopTarget, r.now, work) && work.ready);
         CHECK(L::noteBestEffortAdmission(stop, r.now));
@@ -914,6 +936,13 @@ void retirementAndAtomicity() {
     other.read.target.channel.binding.logicalAxisId = 999;
     L::DriverContext* snapshots[] = {&retained, &other};
     const Saved<L::DriverContext> saved(retained);
+    CHECK(!L::noteHomeTransmission(r.home, r.live, r.target, r.axis, r.reference, snapshots, 2,
+                                   r.now));
+    saved.unchanged(retained);
+    before.unchanged(r.home);
+    CHECK(L::prepareDriverRead(other, r.target, 6, 500, 900, r.options.service,
+                               L::DriverGroup::HOMING));
+    other.read.target.channel.binding.logicalAxisId = 999;
     CHECK(!L::noteHomeTransmission(r.home, r.live, r.target, r.axis, r.reference, snapshots, 2,
                                    r.now));
     saved.unchanged(retained);

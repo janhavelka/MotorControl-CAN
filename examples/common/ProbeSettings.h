@@ -158,6 +158,8 @@ class ProbeSettings {
                                            uint64_t nowUs, uint64_t deadlineUs) noexcept;
 
     /** Progress once after the application's owner/session service turn; never calls owner.service.
+     * A readback reply received before reservation loss and processed after it remains
+     * available through lastCompletion() but cannot confirm the settings or an input restore.
      * @param[in] nowUs Nondecreasing supplied us, at least owner time. At equality the deadline wins.
      * @return Local progression status. Consumes at most one exact session terminal and admits at
      * most one next field. Full result capacity waits under the original deadline. Valid service

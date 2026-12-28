@@ -278,7 +278,8 @@ Status validateHomeAdmission(const HomeContext& context, const AxisReservation& 
                              const ReadTarget& current, const AxisConfig& axis,
                              uint64_t nowUs) noexcept;
 /** Note possible transmission; beginHomeTrigger must already have withdrawn coordinates.
- * Parameter writes retire all supplied MOTION_PARAMETERS observations without advancing epochs.
+ * Parameter writes retire all supplied HOMING and MOTION_PARAMETERS observations
+ * without advancing epochs, even if the operation ends before the trigger.
  * @param[in,out] context Home. @param[in] live Original reservation.
  * @param[in,out] current Current target; unchanged here.
  * @param[in,out] axis Axis; unchanged here.
@@ -309,13 +310,16 @@ Status noteHomeWithdrawal(HomeContext& context, const AxisReservation& live,
                           const ReadTarget& current, HomeInterruption reason,
                           uint64_t nowUs) noexcept;
 /** Retain the separate mode 6 HALT result. The failed home stays failed.
- * An observed stop requires its own acknowledged 000F under the same reservation,
- * admitted during that stop and completed by its last service time.
+ * The stop must start at or after withdrawal, or home failure if there was no withdrawal.
+ * An observed stop requires this home's acknowledged 001F as predecessor and its own
+ * acknowledged 000F under the same reservation, admitted during that stop and
+ * completed by its last service time.
  * @param[in,out] context Failed/interrupted home. @param[in] stop Distinct explicit stop.
  * @param[in] nowUs Monotonic time in microseconds.
  * @return Local status. Refusal leaves context unchanged. The first accepted result is final. */
 Status advanceHomeStop(HomeContext& context, const ActionContext& stop, uint64_t nowUs) noexcept;
 /** Retain unconfirmed urgent DEC-2 stop without clearing needsStop or reference uncertainty.
+ * The attempt must start at or after withdrawal, or home failure if there was no withdrawal.
  * A failed attempt may use the same or a newer node epoch on the same binding and SDO route.
  * Retaining that failure does not qualify channel reuse, a stopped state or the earlier home.
  * @param[in,out] context Failed/interrupted home. @param[in] stop Distinct explicit stop.

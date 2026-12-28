@@ -575,6 +575,29 @@ void testInputTrial() {
     CHECK(record.tailCount == 20 && !record.tailOverflow);
     r->release();
 
+    scenario = "boot after final input restore upload before route settlement";
+    {
+        std::unique_ptr<Rig> interrupted(new Rig);
+        inputTrialDrive(interrupted->driver.drives[0]);
+        CHECK(!interrupted->start(INPUT_TRIAL));
+        for (unsigned i = 0; i < 2000 && interrupted->driver.requests.size() < 97; ++i)
+            interrupted->turn();
+        CHECK(interrupted->driver.requests.size() == 97 &&
+              download(interrupted->driver.requests[87], 1, restore));
+        interrupted->console.now += 1000;
+        interrupted->driver.deliver();
+        interrupted->firmware.service();
+        interrupted->driver.push(frame(0x701, 1));
+        interrupted->turn();
+        const auto& result = *interrupted->route.record();
+        CHECK(result.terminal && result.failure != E::RouteFailure::NONE &&
+              result.inputEdited && !result.inputRestored && result.inputNeedsReview);
+        CHECK(result.settingsState == uint8_t(L::SettingsState::FAILED) &&
+              result.settingsOutcome == uint8_t(M::ReadOutcome::INVALIDATED));
+        CHECK(result.settingsConfirmed == 2 && !result.settingsUncertain &&
+              interrupted->route.inputReviewNode() == 1 && interrupted->downloadsFrom(0) == 2);
+    }
+
     scenario = "input trial fresh baseline disagreement";
     drive.io[7] = 7;
     const E::RouteRecord& mismatch = r->run("j1,3,1,3,1,1,16,0,1,2,3,0,0,0,0");

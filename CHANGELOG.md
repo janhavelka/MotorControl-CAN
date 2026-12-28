@@ -106,6 +106,12 @@ distinguishes host checks from physical observations.
 
 ### Fixed
 
+- Preserve acknowledged settings and raw replies across reservation loss
+  without confirming a stale readback or input restoration.
+- Retire registered homing reads during setup, including before a cancelled
+  trigger. Reject stops that predate home interruption and require an
+  observed HALT to follow this home's acknowledged trigger.
+
 - Refuse a changed Lichuan C loop selector before transmission when the
   reserved state or control read has exceeded its maximum age.
 

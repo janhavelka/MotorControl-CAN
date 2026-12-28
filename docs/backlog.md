@@ -119,6 +119,10 @@ route recovery and verify both 125 and 250 kbit/s before saved-address trials.
 
 ### Homing, I/O and fixture
 
+The [combined P6 review](reports/P6.md#09) closes the host gaps around
+boot during input restoration, interrupted setup and unrelated stop
+evidence. The following fixture and drive checks remain open.
+
 | IDs | Evidence and consequence | What remains |
 | --- | --- | --- |
 | H01, H05, O1, O3 · Q19 | The bench used two drives of one firmware. [Fixture preflight](reports/prompt_77.md#deferred-to-owner-return) covers a subset of the required inputs. | Record [H05 and O1–O3 evidence](reports/P6.md#what-p6-still-needs) including labels, board revision, cable, measured termination and switch wiring. Reacquire identity, inputs and release state for each test. |

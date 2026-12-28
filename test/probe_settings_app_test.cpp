@@ -721,6 +721,11 @@ void bootBeforeInputSettlement() {
         for (unsigned i = 0; i < 100 && rig.wire.sentCount < first + 24; ++i)
             rig.progress();
         CHECK(rig.wire.sentCount == first + 24);
+        const auto& write = rig.wire.sent[first + 14];
+        const uint8_t expected[][8] = {{0x2b, 0, 0x24, 1, 0xc8, 0xa5, 0, 0},
+                                       {0x2b, 0, 0x24, 5, 7, 0, 0, 0}};
+        CHECK(write.id == 0x601 && write.payloadLength == 8 &&
+              !std::memcmp(write.data, expected[limited], 8));
         checkInputUploads(rig, first + 15);
         rig.turn(); // Owner retains the last reply before the bridge consumes it.
         rig.wire.push(OwnerRig::frame(0x701, 1), rig.now + 1);
@@ -737,6 +742,13 @@ void bootBeforeInputSettlement() {
         CHECK(!L::getIo(result, result.reservation, rig.current, rig.now, AGE, observed));
         saved.unchanged(observed);
         CHECK(result.state == L::SettingsState::FAILED && result.outcome == M::ReadOutcome::INVALIDATED);
+        CHECK(result.readback.read.invalidated && result.readback.read.values[8].valid &&
+              result.evidencePresent && result.evidence.completedUs == last->completedUs &&
+              result.evidence.transfer.operation == result.operation &&
+              result.evidence.transfer.step == last->transfer.step &&
+              result.evidence.transfer.index == 0x2400 && result.evidence.transfer.subindex == 8);
+        CHECK(!L::getIo(result.readback, rig.current, rig.now, AGE, observed));
+        saved.unchanged(observed);
         if (limited) {
             const auto& snapshot = rig.settings.inputSnapshot();
             CHECK(!snapshot.operation && snapshot.uncertain);

@@ -703,7 +703,7 @@ Status noteHomeTransmission(HomeContext& c, const AxisReservation& live, ReadTar
             return error(HomeError::OVERLAP, "retained parameter list overlaps storage");
         const ReadContext& r = retained[i]->read;
         if (c.phase == HomePhase::PARAMETERS && r.state != ReadState::EMPTY &&
-            r.kind == ReadKind::DRIVER_MOTION_PARAMETERS) {
+            (r.kind == ReadKind::DRIVER_MOTION_PARAMETERS || r.kind == ReadKind::HOMING)) {
             Binding a = r.target.channel.binding, b = current.channel.binding;
             a.bindingGeneration = b.bindingGeneration;
             a.configurationGeneration = b.configurationGeneration;
@@ -881,6 +881,11 @@ Status advanceHome(HomeContext& c, ReadContext& read, const AxisReservation& liv
     return Ok();
 }
 namespace {
+// A pending service can settle after the stop has begun. Without an earlier
+// withdrawal the failed home's last service is the interruption boundary.
+uint64_t earliestStop(const HomeContext& c) {
+    return c.withdrawal != HomeInterruption::NONE ? c.withdrawalUs : c.servicedUs;
+}
 Status stopShape(const HomeContext& c, uint64_t now) {
     const Status s = shape(c, now);
     if (!s)
@@ -914,17 +919,24 @@ Status advanceHomeStop(HomeContext& c, const ActionContext& stop, uint64_t now) 
         stop.reservation.acquiredUs != c.reservation.acquiredUs ||
         stop.reservation.model != c.reservation.model || stop.kind != StopKind::HALT ||
         stop.stopModeRaw != 6 || stop.operation <= c.operation ||
-        stop.startedUs < (c.withdrawal != HomeInterruption::NONE ? c.withdrawalUs : c.startedUs) ||
+        stop.startedUs < earliestStop(c) ||
         stop.servicedUs < stop.startedUs || stop.servicedUs > now ||
         (stop.state != ActionState::FAILED && stop.state != ActionState::SUCCEEDED))
         return error(HomeError::CORRELATION, "stop does not belong to this interrupted home");
     const auto& word = stop.commandHistory[0];
+    const auto& predecessor = stop.controlEvidence;
     if (stop.outcome == ActionOutcome::OBSERVED &&
         (stop.state != ActionState::SUCCEEDED || stop.completion != ActionCompletion::OBSERVED ||
          stop.execution != ActionExecution::ACKNOWLEDGED || !(stop.commandEvidenceMask & 1) ||
+         !c.triggerEvidencePresent || !acknowledgedControlWrite(c.trigger, stop.reservation, stop.startedUs) ||
+         !acknowledgedControlWrite(predecessor, stop.reservation, stop.startedUs) ||
+         !CANOPEN::sameSdoWork(predecessor.transfer, c.trigger.transfer) ||
+         predecessor.admittedUs != c.trigger.admittedUs || predecessor.completedUs != c.trigger.completedUs ||
+         controlWord(predecessor.transfer) != 0x001f || stop.predecessorWord != 0x001f ||
          !stop.status.isOk() || !CANOPEN::checkDownloadTerminal(word, true) ||
          !acknowledgedControlWrite(word, stop.reservation, stop.servicedUs) ||
-         word.transfer.operation != stop.operation || word.admittedUs < stop.startedUs ||
+         word.transfer.operation != stop.operation || word.transfer.request != stop.operation ||
+         word.transfer.step != 1 || word.admittedUs < stop.startedUs ||
          controlWord(word.transfer) != 0x000f))
         return error(HomeError::CORRELATION, "home stop lacks actual acknowledged 000F evidence");
     retainStop(c, stop.operation, stop.outcome, stop.execution, stop.status, word, now);
@@ -942,7 +954,7 @@ Status advanceHomeStop(HomeContext& c, const BestEffortStop& stop, uint64_t now)
     const ReadTarget expected = expectedTarget(c);
     if (!CANOPEN::sameSdoChannel(stop.target.channel, expected.channel) ||
         stop.target.nodeGeneration < expected.nodeGeneration || stop.operation <= c.operation ||
-        stop.startedUs < (c.withdrawal != HomeInterruption::NONE ? c.withdrawalUs : c.startedUs) ||
+        stop.startedUs < earliestStop(c) ||
         stop.servicedUs < stop.startedUs || stop.servicedUs > now ||
         stop.state != ActionState::FAILED || stop.outcome == ActionOutcome::OBSERVED ||
         stop.execution == ActionExecution::ACKNOWLEDGED)

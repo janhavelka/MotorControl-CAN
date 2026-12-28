@@ -6,6 +6,11 @@ manual key to its caller, test, retained observation or specific gap. See
 and [homing and I/O](reports/P7_io.md). These are scoped observations on
 two CL86-C drives with firmware `0200`. Other products need separate evidence.
 
+The [combined P6 review](reports/P6.md#09) checks boot-up during input
+restoration, retirement of old homing parameters before the trigger and
+the timing and identity of a separate stop. These checks add no device
+capability or hardware qualification.
+
 The [RPDO2 trial](sync.md#target-only-experiment) confirmed the map and
 showed the last of two markers in 607A before SYNC. A [camera comparison](bench/20261217-pair/README.md) measured about
 0.23 s between independently commanded starts. Synchronized starts,
@@ -70,8 +75,8 @@ production C1–C11 contrasts and native/API/CLI/Python reconciliation. Its
 15 November 2026 snapshot counted 191 public overloads, 192 typed reads,
 15 conditional settings and 22 conditional manual workflows.
 
-On 26 December 2026, `python scripts/check_lichuan_operations.py`
-reported 281 public overloads in 35 families, 202 EDS entries and 53 manual
+On 28 December 2026, `python scripts/check_lichuan_operations.py`
+reported 282 public overloads in 35 families, 202 EDS entries and 53 manual
 obligations. The ledger records 196 implemented reads, 15 conditional settings
 and 23 manual workflows. The separate host-test counts match these claims.
 Hardware qualification remains zero for reads, settings, EDS workflows and

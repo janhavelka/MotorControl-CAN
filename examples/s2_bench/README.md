@@ -884,7 +884,9 @@ Use this route for all DI edits under an unattended waiver. The legacy
 `io-di3` route requires an attendant and performs a single edit.
 It reads the configuration again and requires the same nine words and a
 released standstill. It sends at most one typed edit and one typed restore,
-each with a full matched readback. The three observation cycles start at
+each with a full matched readback. A boot before settlement invalidates
+even a matching last upload. The record keeps the write acknowledgement
+and requires input review. The three observation cycles start at
 100 ms intervals after the edit readback and retain effective `2101` and raw
 `60FD` separately. A deadline, changed state or EMCY ends the series.
 The 32-frame post-terminal diagnostic tail covers the two 1 Hz producer

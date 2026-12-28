@@ -512,6 +512,8 @@ Status advanceDriver(DriverSettingsContext& c, const AxisReservation& live,
         c.uncertain |= c.readback.read.uncertain;
         if (c.readback.read.state == ReadState::FAILED)
             fail(c, c.readback.read.outcome, now, "settings readback failed");
+        else if (c.readback.read.invalidated)
+            fail(c, ReadOutcome::INVALIDATED, now, "settings reservation lost during readback");
         else {
             // Every field, including retained words and the 2400:00 count no write can touch.
             if (c.readback.read.values[field].raw != c.requested[field])
@@ -654,7 +656,11 @@ Status retireMotionParameters(DriverContext& retained, const ReadTarget& current
         !work.request || !work.step)
         return error(ReadError::ARGUMENT, "not an operation's own motion-phase download");
     const ReadContext& read = retained.read;
-    if (read.state == ReadState::EMPTY || read.kind != ReadKind::DRIVER_MOTION_PARAMETERS)
+    // Setup can change these five fields even when home ends before the trigger.
+    const bool homeSetup = work.index == 0x6098 || work.index == 0x6099 ||
+                           work.index == 0x609a || work.index == 0x607c;
+    if (read.state == ReadState::EMPTY || (read.kind != ReadKind::DRIVER_MOTION_PARAMETERS &&
+                                           !(homeSetup && read.kind == ReadKind::HOMING)))
         return Ok();
     // Older generations of this axis count too: only another axis's observation is left alone.
     const Binding& a = read.target.channel.binding;

@@ -2881,6 +2881,16 @@ bool BenchRoute::settle(uint64_t now) noexcept {
         }
         // The transaction consumes every terminal of its own, failures included, and decides what follows.
         RouteWork& w = *work_;
+        if (w.transaction.state == L::SettingsState::READING_BACK) {
+            // A boot between receipt and settlement can leave a successful upload
+            // on a retired sequence. Keep the bytes without confirming restoration.
+            const SequenceId id = axis().sequence();
+            const Sequence* held = firmware_.owner().sequence(id);
+            if (!held || uint32_t(id.slot) + 1 != w.live.sequence || id.generation != w.live.generation ||
+                held->operation != w.transaction.operation || held->nodeGeneration != w.live.target.nodeGeneration ||
+                !M::sameBinding(held->binding, w.binding))
+                w.transaction.readback.read.invalidated = true;
+        }
         if (!L::advanceDriver(w.transaction, w.live, w.binding, done, now))
             finish(RouteFailure::CORRELATION, "advance", now);
         return true;

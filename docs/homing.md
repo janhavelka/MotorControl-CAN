@@ -114,8 +114,12 @@ In particular, "home, then move" still needs Q11 transition evidence.
 in an executable setup sequence remains closed until a specimen record or
 manufacturer clarification establishes its effect. No command-pulse unit or
 final-coordinate formula is inferred from another object. Homing setup writes
-belong to the home operation; they retire retained `MOTION_PARAMETERS` reads
-without advancing the configuration generation.
+belong to the home operation. Register retained `HOMING` and
+`MOTION_PARAMETERS` reads with `AxisSession::retainSettings`, or supply
+them to `noteHomeTransmission` in a core caller. Each possible setup
+download retires both groups without advancing the configuration
+generation. Even if the trigger never leaves, reacquire the parameters
+before using them. Unlisted copies cannot be retired by the session.
 
 The start edge is bit 4 rising. The host word `001F` is inferred from `000F`
 plus bit 4; the homing page documents the edge rather than that complete word.
@@ -168,6 +172,12 @@ be repaired by a later stale completion. Processing at `now >= deadlineUs`
 expires even if a response arrived earlier. A lost start/stop reply preserves
 possible execution. Local cancellation is not a motor stop; recovery never
 replays or resumes home and cannot erase retained uncertainty.
+
+Both stop paths require a start at or after withdrawal, or at or after
+the failed home terminal when no withdrawal was recorded. An observed
+HALT must carry this home's acknowledged `001F` and the stop's own first
+`000F` download and acknowledgement. Earlier stop evidence cannot consume
+the first result or clear `needsStop`.
 
 After controller loss advances the node epoch, a later failed best-effort stop
 on the same binding and SDO route remains a separate retained failure. An older

@@ -874,8 +874,8 @@ class AxisSession {
      * application's own that withdrew the download gives STATE. OK when no recheck refused. A refused
      * recheck ends the move INVALIDATED, with nothing of that download sent. Reset when a move starts. */
     const MotorControlCAN::Status& moveRefusal() const noexcept { return moveRefusal_; }
-    /** Name the retained settings contexts of this axis that a move's parameter writes must retire.
-     * Each is borrowed until replaced and must outlive this session's moves. Include a finished
+    /** Name this axis's retained settings, including HOMING reads before homing setup.
+     * Each is borrowed until replaced and must outlive the session's motion. Include a finished
      * settings context's readback. A context not named here cannot be reached.
      * @param[in] contexts Up to four non-null contexts, or null with count zero.
      * @param[in] count Entries in contexts.

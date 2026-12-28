@@ -324,9 +324,13 @@
         {
           "path": "test/velocity_test.cpp",
           "ctest": "velocity"
+        },
+        {
+          "path": "test/bench_route_test.cpp",
+          "ctest": "bench_route"
         }
       ],
-      "api_only_reason": "The native validation, transmission, readback and retirement phases are composed by ProbeSettings. Subdivision remains source-gated and has no working general setter route. Native motion admission consumes the reserved subdivision read and checks the effective command pulse rate.",
+      "api_only_reason": "ProbeSettings and the S2 bench retain replies but invalidate readback after reservation loss. Homing setup retires registered homing and motion parameter reads. Subdivision remains source-gated and has no working general setter route. Native motion admission consumes the reserved subdivision read and checks the effective command pulse rate.",
       "console": [
         {
           "command": "driver",
@@ -898,7 +902,7 @@
           "ctest": "motion_console"
         }
       ],
-      "api_only_reason": "The owner/AxisSession supplies method-specific observations, trigger admission and reference publication; the console cannot manufacture qualification records.",
+      "api_only_reason": "AxisSession supplies method-specific observations, trigger admission and reference publication. An observed HALT must follow withdrawal or interruption and match this home's trigger. The console cannot manufacture qualification records.",
       "console": [
         {
           "command": "home",
