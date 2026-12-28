@@ -1719,8 +1719,10 @@ point was checked in source. No firmware build, equipment access or
 attended restoration occurred. Remote CI is deferred and unverified.
 The local `main` and `origin/main` references matched at `941a5b2b` during
 review. AgentCore owns Git writes and the lead retains final revision,
-merge and release checks. [Step 14](../prompts/driver/14_settlement.md) is
-next. Step 12 still depends on the open step 11 checks.
+merge and release checks. These loads feed
+[step 14](../prompts/driver/14_settlement.md). The subsequent
+[step 11 verification](P8.md#11) cleared the dependency for step 12.
+See [Next ready](../prompts/driver/PROGRESS.md#next-ready) for host order.
 
 ## Bench grants
 

@@ -4,13 +4,13 @@
 
 ## Next ready
 
-Continue with **[14 · Preserve soak results until settlement](14_settlement.md)** on `main` tracking
+Continue with **[12 · Exercise explicit two-axis operation and loss](12_integration.md)** on `main` tracking
 `origin/main`. Select [one step](../START_HERE.md#select-one-step) by
 filename. For [AgentCore](../START_HERE.md#agentcore-in-vs-code), confirm
 **Only the next prompt** shows that file. Check its inputs and the latest
-review for that path. [Step 13](../../reports/residual_software_audit.md#13)
-supplies the blocked-output and PDO loads. Step 12 still depends on the
-open step 11 checks. After a blocker, choose the next independent step
+review for that path. The [relocated consumers](../../reports/P8.md#10)
+and [installed guard](../../reports/P8.md#11) have passed their host checks.
+After a blocker, choose the next independent step
 with adequate evidence.
 Update this pointer and the relevant row when handing off.
 
@@ -36,7 +36,7 @@ leaves the package's physical and CI requirements open.
 | 08 | [Review output, filter and tuning restrictions](08_outputs.md) | COMPLETE | [Typed reads, loop freshness and refusals](../../reports/P6.md#08) cover P6 work 5 on the host. Separate trials verify expiry before handoff and readback after an on-time handoff. Output mapping, polarity, electrical response, filter timing and motor-specific bounds remain open. |
 | 09 | [Review P6 coverage and unresolved evidence](09_review.md) | COMPLETE | [Combined review](../../reports/P6.md#09) reconciled 51 indexes, 73 entries and 22 manual keys. Fixed stale readback after boot, home parameter retirement and stop correlation. [Attended work and P8 exclusions](../../reports/P6.md#attended-checks-and-p8-exclusions) remain. |
 | 10 | [Build isolated native and ESP-IDF consumers](10_consumers.md) | COMPLETE | [Step 10 host exit](../../reports/P8.md#10) at `308f4d49` covers nine CTest cases, the standalone C++11 package run and both pinned ESP32-S3 configurations with rejection checks. Remote CI deferred and unverified. |
-| 11 | [Guard the installed consumer against missed faults](11_guard.md) | Partial | [Step 11](../../reports/P8.md#11) passed the paired EMCY and misassigned peer guard regressions at both boundaries and all five CTest cases. Rerun the standard package gate with working Ninja and the promptset fixtures with writable Python temporary directories. |
+| 11 | [Guard the installed consumer against missed faults](11_guard.md) | COMPLETE | [Step 11 host exit](../../reports/P8.md#11) verified the standard package run and 60 promptset fixtures at `e314a4a5`. The paired EMCY and misassigned peer tracker regressions passed at handoff and after deferral. All five CTest cases passed. |
 | 12 | [Exercise explicit two-axis operation and loss](12_integration.md) | Pending | P8 work 1–3. Apply the checked guards and enforce motion record and recovery requirements. |
 | 13 | [Verify workload and trace accounting](13_soak.md) | COMPLETE | [Independent host review](../../reports/residual_software_audit.md#13) passed all nine cases, including 11 frozen dump scenarios, PDO dispatch and rejection, pretrial attribution and grant ordering. Attended map restoration and remote CI remain unverified. |
 | 14 | [Preserve soak results until settlement](14_settlement.md) | Pending | S29. Refuse premature reuse, drain outstanding work and distinguish a lost end record from a reset. |
@@ -68,7 +68,7 @@ per procedure. P7 below records the completed inventory only.
 | 23 | [P5 · Faults](23_faults.md) | Blocked | [P5 review](../../reports/P5.md#resumed-review) covers the original 11 tests, the conflicting EMCY regression, I04 and the [reset inventory](../../reports/prompt_50_fault_evidence.json). Recheck both driver settings cases at the next exit. [Recovery](../../bench/20261210-attended/runs.zip) required explicit action. [03](../../reports/residual_software_audit.md#03) checked the host path. [Local checks passed](../../reports/P5.md#verification-follow-up). Verify a natural fault, shaft and reference effects, post-loss identity and independent CAN ordering. Remote CI deferred. |
 | 24 | [P4 · PDO and synchronization](24_sync.md) | Blocked | [P4 report](../../reports/P4.md) covers all 89 keys, identifier changes, delayed samples, pulse inhibition and per-axis stops. [Both Shutdown experiments restored](../../bench/20261217-clocked/README.md#second-restoration). Verify the ID change and timers on isolated hardware, remote buffering and withdrawal, sample timing and moving stop skew. Shared quick stop excluded. |
 | 25 | [P6 · Homing and I/O](25_homing_io.md) | Partial | [Input baseline](../../reports/prompt_77.md), [wired stop software](../../reports/residual_software_audit.md#04) and [05–09 host review](../../reports/P6.md#09). Start with a fresh two-node baseline and the [attended checks](../../reports/P6.md#attended-checks-and-p8-exclusions). O2, first retreat and each home method need independent observations. Switch response, mode-6 enable and return, setup and offset, drive enforcement, output mapping and DOCOM measurements, filter timing and motor-specific tuning remain open. |
-| 26 | [P8 · Handoff](26_handoff.md) | Partial | [Step 10](../../reports/P8.md#10) verified the isolated native and ESP-IDF consumers on the host. [Step 11 review](../../reports/P8.md#independent-review-of-the-installed-guard) fixed a peer route mismatch in the isolated guard. Standard package verification, guarded integration, attended two-drive evidence, candidate checks and exact-commit CI remain open. |
+| 26 | [P8 · Handoff](26_handoff.md) | Partial | [Step 10](../../reports/P8.md#10) verified the isolated native and ESP-IDF consumers on the host. [Step 11](../../reports/P8.md#11) verified the installed guard with the standard package suite. Guarded integration, host closure and rehearsal, candidate checks, attended two-drive loss and restoration evidence and exact-commit CI remain open. |
 | P7 | [Coverage](../../reports/P7.md#inventory-at-30b976e4) | COMPLETE | [P7 report](../../reports/P7.md) accounts for 202 entries and 53 manual keys. [Node 1](../../bench/20261103T0118Z-identity1/rx.txt) and [node 2](../../bench/20261103T0118Z-identity2-b/rx.txt) returned one-byte versions and count 5. P1 and P5 subsequently added three standalone reads. See [I04](../../backlog.md#identity-and-read-coverage). |
 
 Use the [coverage guide](../../coverage.md), [backlog](../../backlog.md) and
