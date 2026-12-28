@@ -164,7 +164,7 @@ struct Driver {
         value.receive = receive;
         return value;
     }
-    void push(const M::Frame& value, uint32_t delayUs = 0) {
+    O::ReceivedFrame& push(const M::Frame& value, uint32_t delayUs = 0) {
         CHECK(count < 16);
         O::ReceivedFrame& next = incoming[(head + count++) % 16];
         next = O::ReceivedFrame();
@@ -173,10 +173,10 @@ struct Driver {
         next.receiveBoundsKnown = true;
         next.receivedEarliestUs = console->now - 400 + delayUs;
         next.receivedLatestUs = console->now - 100 + delayUs;
+        return next;
     }
     void pushExact(const M::Frame& value) {
-        push(value);
-        auto& next = incoming[(head + count - 1) % 16];
+        auto& next = push(value);
         next.receiveBoundsKnown = false;
         next.receivedTimeKnown = true;
         next.receivedUs = console->now;
@@ -780,7 +780,14 @@ void testUnmatchedFrame() {
     CHECK(rig->has("id=123 "));
     rig->linesContiguous();
 }
-void testPdoDuringUpload() {
+void saveTranscript(const char* path, const std::string& output) {
+    std::FILE* file = std::fopen(path, "wb");
+    CHECK(file);
+    CHECK(std::fwrite(output.data(), 1, output.size(), file) == output.size());
+    CHECK(std::fclose(file) == 0);
+}
+
+void testPdoDuringUpload(const char* path = nullptr) {
     std::unique_ptr<Rig> rig(new Rig);
     C::PdoMap map;
     C::PdoMapEvidence declared;
@@ -831,10 +838,43 @@ void testPdoDuringUpload() {
     rig->turns(1500);
     CHECK(rig->soak.nodeStats(1).stepsOk > 0);
     CHECK(rig->soak.nodeStats(1).stepsOk == rig->soak.nodeStats(1).steps);
+    CHECK(rig->soak.requestStop());
+    rig->turns(1000);
+    CHECK(rig->soak.settled());
     CHECK(rig->count("kind=rx ") == 2 && rig->count("kind=unmatched ") == 1);
     CHECK(rig->has("kind=rx node=2 dump=1 a=321 b=3"));
     CHECK(rig->has("kind=rx node=2 dump=0 a=321 b=1"));
     CHECK(rig->has(" a=383 b=3"));
+    rig->linesContiguous();
+    if (path)
+        saveTranscript((std::string(path) + ".pdo").c_str(), rig->console.output);
+}
+
+void testReceiveLossAccounting() {
+    std::unique_ptr<Rig> rig(new Rig);
+    CHECK(rig->soak.begin(plan(), rig->console.now) == E::SoakAdmission::ACCEPTED);
+    rig->turns(1000);
+    // Six otherwise dispatchable heartbeats fill four network history slots.
+    // A seventh envelope from the wrong controller epoch never reaches dispatch.
+    M::Frame heartbeat = frame(0x701, 1);
+    heartbeat.data[0] = 5;
+    for (unsigned i = 0; i < 6; ++i)
+        rig->driver.push(heartbeat);
+    ++rig->driver.push(frame(0x123, 2)).controllerEpoch;
+    rig->turns(1);
+    const auto& stats = rig->firmware.owner().stats();
+    CHECK(!rig->driver.count && rig->services.droppedNetworkObservations() == 2);
+    CHECK(stats.rxDropped == 1 && stats.rxLost == 0 && !stats.unmatchedFrames);
+    CHECK(!stats.traceOverwritten && !rig->tap.overwritten());
+    // A TWAI drop report increments both owner counters for the same two frames.
+    rig->driver.pending.rxDropped = 2;
+    rig->turns(1);
+    CHECK(stats.rxDropped == 3 && stats.rxLost == 2 && !stats.unmatchedFrames);
+    CHECK(rig->soak.requestStop());
+    rig->turns(2000);
+    CHECK(rig->soak.settled() && rig->has(" rxDrop=3 rxLost=2 unmatched=0 "));
+    CHECK(rig->has(" twaiDrop=2\n") && rig->has(" trOver=0 netDrop=2 "));
+    CHECK(rig->has(" trLost=0 ") && !rig->has("kind=unmatched "));
     rig->linesContiguous();
 }
 
@@ -867,10 +907,17 @@ void testSubmissionsBeforeBegin() {
             rig->turns(1);
         }
         const auto diagnostics = owner.resources().traceUsed;
-        CHECK(!scenario || diagnostics > 0);
+        const unsigned expectedCopies[] = {0, 5, 4}; // FAILED_UNSENT has no received SDO reply.
+        CHECK(diagnostics == expectedCopies[scenario]);
         const auto txRejected = owner.stats().txRejected;
+        CHECK(txRejected == unsigned(scenario == 2));
         E::SoakPlan trial = plan();
         trial.summaryS = 1;
+        // A refused workload must leave all three queues for the next admission.
+        trial.backgroundPdo = true;
+        CHECK(rig->soak.begin(trial, rig->console.now) == E::SoakAdmission::BACKGROUND_PDO_UNSUPPORTED);
+        CHECK(!rig->soak.lastTrial() && owner.resources().traceUsed == diagnostics);
+        trial.backgroundPdo = false;
         CHECK(rig->soak.begin(trial, rig->console.now) == E::SoakAdmission::ACCEPTED);
         CHECK(owner.stats().txRejected == txRejected && !owner.resources().traceUsed);
         E::SoakSubmission old;
@@ -887,15 +934,11 @@ void testSubmissionsBeforeBegin() {
     }
 }
 
-void saveTranscript(const char* path, const std::string& output) {
-    std::FILE* file = std::fopen(path, "wb");
-    CHECK(file);
-    CHECK(std::fwrite(output.data(), 1, output.size(), file) == output.size());
-    std::fclose(file);
-}
+enum class DumpOutput { RESUME, ABANDON, BLOCK_AGAIN, EARLY_STOP };
 
-void testFrozenDump(unsigned frames, unsigned kept, unsigned lost, bool abandon, const char* path,
-                    bool stopAtAnomaly = false) {
+void testFrozenDump(unsigned frames, unsigned kept, unsigned lost, DumpOutput output, const char* path) {
+    const bool stopAtAnomaly = output == DumpOutput::EARLY_STOP;
+    const bool abandon = output == DumpOutput::ABANDON || output == DumpOutput::BLOCK_AGAIN;
     std::unique_ptr<Rig> rig(new Rig);
     CHECK(rig->soak.begin(plan(), rig->console.now) == E::SoakAdmission::ACCEPTED);
     rig->turns(1000);
@@ -912,9 +955,21 @@ void testFrozenDump(unsigned frames, unsigned kept, unsigned lost, bool abandon,
         rig->driver.push(heartbeat);
         rig->turns(1);
     }
+    if (output == DumpOutput::BLOCK_AGAIN) {
+        // Let the first survivor through. The remaining deadline loss must
+        // exclude the 35 overwritten indices already charged by formatDump.
+        rig->console.blocked = false;
+        for (unsigned i = 0; i < 500 && !rig->has(" i=943 "); ++i)
+            rig->turns(1);
+        CHECK(rig->has(" i=943 ") && rig->soak.pressure().traceLost == 35);
+        rig->console.blocked = true;
+    }
+    const unsigned overwritten = rig->soak.pressure().traceLost;
     if (abandon) {
+        const auto sent = rig->driver.sent.size();
         rig->turns(5000);
         CHECK(rig->soak.pressure().dumpsAbandoned == 1);
+        CHECK(rig->driver.sent.size() > sent);
         CHECK(!rig->has("SOAK_TEND "));
     }
     rig->console.blocked = false;
@@ -922,17 +977,21 @@ void testFrozenDump(unsigned frames, unsigned kept, unsigned lost, bool abandon,
     CHECK(rig->count("SOAK_T ") == kept && rig->count("SOAK_TEND ") == 1);
     CHECK(rig->soak.pressure().traceLost == lost);
     CHECK(rig->has(" abandoned=" + std::to_string(abandon) + " "));
-    CHECK(rig->has(" unprinted=" + std::to_string(abandon ? lost : 0) + "\n"));
+    CHECK(rig->has(" unprinted=" + std::to_string(abandon ? lost - overwritten : 0) + "\n"));
     if (!stopAtAnomaly)
         CHECK(rig->soak.requestStop());
     rig->turns(1000);
     CHECK(rig->soak.settled());
+    CHECK(rig->has("SOAK_CON "));
     CHECK(rig->console.output.rfind("SOAK_CON ") > rig->console.output.find("SOAK_TEND "));
     CHECK(rig->has(" trLost=" + std::to_string(lost) + " "));
     rig->linesContiguous();
     if (path) {
-        const auto name = std::string(path) + ".dump-" + std::to_string(frames) +
-                          (abandon ? "-abandoned" : "") + (stopAtAnomaly ? "-stop" : "");
+        auto name = std::string(path) + ".dump-" + std::to_string(frames);
+        if (abandon)
+            name += output == DumpOutput::BLOCK_AGAIN ? "-reblocked" : "-abandoned";
+        if (stopAtAnomaly)
+            name += "-stop";
         saveTranscript(name.c_str(), rig->console.output);
     }
 }
@@ -967,12 +1026,16 @@ void testHeldDumpWindow(const char* path) {
 }
 
 void testFrozenDumps(const char* path = nullptr) {
-    testFrozenDump(0, 96, 0, false, path);
-    testFrozenDump(70, 61, 35, false, path);
-    testFrozenDump(128, 3, 93, false, path); // Oldest surviving entry is exactly the frozen end.
-    testFrozenDump(202, 3, 93, false, path);
-    testFrozenDump(202, 3, 93, true, path);
-    testFrozenDump(202, 3, 93, false, path, true);
+    testFrozenDump(0, 96, 0, DumpOutput::RESUME, path);
+    testFrozenDump(70, 61, 35, DumpOutput::RESUME, path);
+    testFrozenDump(128, 3, 93, DumpOutput::RESUME, path); // First survivor equals the exclusive end.
+    testFrozenDump(202, 3, 93, DumpOutput::RESUME, path);
+    // Without a heartbeat transition, one more trace line fits before the stall.
+    testFrozenDump(0, 4, 92, DumpOutput::ABANDON, path);
+    for (unsigned frames : {70u, 128u, 202u})
+        testFrozenDump(frames, 3, 93, DumpOutput::ABANDON, path);
+    testFrozenDump(70, 7, 89, DumpOutput::BLOCK_AGAIN, path);
+    testFrozenDump(202, 3, 93, DumpOutput::EARLY_STOP, path);
     testHeldDumpWindow(path);
 }
 void testDumpBudget() {
@@ -1213,6 +1276,7 @@ void writeTranscript(const char* path) {
     rig->linesContiguous();
     saveTranscript(path, rig->console.output);
     testFrozenDumps(path);
+    testPdoDuringUpload(path);
 }
 } // namespace
 
@@ -1345,6 +1409,7 @@ int main(int argc, char** argv) {
     testObservationsBeforeBeginBelongToNoSoak();
     testUnmatchedFrame();
     testPdoDuringUpload();
+    testReceiveLossAccounting();
     testSubmissionsBeforeBegin();
     testFrozenDumps();
     testDumpBudget();

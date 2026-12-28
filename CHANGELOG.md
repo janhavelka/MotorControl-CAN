@@ -107,7 +107,8 @@ distinguishes host checks from physical observations.
 ### Fixed
 
 - S2 soak dumps count missing entries within the frozen range and retain the
-  end record through console backpressure. Pretrial diagnostic and submission
+  end record through console backpressure. Replay checks dump identity, index
+  order, loss counts and final summary order. Pretrial diagnostic and submission
   copies no longer create trial anomalies. The bench explicitly refuses
   requested background PDO workloads it cannot establish.
 

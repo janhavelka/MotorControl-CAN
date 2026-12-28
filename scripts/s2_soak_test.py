@@ -961,23 +961,55 @@ def check_transcript(path):
         problems.append("console accounting %s" % {key: summary[key] for key in (
             "soak_con", "without_counters", "compared", "balanced", "reported")})
     problems.extend(check_frozen_dumps(path))
+    problems.extend(check_pdo_upload(path))
+    return problems
+
+
+def check_pdo_upload(path):
+    data = Path(f"{path}.pdo").read_bytes()
+    report = evidence.replay_bytes(data, {"command": "soak", "status": "captured", "trial": 1})
+    if report.errors or report.unknown or report.unknown_fields or report.malformed:
+        return [f"PDO transcript parse errors {report.errors[:5]}"]
+    problems = []
+    received = [r.values for r in report.records if r.kind == "SOAK_T" and r.values["k"] == 0]
+    samples = [(v["id"], v["dlc"], v["ex"], v["ok"]) for v in received[:5]]
+    if samples != [(0x321, 8, 1, 1), (0x321, 8, 0, 0), (0x321, 7, 1, 0), (0x383, 8, 1, 0),
+                   (0x581, 8, 0, 1)]:
+        problems.append(f"PDO and SDO receive order or disposition {samples}")
+    if report.verdict != "failed-evidence" or report.soak["anomalies"] != {"rx": 2, "unmatched": 1}:
+        problems.append(f"PDO verdict {report.verdict} anomalies {report.soak['anomalies']}")
+    summary = {r.kind: r.values for r in report.records if r.kind in ("SOAK_SUM", "SOAK_GAP", "SOAK_CON")}
+    if (summary["SOAK_SUM"]["unmatched"] != 3 or summary["SOAK_SUM"]["rxDrop"] or
+            summary["SOAK_GAP"]["netDrop"] or summary["SOAK_GAP"]["trOver"] or summary["SOAK_CON"]["trLost"]):
+        problems.append(f"PDO accounting {summary}")
+    for row in report.records:
+        if row.kind == "SOAK_NODE" and (not row.values["steps"] or row.values["stepsOk"] != row.values["steps"]):
+            problems.append(f"PDO workload upload failure {row.raw}")
     return problems
 
 
 def check_frozen_dumps(path):
     cases = (
-        ("0", list(range(905, 1001)), 0, False),
-        ("70", [905, 906, 907] + list(range(943, 1001)), 35, False),
-        ("128", [905, 906, 907], 93, False),
-        ("202", [905, 906, 907], 93, False),
-        ("202-abandoned", [905, 906, 907], 93, True),
+        # File suffix, expected indices, total loss, still unprinted at abandonment.
+        ("0", list(range(905, 1001)), 0, 0),
+        ("70", [905, 906, 907] + list(range(943, 1001)), 35, 0),
+        ("128", [905, 906, 907], 93, 0),
+        ("202", [905, 906, 907], 93, 0),
+        ("0-abandoned", [905, 906, 907, 908], 92, 92),
+        ("70-abandoned", [905, 906, 907], 93, 93),
+        ("128-abandoned", [905, 906, 907], 93, 93),
+        ("202-abandoned", [905, 906, 907], 93, 93),
+        ("70-reblocked", [905, 906, 907, 943, 944, 945, 946], 89, 54),
+        ("202-stop", [905, 906, 907], 93, 0),
+        ("held", [], 96, 0),
     )
     problems = []
-    for label, expected, lost, abandoned in cases:
+    for label, expected, lost, unprinted in cases:
+        abandoned = unprinted != 0
         data = Path(f"{path}.dump-{label}").read_bytes()
-        records, tail = evidence.parse_bytes(data)
         report = evidence.replay_bytes(data, {"command": "soak", "status": "captured", "trial": 1})
-        if tail or any(record.status != "parsed" for record in records) or report.errors:
+        records = report.records
+        if report.errors or report.unknown_fields or any(record.status != "parsed" for record in records):
             problems.append(f"dump {label} parse errors {report.errors[:5]}")
             continue
         indices = [record.values["i"] for record in records if record.kind == "SOAK_T"]
@@ -986,12 +1018,21 @@ def check_frozen_dumps(path):
         if indices != expected:
             problems.append(f"dump {label} indices {indices}")
         if (len(ends) != 1 or ends[0]["a"] != 1 or ends[0]["abandoned"] != abandoned or
-                ends[0]["unprinted"] != (lost if abandoned else 0)):
+                ends[0]["unprinted"] != unprinted or (abandoned and ends[0]["held"] != 5_000_000)):
             problems.append(f"dump {label} end records {ends}")
-        if not pressure or pressure[-1]["trLost"] != lost or pressure[-1]["dumpAb"] != int(abandoned):
+        if (not pressure or pressure[-1]["trLost"] != lost or pressure[-1]["dumpAb"] != int(abandoned)
+                or pressure[-1]["dumps"] != 1):
             problems.append(f"dump {label} loss accounting {pressure[-1:]}")
         if report.soak.get("end") != "stopped" or report.verdict != "failed-evidence":
             problems.append(f"dump {label} verdict {report.verdict} end {report.soak.get('end')}")
+        if label == "70":
+            # Remove one host line without renumbering. This adds no firmware loss.
+            for marker in (b"kind=unmatched ", b" i=943 "):
+                damaged = b"".join(line for line in data.splitlines(True) if marker not in line)
+                gap = evidence.replay_bytes(damaged, {"command": "soak", "status": "captured", "trial": 1})
+                if (gap.verdict != "incomplete" or gap.soak["lost_lines"] != 1 or
+                        any(error["code"] == "soak_dump_loss" for error in gap.errors)):
+                    problems.append(f"dump {label} host gap {marker} {gap.verdict} {gap.errors[:2]}")
     return problems
 
 

@@ -1637,6 +1637,29 @@ class SoakFinalEvidence(unittest.TestCase):
     def test_actual_final_summary_is_complete(self):
         self.assertEqual(self.replay_rows().verdict, "complete")
 
+    def test_trace_belongs_to_one_announced_bounded_dump(self):
+        anomaly = "SOAK_ANOM n=1 t=400 id=1 kind=unmatched node=0 dump=1 a=123 b=1"
+        trace = ("SOAK_T n=2 a=1 i=905 k=0 p=390 id=123 ext=0 rtr=0 dlc=2 data=0000000000000000 "
+                 "ok=0 ex=0 bounds=1 dlo=400 dhi=100 ce=1 st=0 tr=0 tf=0")
+        end = "SOAK_TEND n=3 t=50400 a=1 abandoned=0 held=50000 unprinted=0"
+        for expected, body in (
+                ("soak_dump_unannounced", [trace]),
+                ("soak_dump_unannounced", [anomaly, trace.replace("a=1", "a=2"), end]),
+                ("soak_dump_unannounced", [anomaly, end, trace]),
+                ("soak_dump_unannounced", [anomaly, end, end]),
+                ("soak_dump_index", [anomaly, trace, trace, end]),
+                ("soak_dump_index", [anomaly, trace, trace.replace("905", "904"), end]),
+                ("soak_dump_index", [anomaly, trace, trace.replace("905", "1075"), end]),
+                ("soak_dump_loss", [anomaly, trace, trace.replace("905", "907"), end]),
+                ("soak_dump_loss", [anomaly, trace, end.replace("unprinted=0", "unprinted=1")])):
+            with self.subTest(body=body):
+                report = self.replay_rows(self.rows[:1] + body + self.rows[1:])
+                self.assertIn(expected, codes(report))
+                self.assertNotIn("soak_line_gap", codes(report))
+
+        report = self.replay_rows(self.rows[:-1] + [anomaly, trace, end, self.rows[-1]])
+        self.assertIn("soak_final_summary_missing", codes(report))
+
     def test_begin_and_end_without_final_measurements_are_incomplete(self):
         report = self.replay_rows([self.rows[0], self.rows[-1]])
         self.assertEqual(report.verdict, "incomplete")

@@ -1126,7 +1126,7 @@ INCOMPLETE = {"capture_failed", "empty_capture", "malformed_line", "truncated_li
               "format_error", "missing_header", "missing_end", "count_short", "missing_start",
               "missing_response", "reboot_in_capture", "soak_no_begin", "soak_no_end", "soak_line_gap",
               "soak_dump_missing", "soak_final_summary_missing"}
-POSITIONAL = {"step_sequence", "wrong_object_for_step", "wrong_request_object", "stale_reply",
+POSITIONAL = {"soak_dump_unannounced", "step_sequence", "wrong_object_for_step", "wrong_request_object", "stale_reply",
               "success_without_request", "success_without_reply", "unmatched_request",
               "unmatched_tx_report", "tx_report_not_copied", "reply_form_mismatch",
               "terminal_width_differs_from_wire", "terminal_bytes_differ_from_wire",
@@ -2783,6 +2783,7 @@ class SoakChecker:
     """
 
     NOTES_PER_CODE = 50
+    DUMP_ENTRIES = 96  # SOAK_DUMP_ENTRIES in the S2 trace format.
     # Soak::finishPhases restarts this summary after the last read settles (or its
     # finish deadline). Output pressure can leave it incomplete; an older periodic
     # summary must not stand in for the missing final measurements.
@@ -2799,8 +2800,11 @@ class SoakChecker:
         self.ended = None
         self.last = {}
         self.last_time = None
-        self.promised = {}
-        self.delivered = {}
+        self.dump = None
+        self.trace_first = self.trace_last = None
+        self.last_dump_end = 0
+        self.trace_missing = 0
+        self.abandoned = 0
         self.counts = Counter()
         self.anomalies = Counter()
         self.failed = []
@@ -2876,16 +2880,12 @@ class SoakChecker:
         elif kind == "SOAK_ANOM":
             self.anomalies[values["kind"]] += 1
             if values["dump"]:
-                self.promised[values["id"]] = record.number
-        elif kind == "SOAK_T":
-            self.delivered.setdefault(values["a"], 0)
-            self.delivered[values["a"]] += 1
-        elif kind == "SOAK_TEND":
-            if values["a"] not in self.promised:
-                self._error("soak_dump_unannounced", record.number, str(values["a"]))
-            self.promised.pop(values["a"], None)
-            if values["abandoned"]:
-                self._warn("soak_dump_abandoned", record.number, "%d entries unprinted" % values["unprinted"])
+                if self.dump is not None:
+                    self._error("soak_dump_missing", self.dump.number, str(self.dump.values["id"]))
+                self.dump = record
+                self.trace_first = self.trace_last = None
+        elif kind in ("SOAK_T", "SOAK_TEND"):
+            self._trace(record)
         elif kind == "SOAK_OP":
             if self._keep("failed_operation"):
                 self.failed.append({"line": record.number, "node": values["node"], "op": values["op"],
@@ -2917,6 +2917,34 @@ class SoakChecker:
             if key in self.SUMMARY_KEYS:
                 self.final_summary[key] = record
 
+    def _trace(self, record):
+        values = record.values
+        if self.dump is None or self.dump.values["id"] != values["a"]:
+            self._error("soak_dump_unannounced", record.number, str(values["a"]))
+            return
+        if record.kind == "SOAK_T":
+            index = values["i"]
+            if self.trace_first is None:
+                self.trace_first = index
+            elif index <= self.trace_last or index - self.trace_first >= self.DUMP_ENTRIES:
+                self._error("soak_dump_index", record.number, str(index))
+                return
+            else:
+                self.trace_missing += index - self.trace_last - 1
+            self.trace_last = index
+            return
+
+        remaining = values["unprinted"]
+        span = 0 if self.trace_first is None else self.trace_last - self.trace_first + 1
+        if span + remaining > self.DUMP_ENTRIES or (remaining and not values["abandoned"]):
+            self._error("soak_dump_loss", record.number, str(remaining))
+        if values["abandoned"]:
+            self.abandoned += 1
+            self.trace_missing += remaining
+            self._warn("soak_dump_abandoned", record.number, "%d entries unprinted" % remaining)
+        self.last_dump_end = record.number
+        self.dump = None
+
     def _transition(self, record):
         values = record.values
         key = (values["node"], values["sig"])
@@ -2943,8 +2971,8 @@ class SoakChecker:
         elif self.ended["trial"] != self.began["trial"]:
             self._error("soak_wrong_trial", None, "END names %d" % self.ended["trial"])
         if self.ended is not None:
-            for identity, line in self.promised.items():
-                self._error("soak_dump_missing", line, "anomaly %d" % identity)
+            if self.dump is not None:
+                self._error("soak_dump_missing", self.dump.number, "anomaly %d" % self.dump.values["id"])
             self._finish_summary()
 
     def _finish_summary(self):
@@ -2988,6 +3016,16 @@ class SoakChecker:
                                     "raw": state.raw})
             self._finish_node_summary(node)
         console = self.final_summary.get(("SOAK_CON", None))
+        if console is not None and self.last_dump_end:
+            if console.number < self.last_dump_end:
+                self._error("soak_final_summary_missing", console.number, "console counters precede dump end")
+            elif not self.lost_lines:
+                # Only internal holes and abandoned tails are directly visible. Overwrite
+                # can also remove either edge. A missing host line is a separate failure.
+                maximum = self.DUMP_ENTRIES * self.counts["SOAK_TEND"] - self.counts["SOAK_T"]
+                if (not self.trace_missing <= console.values["trLost"] <= maximum or
+                        self.abandoned != console.values["dumpAb"]):
+                    self._error("soak_dump_loss", console.number, "dump totals disagree")
         if console is not None and any(console.values[key] for key in
                                        ("anomalies", "evFull", "evLimit", "trLost", "dumpAb")):
             # These per-trial totals survive a dropped anomaly/event line. Waiting

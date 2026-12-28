@@ -8,7 +8,9 @@ Continue with **[14 · Preserve soak results until settlement](14_settlement.md)
 `origin/main`. Select [one step](../START_HERE.md#select-one-step) by
 filename. For [AgentCore](../START_HERE.md#agentcore-in-vs-code), confirm
 **Only the next prompt** shows that file. Check its inputs and the latest
-review for that path. After a blocker, choose the next independent step
+review for that path. [Step 13](../../reports/residual_software_audit.md#13)
+supplies the blocked-output and PDO loads. Step 12 still depends on the
+open step 11 checks. After a blocker, choose the next independent step
 with adequate evidence.
 Update this pointer and the relevant row when handing off.
 
@@ -36,7 +38,7 @@ leaves the package's physical and CI requirements open.
 | 10 | [Build isolated native and ESP-IDF consumers](10_consumers.md) | COMPLETE | [Step 10 host exit](../../reports/P8.md#10) at `308f4d49` covers nine CTest cases, the standalone C++11 package run and both pinned ESP32-S3 configurations with rejection checks. Remote CI deferred and unverified. |
 | 11 | [Guard the installed consumer against missed faults](11_guard.md) | Partial | [Step 11](../../reports/P8.md#11) passed the paired EMCY and misassigned peer guard regressions at both boundaries and all five CTest cases. Rerun the standard package gate with working Ninja and the promptset fixtures with writable Python temporary directories. |
 | 12 | [Exercise explicit two-axis operation and loss](12_integration.md) | Pending | P8 work 1–3. Apply the checked guards and enforce motion record and recovery requirements. |
-| 13 | [Verify workload and trace accounting](13_soak.md) | COMPLETE | [Host evidence](../../reports/residual_software_audit.md#13) covers PDO rejection, pretrial attribution, frozen dump limits and grant ordering. All nine CTest cases passed. Attended restoration and remote CI remain open. |
+| 13 | [Verify workload and trace accounting](13_soak.md) | COMPLETE | [Independent host review](../../reports/residual_software_audit.md#13) passed all nine cases, including 11 frozen dump scenarios, PDO dispatch and rejection, pretrial attribution and grant ordering. Attended map restoration and remote CI remain unverified. |
 | 14 | [Preserve soak results until settlement](14_settlement.md) | Pending | S29. Refuse premature reuse, drain outstanding work and distinguish a lost end record from a reset. |
 | 15 | [Measure capacity and retained storage](15_memory.md) | Pending | B04–B06, S65. Match the size and stack checks to each image's channel and route counts. |
 | 16 | [Check axis placement and retained data](16_storage.md) | Pending | B04–B06, S65. Compare allocation failures and explicit transfers at equal capacity. |

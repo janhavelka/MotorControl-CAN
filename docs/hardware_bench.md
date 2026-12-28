@@ -845,11 +845,19 @@ enqueue result, `k=6` SDK submission with `st` its `TwaiSubmit` result, `k=2` fi
 publication, `k=4` controller state, `k=5` recovery. In `k=3`, `id` is index and subindex, `data`
 is outcome, reason, stages, reply present and the little-endian abort code, `dlo` is admission to
 completion, `tr` the operation and `tf` the step. A dump holds up to 96 entries around the
-anomaly, including the 50 ms post-anomaly collection interval. Once output begins,
-the end index is fixed. `trLost` counts missing entries within the dump's range.
-At the five-second abandonment deadline, the remaining entries are counted once
-and the dump end waits for output room while reads resume. Latency buckets end at
-2, 5, 10, 20, 50, 100 and 250 ms. A
+anomaly. The first service turn at or after 50 ms freezes the range even
+when another response holds the console. `trLost` counts entries lost inside
+that range. At five seconds the remaining entries count once as `unprinted`
+on the abandoned `SOAK_TEND`. Earlier overwrite losses stay in `trLost`.
+Reads resume while the end waits for output room. The final `SOAK_CON`
+follows the last dump end, including on an early stop.
+
+Replay checks each trace's anomaly ID, increasing indices within a span of
+96 and one matching end. Internal index gaps and abandoned tails set a lower
+bound on `trLost`. A trace alone cannot reveal how many entries disappeared
+at either edge. A gap in line numbers `n` leaves the capture incomplete.
+The [host fixture](reports/residual_software_audit.md#13) checks exact losses
+with known traffic. Latency buckets end at 2, 5, 10, 20, 50, 100 and 250 ms. A
 successful reply processed before its final TX report counts as `earlyReply`, and local TX
 retirement after the operation as `retireMax`.
 
@@ -862,8 +870,9 @@ raises at most one `SOAK_ANOM` per summary window, at its first change in that w
 changes show only in its rate-limited `SOAK_TR` chain and in the summary's cumulative counters.
 Before this, a lasting fault kept the queue full: after the drives stopped acknowledging on
 2026-11-03, `twaiErrors` raised one anomaly per pass, about a million lines, and no summary
-printed for 3 h. The first two anomalies of each kind get a dump, sixteen in a soak; the rest are
-one line each and counted (`dumpSkip`). Every line fits the 448-byte line buffer with each field at
+printed for 3 h. Up to two dumps per kind and sixteen per soak can start.
+An active dump, a full event queue or an exhausted budget increments `dumpSkip`.
+Every line fits the 480-byte line buffer with each field at
 its type's maximum, and the console queue takes 512 bytes.
 
 In `SOAK_CON`, `blocked` counts turns a formatted line waited for room. `conRej` is the console's
@@ -890,8 +899,10 @@ stay available. Older images can omit the fields.
 `unmatched` counts current receives that no dispatch path accepted. Use the
 copied frame and disposition to identify an undeclared PDO, a rejected sample
 or another unmatched frame. The S2 image refuses requested background PDO
-workloads because it cannot establish a declaration. `rxDropped`, `rxLost` and
-`twaiDrop` cover owner envelope rejection and controller receive loss.
+workloads because it cannot establish a declaration. The driver reports
+receive drops in `twaiDrop`. The owner includes each accepted overflow report
+in both `rxLost` and `rxDrop` (transition signal `rxDropped`). It also adds
+invalid or old-epoch envelopes to `rxDrop` alone. Never sum the three totals.
 `traceOverwritten`, `networkDropped` and `submitOverwritten` cover their separate
 copy buffers. `trLost` measures the selected dump range, while a host gap in `n`
 means the captured line sequence is incomplete. A successful read supplies no
