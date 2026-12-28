@@ -110,6 +110,7 @@ class Board:
         self.reset_after = {}     # trial ordinal -> extra bytes that end in a reboot.
         self.body = soak_lines    # Lines after SOAK_BEGIN.
         self.finish = True        # Say SOAK_END at the requested duration.
+        self.drop_end = False     # Lose only the final line, after producing its summaries.
         self.end_at = None
         self.trial = None
         self.began_at = 0.0
@@ -180,7 +181,8 @@ class Board:
         up = round((self.clock.seconds - self.began_at) * 1_000_000)
         for line in final_summary(self.trial, number, up):
             self.text(line)
-        self.text(end(self.trial, number + 11, reason, up))
+        if not self.drop_end:
+            self.text(end(self.trial, number + 11, reason, up))
 
 
 class FakePort:
@@ -493,13 +495,68 @@ class Interruptions(Base):
         meta = json.loads((self.out / "trial-01" / "request.json").read_text(encoding="utf-8"))
         self.assertEqual((meta["status"], meta["reason"]), ("failed", "board_reset"))
 
-    def test_restart_with_lost_boot_text_is_found_by_ping(self):
-        # No boot text and no more output: the quiet spell's ping says no soak is running.
+    def assert_missing_end(self):
+        self.assertNotIn("board_reset", self.names())
+        self.assertIn("idle_before_end", self.names())
+        self.assertEqual(self.board.trials, [self.run_json()["trials"][0]["trial"]])
+        self.assertEqual(self.run_json()["reason"], "missing_end")
+        self.assertEqual(self.run_json()["trials"][0]["verdict"], "incomplete")
+        raw = (self.out / "trial-01" / "rx.bin").read_bytes()
+        self.assertEqual(raw, self.board.sent_bytes)
+        self.assertIn(b"soak=0", raw)
+        self.assertNotIn(b"SOAK_END", raw)
+        writes = self.board.writes
+        self.assertEqual(writes[:2], [b"p", b"c"])
+        self.assertTrue(writes[2].startswith(b"S"))
+        self.assertEqual(writes[3:].count(b"X"), 1)
+        self.assertEqual(writes[3:].count(b"p"), self.names().count("silence"))
+        self.assertTrue(all(w in (b"p", b"X") for w in writes[3:]))
+        return raw
+
+    def test_lost_boot_text_does_not_authorize_restart(self):
         self.board.reset_after = {1: b""}
         self.assertEqual(self.run_soak("--summary-s", "5", duration="100"), 1)
-        self.assertIn("board_reset", self.names())
-        self.assertEqual(len(self.board.trials), 2)
-        self.assertIn(b"soak=0", (self.out / "trial-01" / "rx.bin").read_bytes())
+        self.assertEqual(self.board.resets, 1)
+        self.assert_missing_end()
+
+    def test_drop_only_end_on_same_boot(self):
+        self.board.drop_end = True
+        self.assertEqual(self.run_soak("--summary-s", "5", duration="60"), 1)
+        self.assertEqual(self.board.resets, 0)
+        self.assertIn(b"SOAK_SUM", self.assert_missing_end())
+
+    def early_idle(self):
+        command = self.board.command
+        early = []
+
+        def idle_ping(data):
+            if data == b"p" and self.board.trials:
+                early.append(self.clock.seconds < self.board.end_at)
+                self.board.writes.append(data)
+                self.board.serve((PONG % ("a" * 40, "b" * 64, True, False)).encode("ascii"))
+            else:
+                command(data)
+
+        self.board.command = idle_ping
+        return early
+
+    def test_early_idle_then_delayed_end_preserves_one_trial(self):
+        early = self.early_idle()
+        self.assertEqual(self.run_soak("--summary-s", "5", duration="60"), 0)
+        self.assertTrue(early[0])
+        events = self.events()
+        idle = next(row for row in events if row["event"] == "idle_before_end")
+        self.assertEqual(idle["trial"], self.board.trials[0])
+        self.assertEqual(len(self.board.trials), 1)
+        self.assertNotIn("board_reset", self.names())
+        self.assertEqual(self.run_json()["reason"], "end:duration")
+        writes = self.board.writes
+        self.assertEqual(writes[:2], [b"p", b"c"])
+        self.assertTrue(writes[2].startswith(b"S"))
+        self.assertEqual(writes[3:], [b"p"] * self.names().count("silence"))
+        raw = (self.out / "trial-01" / "rx.bin").read_bytes()
+        self.assertEqual(raw, self.board.sent_bytes)
+        self.assertIn(b"SOAK_END", raw)
 
     def test_trial_count_is_bounded(self):
         reset = b"rst:0x3 (RTC_SW_SYS_RST)\nS2_BENCH ready; x\n"
@@ -523,6 +580,26 @@ class Interruptions(Base):
         rows = self.run_json()["trials"]
         self.assertEqual(rows[0]["verdict"], "incomplete")
         self.assertEqual(self.run_json()["status"], "captured")
+
+    def test_port_loss_then_idle_without_prior_end_refuses_another_start(self):
+        self.board.fail_at = 600
+        open_port = self.backend.open
+
+        def reopen(device, baud):
+            if self.board.trials:
+                self.board.soaking = False
+            return open_port(device, baud)
+
+        self.backend.open = reopen
+        self.assertEqual(self.run_soak(), 1)
+        self.assertEqual(self.run_json()["reason"], "old_soak_did_not_end")
+        self.assertIn("port_lost", self.names())
+        self.assertNotIn("board_reset", self.names())
+        writes = self.board.writes
+        self.assertEqual(writes[:2], [b"p", b"c"])
+        self.assertTrue(writes[2].startswith(b"S"))
+        self.assertEqual(writes[3:], [b"p"])
+        self.assertIn(b"soak=0", (self.out / "trial-02" / "rx.bin").read_bytes())
 
     def test_port_loss_truncates_a_line_and_keeps_every_byte(self):
         self.board.fail_at = 200  # Inside SOAK_BEGIN's text.

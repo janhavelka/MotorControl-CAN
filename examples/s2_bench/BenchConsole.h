@@ -72,7 +72,7 @@ struct BenchHolds {
     /** An identity, raw, PDO or commissioning (D, K, H) record, active or retained, or a mixed-frame
      * run (`f`) active or holding its raw domain. */
     bool records = false;
-    bool soak = false;          ///< A soak runs.
+    bool soak = false;          ///< A soak owns work or final output, including after inactivity.
     bool nmt = false;           ///< An NMT request is retained.
     bool nmtUnreported = false; ///< That request's result line has not been written yet.
     bool capture = false;       ///< A capture blocks owner work (SilentCapture::blocking).
@@ -87,6 +87,8 @@ struct BenchHolds {
 BenchActivity benchActivity(const BenchHolds& holds) noexcept;
 /** @return Refusal for the incoming trial's addressed rows and any interface-wide collector. */
 const char* trialLineRefusal(const BenchHolds& holds) noexcept;
+/** @return Refusal for a complete S line before route setup or shared arena placement. */
+const char* soakLineRefusal(const BenchHolds& holds, bool commissioningPinned) noexcept;
 /** @return Refusal when another dump owns the single UART cursor or there is no terminal. */
 const char* dumpRefusal(const BenchHolds& holds, bool terminal) noexcept;
 /** The checked-startup policy for the bench's own input. While checked startup is engaged

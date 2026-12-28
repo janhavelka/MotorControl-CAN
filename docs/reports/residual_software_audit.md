@@ -16,7 +16,7 @@ have different scopes.
 | [First homing observation](P6.md#07) | Checked S2 refusals, owner setup and reference invalidation. Fixed [boot-up during settlement and contradictory HALT evidence](P6.md#boot-up-and-stop-evidence-review) | Per-method witnessed edges and bounded travel, mode-6 transition and Q14 offset effects |
 | [Combined P6 review](P6.md#09) | Checked 51 indexes, 73 entries and 22 manual keys. Fixed stale input restoration, retained home parameters and stop correlation | [Attended P6 work and P8 exclusions](P6.md#attended-checks-and-p8-exclusions) |
 | [I02](#installed-consumer--i02) | The relocated TWAI fixture now refuses a paired emergency at owner handoff and after a deferred SDK attempt. | [Step 11 host evidence](P8.md#11), guarded integration and P8 application on a live pair |
-| [Soak](#preparation-checks) | [Step 13](#13) fixed the out-of-range dump. Premature trial reuse still reproduces | [Step 14](../prompts/driver/14_settlement.md) owns settlement, reuse and restart evidence |
+| [Soak](#preparation-checks) | [Step 13](#13) fixed the out-of-range dump. [Step 14](#14) fixed premature reuse and the false reset verdict | Loaded UART delivery, owner service gaps and restored fixture state still need observation |
 | [S13](#13) | Verified PDO disposition and per-trial trace accounting with host fakes | Loaded capture and timing remain open |
 | [S15](#bench-grants) | Rechecked the high-grant inventory, bounded mapping and typed identity in [step 13](#13) | Same-boot live map and restoration |
 | [S50 and S51](#03) | Checked probe eligibility and rejected stale presence, faults and return notifications | Replug, independent CAN ordering and probe policy |
@@ -1727,6 +1727,115 @@ merge and release checks. These loads feed
 [step 14](../prompts/driver/14_settlement.md). The subsequent
 [step 11 verification](P8.md#11) cleared the dependency for step 12.
 See [Next ready](../prompts/driver/PROGRESS.md#next-ready) for host order.
+
+## 14
+
+Started from `99aba020` on `main`, equal to the local `origin/main`.
+The intervening step 12 review changed the separate ESP32-S3 example and
+its gates. Its standard Windows package rerun remains open before 28.
+The soak, runner and fixtures matched the step 13 review inputs. The
+traffic and dump evidence in `.build/ac13/review` remains applicable.
+Git could not enumerate the unrelated `.lichuan-candidate-yzxfkyzk`
+directory. AgentCore owns Git writes and the separate review follows.
+
+### Settlement and admission
+
+The fake blocks the final line both before formatting and after the
+formatter fills the retained line buffer. Trial 6 is refused with zero
+frames and trial 5's counters intact. Once the queue accepts the end,
+exactly one `SOAK_END` for 5 precedes the explicitly admitted `SOAK_BEGIN`
+for 6. The same-kind arena lookup still returns the current object. A
+different-kind placement refuses while it is unsettled. Rebuilding the
+object after replacement carries the high-water trial ID and rejects 4 and 5.
+
+The bench shares its complete `S` line and owner-idle checks with the
+console regression. It checks retained records, unread console results,
+pinned commissioning and shared read/owner reservations before route setup
+or arena placement. Releasing results and closing both sessions permits
+the later explicit start. The unsettled soak keeps the ordinary wire gate
+held through output and work settlement. The existing console gates for
+local queries and independent stops remain applicable.
+
+`active()` follows the scheduling and final-output phase. `settled()`
+also requires console queue acceptance, release of the soak's tickets and
+reservations, and restoration of its marker budgets. The idle branch
+keeps servicing owned work. It launches no new read or marker. A terminal
+contributes to the counters once. A rejected typed terminal remains
+retained and blocks reuse. The owner performs its own resync separately.
+
+| Fake finish | Checked evidence |
+| --- | --- |
+| Duration or explicit `X` with a typed read in flight | The one admitted operation finishes its four uploads. Its ticket and reservation are released before the single `settled=1` end. |
+| Finish timeout with the typed ticket still outstanding | Hold owner service while the formatter reaches its deadline. The one end keeps `settled=0`, the marker budget remains overridden, and a new trial is refused without a frame. Restored owner service releases the ticket and reservation, restores the old budget and emits no second end. |
+| Fixture node after a lost `6041` reply | One owner `1000` resync and one explicit `1018` marker. Stopping during the explicit marker waits through its terminal. The result is released and the budget restored, with the failed route still unresolved. |
+| Node 3 stopped during its probe or explicit marker | Both finish-timeout runs emit `settled=0` and retain outstanding work until service resumes. The probe counts one timeout. The owner can still issue its own marker after a late probe terminal. The soak sends no replacement probe or extra marker, releases its reservation and restores the previous budget. |
+
+Queue acceptance permits reuse only when owned work is also settled. It
+does not establish UART delivery. A formatted `settled=0` remains an
+incomplete capture even after the firmware drains late work. The
+`s2_evidence_contract` parser regression checks `soak_not_settled` for
+that bit. The two settlement binaries exercise the same implementation
+at the two- and three-channel capacities.
+
+### Runner captures
+
+The two same-boot cases fail against `99aba020`'s runner. Dropping only
+`SOAK_END` logged `board_reset` even though the fake reset count was zero.
+An early idle reply with time left started trials 2 and 3. See
+`.build/ac14/baseline-runner.log`.
+
+The repaired runner records `idle_before_end`. It preserves raw bytes,
+events and trial identity and uses the existing capture deadline and
+one bounded stop request. A missing end remains `missing_end` after an
+idle reply. A delayed matching end settles the original capture. A parsed
+boot diagnostic still allows bounded restart and leaves the old trial
+incomplete. Port loss remains a separate event. On reconnect, idle alone
+cannot justify another `S`. A running prior soak can take one explicit `X`,
+with its matching settled end required before reuse. The fakes check
+command order and counts and preserve the port-truncated bytes.
+
+### Sources and verification
+
+- MotorControl-RS `be3d5be` was clean. In
+  `examples/common/RtuBusOwner.cpp`, `BusOwner::result` retains a READY
+  terminal until `release` frees that exact slot. The seam is unchanged
+  since the last RS inspection. The soak copies outcome evidence and
+  releases only its own tickets.
+- FieldCore-node `1e46e253` had unrelated restart, persistence and CLI
+  edits. Its `src/devices/rs485_motor/Rs485MotorModule.cpp` ownership seam
+  is unchanged since step 12. `startMotor` refuses retained work and
+  `takeMotorResult` copies it before release. No vendor object, width or
+  timing claim changed in this stage.
+- The configured GCC Release build in `.build/ac11/native-make` ran all
+  ten registered cases together. `soak`, `soak_n3`, both settlement cases,
+  `soak_transcript`, `s2_soak_transcript`, `s2_soak_contract`,
+  `s2_evidence_contract`, `bench_heap` and `bench_console` passed. The Python
+  suites used console CPython 3.12.10 and ran 58 soak and 176 evidence tests.
+  See `.build/ac14/inventory.log`, `native-final-build.log`,
+  `ctest-final.log` and the build's `Testing/Temporary/LastTest.log`.
+- `python scripts/check_firmware.py --target s2 --build-dir
+  .build/ac14/firmware` passed the compile/link gate with ESP-IDF 5.5.5
+  and Xtensa GCC 14.2.0. It verified 43 SDK source hashes, 588 compiler
+  entries and the resolved ESP32-S2 configuration. The final image and its
+  inputs are under `.build/ac14/firmware/20261228T221748296418Z-33664-z6dz_u7f/s2`.
+  Keep the `motorcontrol_can_s2_bench.elf`, matching `.bin` and `.map`,
+  `compile_commands.json` and `sdkconfig` together. The image SHA-256 is
+  `f5f7d1d06bf34d97dd84ae6f6b136d3337b24f25264c5a31ffa1861fa4b87b96`.
+  The local launcher used
+  synchronous ESP-IDF logging, MinGW Makefiles and inherited temporary ACLs
+  after the Windows async pipe and nested Python package-export directory
+  failed. The compile and input checks remained enabled.
+- Repository and CTest inventory, version, generated objects, Lichuan
+  operation inventory, promptset integrity and whitespace checks passed.
+  All 62 promptset fixtures passed with console Python.
+  The focused native build omits unrelated executables, so the complete
+  registration inventory was checked in the configured `.build/p8b-native`
+  tree without running its other tests.
+
+Loaded UART backpressure, host delivery and timing under real traffic
+remain unmeasured. Attended qualification and remote CI are deferred and
+unverified. Exact-commit merge and release requirements remain in force.
+Step 15 is the next eligible host stage. The step 12 blocker is unchanged.
 
 ## Bench grants
 

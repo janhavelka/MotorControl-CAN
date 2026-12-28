@@ -6,6 +6,7 @@
 #include "BenchConsole.h"
 #include "BenchRoute.h"
 #include "HeadlessJob.h"
+#include "Soak.h"
 #include "NodeSupervisor.h"
 #include "SupervisedTransfer.h"
 #include "SupervisorRecovery.h"
@@ -2338,6 +2339,12 @@ void testCommissioningPlacement() {
         std::fprintf(stderr, "%s\n", reply.c_str());
     CHECK(has(reply, "\"result\":\"accepted\"") && has(reply, "\"type\":\"terminal\""));
     CHECK(r->console.commissioningHeld() && !r->console.detachCommissioning() && r->console.commissioningNode() == 1);
+    E::BenchHolds soakHolds;
+    soakHolds.controller = true;
+    soakHolds.console = r->console.holds();
+    const auto heldFrames = r->driver.requests.size();
+    CHECK(std::strcmp(E::soakLineRefusal(soakHolds, r->console.commissioningHeld()), "commissioning") == 0);
+    CHECK(r->driver.requests.size() == heldFrames && r->console.commissioningNode() == 1);
     const size_t operation = reply.find("\"operation_id\":");
     CHECK(operation != std::string::npos);
     const std::string id = reply.substr(operation + 15, reply.find_first_of(",}", operation) - operation - 15);
@@ -2567,7 +2574,14 @@ void testConsolePhaseLeavesOwnerIdle() {
     velocityRig(*r, trial);
     CHECK(r->run(velocityArming(trial)).failure == E::RouteFailure::NONE);
     r->turns(2);
+    E::BenchHolds holds;
+    holds.controller = true;
+    holds.trial = r->route.record();
+    const auto heldFrames = r->driver.requests.size();
+    CHECK(holds.trial && std::strcmp(E::soakLineRefusal(holds, false), "state") == 0);
+    CHECK(r->driver.requests.size() == heldFrames && r->route.record() == holds.trial);
     r->release();
+    holds.trial = nullptr;
     const std::string identity = r->command("@2 read identity", 600);
     CHECK(has(identity, "\"outcome\":\"SUCCESS\""));
     const size_t operation = identity.find("\"operation_id\":");
@@ -2575,15 +2589,33 @@ void testConsolePhaseLeavesOwnerIdle() {
     const std::string id = identity.substr(operation + 15, identity.find_first_of(",}", operation) - operation - 15);
     // While the read is retained the console holds: main.cpp refuses S, J and x with reason console.
     CHECK(r->console.holds());
+    holds.console = r->console.holds();
+    const auto unreadFrames = r->driver.requests.size();
+    CHECK(std::strcmp(E::soakLineRefusal(holds, false), "console") == 0);
+    CHECK(r->driver.requests.size() == unreadFrames);
     CHECK(has(r->command("@3 release " + id, 20), "\"ok\":true") && !r->console.holds());
     // The arming's open sessions still reserve both nodes: the soak's BUSY. `x` closes them.
     CHECK(r->firmware.owner().resources().reservations != 0);
+    holds.console = r->console.holds();
+    CHECK(!E::soakLineRefusal(holds, false));
+    CHECK(!E::Soak::ownerIdle(r->firmware));
+    E::SoakPlan plan;
+    constexpr char request[] = "5,2,20,1,0";
+    CHECK(E::parseSoakCommand(request, sizeof request - 1, plan));
+    E::SoakTwaiTap tap{E::TwaiDriver()};
+    std::unique_ptr<E::Soak> soak(new E::Soak(r->firmware, r->services, tap, E::SoakCallbacks(), "host"));
+    CHECK(soak->begin(plan, r->uart.now) == E::SoakAdmission::BUSY);
+    CHECK(soak->settled() && !soak->lastTrial() && r->driver.requests.size() == unreadFrames);
     uint8_t closed = 0;
     CHECK(!r->route.closeSessions(closed) && closed);
     const MotorControlCANOwner::OwnerResources resources = r->firmware.owner().resources();
     CHECK(!resources.queued && !resources.active && !resources.retained && !resources.reservations &&
           !resources.nmtPending && !resources.nmtRetained);
     CHECK(r->firmware.app().readContext().state == M::ReadState::EMPTY && !r->firmware.evidence().record());
+    CHECK(E::Soak::ownerIdle(r->firmware));
+    CHECK(soak->begin(plan, r->uart.now) == E::SoakAdmission::ACCEPTED && soak->lastTrial() == 5);
+    holds.soak = !soak->settled();
+    CHECK(std::strcmp(E::soakLineRefusal(holds, false), "busy") == 0 && E::benchActivity(holds).wire);
 }
 // Use the original snapshot. Rig::begin would inject new evidence before each arming.
 void runUnprimed(Rig& r, const std::string& line) {

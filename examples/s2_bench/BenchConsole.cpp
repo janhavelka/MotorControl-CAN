@@ -130,6 +130,13 @@ const char* trialLineRefusal(const BenchHolds& h) noexcept {
         return "state";
     return nullptr;
 }
+const char* soakLineRefusal(const BenchHolds& h, bool commissioningPinned) noexcept {
+    if (h.soak)
+        return "busy";
+    if (commissioningPinned)
+        return "commissioning";
+    return trialLineRefusal(h);
+}
 const char* dumpRefusal(const BenchHolds& h, bool terminal) noexcept {
     if (!terminal || h.dumping)
         return "unavailable";

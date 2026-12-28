@@ -342,6 +342,8 @@ class Soak {
          const SoakCallbacks& callbacks, const char* revision, uint32_t lastTrial = 0) noexcept;
     Soak(const Soak&) = delete;            ///< Holds live evidence and borrowed references.
     Soak& operator=(const Soak&) = delete; ///< Holds live evidence and borrowed references.
+    /** @return Whether the bench's shared read and owner resources are free for soak admission. */
+    static bool ownerIdle(FirmwareProbe& firmware) noexcept;
     /** Start one explicit finite soak. Sends nothing during this call.
      * @param plan Copied plan.
      * @param nowUs Monotonic microseconds, at least the owner's last time.
@@ -359,14 +361,13 @@ class Soak {
      * @return False when no soak is running.
      */
     bool requestStop() noexcept;
-    /** @return True from an accepted begin until SOAK_END has been formatted for output. */
+    /** @return True while running or preparing the final output. The bounded final wait can
+     * end before SOAK_END is formatted or accepted by the console queue. */
     bool active() const noexcept { return s_.phase != PHASE_IDLE; }
-    /** @return True when no soak runs, SOAK_END has left through the console output too and no started
-     * operation is still waiting to settle (a stop that timed out can leave one): the object then holds no
-     * admitted work and no line a reader waits for, so its storage may be reused. */
+    /** @return True when idle, all final output has been accepted by the console queue, and
+     * owned tickets, reservations and budget overrides are gone. Queue acceptance does not prove host receipt. */
     bool settled() const noexcept {
-        return s_.phase == PHASE_IDLE && !s_.lineReady && !s_.endPending && !s_.opActive && !s_.releasePending &&
-               !s_.absentActive && !s_.absentMarkerActive;
+        return !active() && !s_.lineReady && !s_.endPending && workSettled();
     }
     /** @return Highest trial identity accepted so far, including one passed at construction. */
     uint32_t lastTrial() const noexcept { return lastTrial_; }
@@ -433,7 +434,7 @@ class Soak {
         uint32_t markerIdentity;
         // The owner's marker budgets before this soak set them (markerMs), restored at the end.
         uint32_t savedResponseUs[SOAK_NODES + 1];
-        bool budgetsSet[SOAK_NODES + 1], budgetsRestored;
+        bool budgetsSet[SOAK_NODES + 1];
         // Prompt 55's absent node: its own reservation, probe and explicit marker.
         SoakAbsentStats absent;
         MotorControlCANOwner::SequenceId absentSequence;
@@ -477,7 +478,10 @@ class Soak {
     bool absentPlanned() const noexcept;
     void serviceAbsent(uint64_t nowUs) noexcept;
     void restoreBudgets(uint64_t nowUs) noexcept;
-    void serviceMarkers(uint64_t nowUs) noexcept;
+    void serviceMarkers() noexcept;
+    bool requestsSettled() const noexcept;
+    bool workSettled() const noexcept;
+    void settleWork(uint64_t nowUs) noexcept;
     void countRepair(const MotorControlCANOwner::Diagnostic& diagnostic) noexcept;
     void anomaly(unsigned kind, unsigned scope, uint32_t a, uint32_t b, uint64_t nowUs) noexcept;
     void push(uint8_t type, unsigned node, unsigned signal, bool flag, uint32_t a, uint32_t b,

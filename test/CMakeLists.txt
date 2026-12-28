@@ -306,8 +306,9 @@ if(s2_bench_fixture)
     target_link_libraries(soak_test PRIVATE MotorControlCANFirmwareProbe)
     strict_test(soak_test)
     add_test(NAME soak COMMAND soak_test)
+    add_test(NAME soak_settlement COMMAND soak_test --settlement)
     add_test(NAME soak_transcript COMMAND soak_test --transcript "${CMAKE_CURRENT_BINARY_DIR}/soak_transcript.bin")
-    set_tests_properties(soak soak_transcript PROPERTIES TIMEOUT 30)
+    set_tests_properties(soak soak_settlement soak_transcript PROPERTIES TIMEOUT 30)
     # Prompt 63 item 6's mixed-frame run (examples/s2_bench/MixedFrames.h): both fixture routes.
     add_executable(mixed_frames_test mixed_frames_test.cpp)
     target_sources(mixed_frames_test PRIVATE ../examples/s2_bench/MixedFrames.cpp ../examples/s2_bench/Soak.cpp)
@@ -379,7 +380,8 @@ if(s2_bench_fixture)
     # The shared console on the bench image beside its routes: input mux, exclusion and console reads.
     add_executable(bench_console_test bench_console_test.cpp)
     target_sources(bench_console_test PRIVATE ../examples/s2_bench/BenchConsole.cpp
-                   ../examples/s2_bench/BenchRoute.cpp ../examples/s2_bench/BenchRouteNmt.cpp)
+                   ../examples/s2_bench/BenchRoute.cpp ../examples/s2_bench/BenchRouteNmt.cpp
+                   ../examples/s2_bench/Soak.cpp)
     target_include_directories(bench_console_test PRIVATE ../examples/s2_bench)
     target_link_libraries(bench_console_test PRIVATE MotorControlCANFirmwareProbe)
     strict_test(bench_console_test)
@@ -999,7 +1001,8 @@ if(s2_bench_fixture AND NOT MOTORCONTROLCAN_SDO_CHANNELS STREQUAL "3")
     target_link_libraries(soak_n3_test PRIVATE capacity_application_n3)
     strict_test(soak_n3_test)
     add_test(NAME soak_n3 COMMAND soak_n3_test)
-    set_tests_properties(soak_n3 PROPERTIES TIMEOUT 60)
+    add_test(NAME soak_n3_settlement COMMAND soak_n3_test --settlement)
+    set_tests_properties(soak_n3 soak_n3_settlement PROPERTIES TIMEOUT 60)
 endif()
 # A unit compiled with the header defaults must not link against the eight-channel adapters. Both
 # targets stay out of the default build; the test builds them and requires the link to fail on the tag.

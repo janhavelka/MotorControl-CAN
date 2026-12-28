@@ -392,11 +392,19 @@ Soak::Soak(FirmwareProbe& firmware, C::SdoClient& services, SoakTwaiTap& tap,
     std::memset(static_cast<void*>(&s_), 0, sizeof s_);
 }
 
+bool Soak::ownerIdle(FirmwareProbe& firmware) noexcept {
+    if (firmware.app().readContext().state != M::ReadState::EMPTY || firmware.evidence().record())
+        return false;
+    const OwnerResources resources = firmware.owner().resources();
+    return !resources.queued && !resources.active && !resources.retained && !resources.reservations &&
+           !resources.nmtPending && !resources.nmtRetained;
+}
+
 SoakAdmission Soak::begin(const SoakPlan& plan, uint64_t now) noexcept {
+    if (!settled())
+        return SoakAdmission::BUSY;
     if (plan.backgroundPdo)
         return SoakAdmission::BACKGROUND_PDO_UNSUPPORTED;
-    if (active())
-        return SoakAdmission::BUSY;
     if (!plan.trial || plan.trial <= lastTrial_ || !plan.durationS || plan.durationS > 172800 ||
         plan.intervalMs < 20 || plan.intervalMs > 60000 || !plan.summaryS || plan.summaryS > 3600 ||
         (plan.responseUs && (plan.responseUs < 100 || plan.responseUs > 250000)) || !(plan.nodes & 3) ||
@@ -412,11 +420,7 @@ SoakAdmission Soak::begin(const SoakPlan& plan, uint64_t now) noexcept {
                              unsigned(CanBusOwner::PRODUCERS) <= 4u || !services_.channel(uint8_t(SOAK_NODES)) ||
                              !services_.node(uint8_t(SOAK_NODES))))
         return SoakAdmission::INVALID;
-    if (firmware_.app().readContext().state != M::ReadState::EMPTY || firmware_.evidence().record())
-        return SoakAdmission::BUSY;
-    const OwnerResources resources = firmware_.owner().resources();
-    if (resources.queued || resources.active || resources.retained || resources.reservations ||
-        resources.nmtPending || resources.nmtRetained)
+    if (!ownerIdle(firmware_))
         return SoakAdmission::BUSY;
     uint32_t responseUs[SOAK_NODES + 1] = {};
     for (unsigned slot = 0; slot <= SOAK_NODES; ++slot) {
@@ -877,8 +881,10 @@ void Soak::serviceAbsent(uint64_t now) noexcept {
     if (s_.absentActive) {
         if (const Completion* done = owner.result(s_.absentRequest)) {
             const C::SdoOutcome outcome = done->service.outcome;
-            add(outcome == C::SdoOutcome::SUCCESS ? a.answered : outcome == C::SdoOutcome::TIMEOUT ? a.timeouts : a.other);
-            s_.absentActive = !owner.release(s_.absentRequest);
+            if (owner.release(s_.absentRequest)) {
+                add(outcome == C::SdoOutcome::SUCCESS ? a.answered : outcome == C::SdoOutcome::TIMEOUT ? a.timeouts : a.other);
+                s_.absentActive = false;
+            }
         }
         return;
     }
@@ -887,7 +893,7 @@ void Soak::serviceAbsent(uint64_t now) noexcept {
             s_.absentMarkerActive = !owner.release(s_.absentMarker);
         return;
     }
-    if (s_.phase != PHASE_RUNNING || now < s_.absentNextUs)
+    if (s_.phase != PHASE_RUNNING || s_.stopRequested || now >= s_.endUs || now < s_.absentNextUs)
         return;
     s_.absentNextUs = now + uint64_t(SOAK_ABSENT_INTERVAL_MS) * 1000u;
     const C::SdoChannel* channel = services_.channel(slot);
@@ -895,10 +901,8 @@ void Soak::serviceAbsent(uint64_t now) noexcept {
     if (!channel || !node || owner.resources().inhibited || !owner.localTxRetired(slot))
         return;
     if (services_.unresolved(slot)) {
-        if (s_.absentReserved && !owner.sequence(s_.absentSequence)) {
-            owner.releaseSequence(s_.absentSequence);
+        if (s_.absentReserved && !owner.sequence(s_.absentSequence) && owner.releaseSequence(s_.absentSequence))
             s_.absentReserved = false;
-        }
         Health health;
         MotorControlCANOwner::SdoReuse reuse;
         if (owner.health(channel->binding, health) && !health.resyncPending && !health.reuseStopped &&
@@ -936,7 +940,9 @@ void Soak::serviceAbsent(uint64_t now) noexcept {
     }
     s_.absentMarkerTried = false;
     if (s_.absentReserved && !owner.sequence(s_.absentSequence)) {
-        owner.releaseSequence(s_.absentSequence); // Invalidated (boot-up, reopening): a new one follows.
+        // Invalidated (boot-up, reopening): retire the old reservation before taking another.
+        if (!owner.releaseSequence(s_.absentSequence))
+            return;
         s_.absentReserved = false;
     }
     if (!s_.absentReserved) {
@@ -972,34 +978,49 @@ void Soak::serviceAbsent(uint64_t now) noexcept {
 }
 
 void Soak::restoreBudgets(uint64_t now) noexcept {
-    if (s_.budgetsRestored)
-        return;
-    s_.budgetsRestored = true;
     for (unsigned slot = 0; slot <= SOAK_NODES && slot < C::SdoClient::CHANNELS; ++slot) {
         const C::SdoChannel* channel = services_.channel(uint8_t(slot));
         MotorControlCANOwner::SdoReuse reuse;
         if (!s_.budgetsSet[slot] || !channel || !firmware_.owner().sdoReuse(channel->binding, reuse))
             continue;
         reuse.markerResponseTimeoutUs = s_.savedResponseUs[slot];
-        firmware_.owner().setSdoReuse(channel->binding, reuse, now);
+        if (firmware_.owner().setSdoReuse(channel->binding, reuse, now))
+            s_.budgetsSet[slot] = false;
     }
-    if (s_.absentReserved && !s_.absentActive && firmware_.owner().releaseSequence(s_.absentSequence))
-        s_.absentReserved = false;
 }
 
-void Soak::serviceMarkers(uint64_t now) noexcept {
-    (void)now;
+void Soak::serviceMarkers() noexcept {
     for (unsigned slot = 0; slot < SOAK_NODES; ++slot) {
         if (!s_.markerActive[slot])
             continue;
         const Completion* done = firmware_.owner().result(s_.marker[slot]);
         if (!done)
             continue;
-        if (done->service.outcome == C::SdoOutcome::SUCCESS)
-            add(s_.nodes[slot].explicitOk);
-        if (firmware_.owner().release(s_.marker[slot]))
+        const bool succeeded = done->service.outcome == C::SdoOutcome::SUCCESS;
+        if (firmware_.owner().release(s_.marker[slot])) {
+            if (succeeded)
+                add(s_.nodes[slot].explicitOk);
             s_.markerActive[slot] = false;
+        }
     }
+}
+
+bool Soak::requestsSettled() const noexcept {
+    return !s_.opActive && !s_.releasePending && !s_.markerActive[0] && !s_.markerActive[1] &&
+           !s_.absentActive && !s_.absentMarkerActive;
+}
+
+bool Soak::workSettled() const noexcept {
+    return requestsSettled() && !s_.absentReserved && !s_.budgetsSet[0] &&
+           !s_.budgetsSet[1] && !s_.budgetsSet[2];
+}
+
+void Soak::settleWork(uint64_t now) noexcept {
+    if (!requestsSettled())
+        return;
+    if (s_.absentReserved && firmware_.owner().releaseSequence(s_.absentSequence))
+        s_.absentReserved = false;
+    restoreBudgets(now);
 }
 
 bool Soak::stopIfUnusable(unsigned slot, uint64_t now) noexcept {
@@ -1197,10 +1218,13 @@ void Soak::advance(uint64_t now) noexcept {
             recordStep(*done, now);
             if (!app.advanceRead(now)) {
                 anomaly(KIND_INTERNAL, s_.opSlot + 1, uint32_t(done->service.transfer.operation), 0, now);
-                s_.opActive = false; // The terminal stays retained; nothing replays it.
+                s_.opActive = false;
+                s_.releasePending = true; // Keep a rejected terminal fenced. Nothing replays it.
                 s_.end = SoakEnd::INTERNAL;
-                s_.phase = PHASE_FINISHING;
-                s_.finishUs = now;
+                if (s_.phase == PHASE_RUNNING) {
+                    s_.phase = PHASE_FINISHING;
+                    s_.finishUs = now;
+                }
                 return;
             }
         }
@@ -1323,12 +1347,13 @@ void Soak::advanceDump(uint64_t now) noexcept {
 }
 
 void Soak::finishPhases(uint64_t now) noexcept {
+    if (s_.phase != PHASE_RUNNING)
+        settleWork(now);
     if (s_.phase == PHASE_FINISHING) {
         // A started operation settles; none is cancelled for the sake of stopping or the log.
         const bool timedOut = now - s_.finishUs >= FINISH_TIMEOUT_US;
-        if ((s_.opActive || s_.releasePending || s_.absentActive || s_.absentMarkerActive) && !timedOut)
+        if (!workSettled() && !timedOut)
             return;
-        restoreBudgets(now);
         s_.summaryPending = true;
         s_.summaryCursor = 0;
         s_.phase = PHASE_FINAL;
@@ -1340,8 +1365,8 @@ void Soak::finishPhases(uint64_t now) noexcept {
         if (flushed || now - s_.finishUs >= FINAL_TIMEOUT_US)
             s_.endPending = true;
     }
-    // A console that stays stalled cannot keep the bench refusing commands. Whatever is
-    // waiting, SOAK_END last, still prints if the console returns.
+    // Report inactivity after the bounded wait. The arena and wire-work fence stay held
+    // until the final line is queued and owned work settles.
     if (s_.phase == PHASE_FINAL && now - s_.finishUs >= FINAL_TIMEOUT_US * 2) {
         s_.endPending = true;
         s_.phase = PHASE_IDLE;
@@ -1680,7 +1705,7 @@ bool Soak::formatNext(uint64_t now) noexcept {
                    static_cast<unsigned long>(s_.plan.trial), reasons[unsigned(s_.end)],
                    static_cast<unsigned long long>(now - s_.startUs),
                    static_cast<unsigned long>(s_.pressure.lines),
-                   unsigned(!s_.opActive && !s_.releasePending));
+                   unsigned(workSettled()));
     }
     return false;
 }
@@ -1707,7 +1732,15 @@ void Soak::pump(uint64_t now) noexcept {
 }
 
 void Soak::service(uint64_t now, bool holdOutput) noexcept {
+    if (now < s_.lastServiceUs || now < firmware_.owner().lastTimeUs())
+        return;
     if (s_.phase == PHASE_IDLE) {
+        if (!workSettled()) {
+            advance(now);
+            serviceMarkers();
+            serviceAbsent(now);
+            settleWork(now);
+        }
         // SOAK_END may still be waiting for room: it is the last line of the record.
         if (s_.endPending && now >= s_.lastServiceUs)
             advanceDump(now);
@@ -1715,8 +1748,6 @@ void Soak::service(uint64_t now, bool holdOutput) noexcept {
             pump(now);
         return;
     }
-    if (now < s_.lastServiceUs || now < firmware_.owner().lastTimeUs())
-        return;
     const uint64_t gap = now - s_.lastServiceUs;
     highWater(s_.pressure.gapMaxUs, gap);
     highWater(s_.pressure.gapWindowUs, gap);
@@ -1727,7 +1758,7 @@ void Soak::service(uint64_t now, bool holdOutput) noexcept {
     trackInterface(now);
     trackNodes(now);
     advance(now);
-    serviceMarkers(now);
+    serviceMarkers();
     serviceAbsent(now);
     advanceDump(now);
     schedule(now);

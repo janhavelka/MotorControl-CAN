@@ -788,6 +788,12 @@ trial's `host_keepalives`. It exists to test whether console loss after a long q
 the idle link (see the [soak report](reports/2026-11-03_overnight_soak.md)). It is off by default
 and sends nothing else.
 
+After a trial starts, an idle `PONG` is logged while the runner waits for
+its end or a boot diagnostic. The finite capture deadline and one stop
+request still apply. Lost `SOAK_END` leaves the trial incomplete. After a
+port loss the runner requires the prior trial's settled end or boot evidence
+before it admits a replacement trial. See the [S2 host verification](reports/residual_software_audit.md#14).
+
 **Read set.** Each object has `read_disposition: accepted_not_qualified` in
 [the ledger](reference/lichuan_objects.json). DEC-1 in the
 [November audit](audit/PROMPTSET_AUDIT.md) lists them as accepted with polling
@@ -821,7 +827,7 @@ two short runs.
 
 | Line | Meaning |
 | --- | --- |
-| `SOAK_BEGIN`, `SOAK_END` | Trial, plan, budgets, resources; reason, `lines`, and whether the last read settled |
+| `SOAK_BEGIN`, `SOAK_END` | Trial, plan, budgets, resources; reason, `lines`, and whether owned work had settled at formatting |
 | `SOAK_TR` | One change, or `first=1` for a first observation: `sig`, old and new raw value, `t`, `ne`, `ce` |
 | `SOAK_EMCY`, `SOAK_BOOT` | Raw bytes in wire order, node and network disposition |
 | `SOAK_OP` | A failed operation. `local=0`: owner terminal with object, step, outcome, abort, `reason`, `stages`. `local=1`: no terminal, with the read outcome |

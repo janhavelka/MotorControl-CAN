@@ -4,6 +4,7 @@
 // physical claim. The driver refuses anything but an upload of an accepted object, so every
 // scenario here also checks that the soak sends nothing else.
 #include "Soak.h"
+#include "BenchHeap.h"
 #include "SupervisedTransfer.h"
 #include <MotorControlCAN/profiles/lichuan_c/Pdo.h>
 #include <cstdio>
@@ -645,20 +646,7 @@ void testShortResponseReachesTheWire() {
 // out (cleanup abort), the owner's one marker inherits no short budget (markerMs sets it) and times out
 // too, the soak's one explicit marker per quarantine times out as well, and the route is then held
 // unresolved: no probe is resent. Nodes 1 and 2 keep their alternation and rate meanwhile.
-void testAbsentNode() {
-    std::unique_ptr<Rig> rig(new Rig);
-    E::SoakPlan p = plan(1, 6);
-    p.nodes = 7;
-    p.markerMs = 100;
-    if (C::SdoClient::CHANNELS <= 2) {
-        CHECK(rig->soak.begin(p, rig->console.now) == E::SoakAdmission::INVALID);
-        CHECK(!rig->soak.active());
-        rig->turns(50);
-        CHECK(rig->driver.sent.empty() && rig->console.output.empty());
-        return;
-    }
-    E::SoakPlan unconfigured = p; // Without node 3's route the plan is refused as well.
-    CHECK(rig->soak.begin(unconfigured, rig->console.now) == E::SoakAdmission::INVALID);
+void configureAbsent(Rig& rig) {
     C::SdoChannel channel;
     channel.binding.logicalAxisId = 3;
     channel.binding.endpoint.profile = 1;
@@ -666,13 +654,27 @@ void testAbsentNode() {
     channel.binding.bindingGeneration = channel.binding.configurationGeneration = 1;
     channel.clientToServerId = 0x603;
     channel.serverToClientId = 0x583;
-    CHECK(rig->services.configure(2, channel, false, true));
+    CHECK(rig.services.configure(2, channel, false, true));
     C::NetworkRoute route;
     route.binding = channel.binding;
     route.generation = 1;
     route.heartbeatId = 0x703;
     route.emcyId = 0x83;
-    CHECK(rig->services.configureNetwork(2, route, C::NetworkObserver(), rig->console.now));
+    CHECK(rig.services.configureNetwork(2, route, C::NetworkObserver(), rig.console.now));
+}
+void testAbsentNode() {
+    std::unique_ptr<Rig> rig(new Rig);
+    E::SoakPlan p = plan(1, 6);
+    p.nodes = 7;
+    p.markerMs = 100;
+    CHECK(rig->soak.begin(p, rig->console.now) == E::SoakAdmission::INVALID);
+    if (C::SdoClient::CHANNELS <= 2) {
+        CHECK(!rig->soak.active());
+        rig->turns(50);
+        CHECK(rig->driver.sent.empty() && rig->console.output.empty());
+        return;
+    }
+    configureAbsent(*rig);
     CHECK(rig->soak.begin(p, rig->console.now) == E::SoakAdmission::ACCEPTED);
     rig->turns(5000);
     const E::SoakAbsentStats& a = rig->soak.absentStats();
@@ -1155,27 +1157,184 @@ void testDurationAndTrialIdentity() {
 // S29: the S2 bench keeps its soak in the shared record arena. Another record may replace it only once the soak
 // is settled, and a soak rebuilt there still refuses the boot's earlier trial identities.
 void testSettledAndRebuiltTrialIdentity() {
+    for (bool holdFormatting : {false, true}) {
+        std::unique_ptr<Rig> rig(new Rig);
+        CHECK(rig->soak.begin(plan(5, 2), rig->console.now) == E::SoakAdmission::ACCEPTED);
+        if (holdFormatting) {
+            rig->turns(20000, true);
+        } else {
+            // Drain complete summaries without another soak turn after the
+            // last row. Fill the queue before the next pump formats SOAK_END.
+            for (unsigned i = 0; i < 4000 && rig->count("SOAK_ABORT ") < 2; ++i) {
+                rig->turns(1);
+                while (rig->firmware.platform().drainOutput()) {}
+            }
+            CHECK(rig->count("SOAK_ABORT ") == 2 && rig->soak.active());
+            uint8_t full[E::ProbePlatform::OUTPUT_CAPACITY] = {};
+            CHECK(rig->firmware.platform().writeOutput(full, sizeof full));
+            rig->console.blocked = true;
+            rig->turns(1);
+            CHECK(rig->soak.pressure().blockedTurns > 0);
+        }
+        CHECK(!rig->soak.active() && !rig->soak.settled() && !rig->has("SOAK_END"));
+        const auto frames = rig->driver.requests.size();
+        const auto lines = rig->soak.pressure().lines;
+        const auto operations = rig->soak.nodeStats(1).operations;
+        CHECK(rig->soak.begin(plan(6), rig->console.now) == E::SoakAdmission::BUSY);
+        CHECK(rig->soak.lastTrial() == 5 && rig->soak.pressure().lines == lines &&
+              rig->soak.nodeStats(1).operations == operations && rig->driver.requests.size() == frames);
+        rig->console.blocked = false;
+        rig->turns(2000);
+        CHECK(rig->soak.settled() && rig->count("SOAK_END ") == 1 && rig->has(" trial=5 reason=duration"));
+        CHECK(rig->driver.requests.size() == frames);
+        CHECK(rig->soak.begin(plan(6), rig->console.now) == E::SoakAdmission::ACCEPTED);
+        rig->turns(100);
+        CHECK(rig->console.output.find(" trial=5 reason=duration") < rig->console.output.find(" trial=6 dur="));
+    }
     std::unique_ptr<Rig> rig(new Rig);
-    CHECK(rig->soak.settled() && rig->soak.lastTrial() == 0);
-    E::SoakPlan shortPlan = plan(5, 2);
-    shortPlan.summaryS = 1;
-    CHECK(rig->soak.begin(shortPlan, rig->console.now) == E::SoakAdmission::ACCEPTED);
-    CHECK(rig->soak.active() && !rig->soak.settled() && rig->soak.lastTrial() == 5);
-    rig->console.blocked = true; // SOAK_END cannot leave.
-    rig->turns(20000);
-    CHECK(!rig->soak.active() && !rig->soak.settled() && !rig->has("SOAK_END"));
-    rig->console.blocked = false;
-    rig->turns(2000);
-    CHECK(rig->has("SOAK_END") && rig->soak.settled());
-    std::unique_ptr<E::Soak> rebuilt(new E::Soak(rig->firmware, rig->services, rig->tap, rig->soakCallbacks(),
-                                                 "0123456789012345678901234567890123456789",
-                                                 rig->soak.lastTrial()));
-    CHECK(rebuilt->settled() && rebuilt->lastTrial() == 5);
+    struct Storage { alignas(E::Soak) unsigned char memory[sizeof(E::Soak)]; };
+    std::unique_ptr<Storage> storage(new Storage);
+    E::BenchArena arena;
+    arena.adopt(storage->memory, sizeof storage->memory);
+    auto place = [&](bool idle, uint32_t last) {
+        return arena.acquire<E::Soak>(1, idle, rig->firmware, rig->services, rig->tap, rig->soakCallbacks(),
+                                     "0123456789012345678901234567890123456789", last);
+    };
+    auto* occupant = place(true, 0);
+    CHECK(occupant && occupant->begin(plan(5, 1), rig->console.now) == E::SoakAdmission::ACCEPTED);
+    // Same-kind acquire returns its existing occupant, even during a hold.
+    CHECK(place(false, 0) == occupant && occupant->begin(plan(6), rig->console.now) == E::SoakAdmission::BUSY);
+    rig->console.now += 1000000;
+    occupant->service(rig->console.now, true);
+    rig->console.now += 11000000;
+    occupant->service(rig->console.now, true);
+    CHECK(!occupant->active() && !occupant->settled());
+    CHECK(!arena.acquire<int>(2, occupant->settled(), 42) && arena.get<E::Soak>(1) == occupant);
+    for (unsigned i = 0; i < 1000 && !occupant->settled(); ++i) {
+        occupant->service(++rig->console.now);
+        rig->firmware.platform().drainOutput();
+    }
+    CHECK(occupant->settled() && rig->driver.requests.empty());
+    const uint32_t last = occupant->lastTrial();
+    CHECK(arena.acquire<int>(2, occupant->settled(), 42));
+    auto* rebuilt = place(true, last);
+    CHECK(rebuilt && rebuilt->settled() && rebuilt->lastTrial() == 5);
     CHECK(rebuilt->begin(plan(5), rig->console.now) == E::SoakAdmission::INVALID);
     CHECK(rebuilt->begin(plan(4), rig->console.now) == E::SoakAdmission::INVALID);
     CHECK(rebuilt->begin(plan(6), rig->console.now) == E::SoakAdmission::ACCEPTED);
     CHECK(!rebuilt->settled() && rebuilt->lastTrial() == 6);
     CHECK(rebuilt->requestStop());
+    // The test leaves this new trial unserviced and therefore owns no request.
+    CHECK(arena.clear(true));
+}
+
+uint32_t markerBudget(Rig& rig, unsigned slot) {
+    O::SdoReuse reuse;
+    CHECK(rig.firmware.owner().sdoReuse(rig.services.channel(uint8_t(slot))->binding, reuse));
+    return reuse.markerResponseTimeoutUs;
+}
+
+void finishWithoutOwner(Rig& rig) {
+    CHECK(rig.soak.requestStop());
+    rig.soak.service(++rig.console.now, true);
+    rig.console.now += 10000000;
+    for (unsigned i = 0; i < 1000; ++i) {
+        rig.soak.service(++rig.console.now);
+        rig.firmware.platform().drainOutput();
+    }
+    CHECK(!rig.soak.active() && !rig.soak.settled());
+    CHECK(rig.count("SOAK_END ") == 1 && rig.has(" settled=0\n"));
+    CHECK(rig.soak.begin(plan(6), rig.console.now) == E::SoakAdmission::BUSY);
+}
+
+void testFinishWithOwnedWork() {
+    for (bool duration : {false, true}) {
+        std::unique_ptr<Rig> rig(new Rig);
+        E::SoakPlan p = plan(5, 1, duration ? 998 : 20);
+        CHECK(rig->soak.begin(p, rig->console.now) == E::SoakAdmission::ACCEPTED);
+        rig->turns(duration ? 999 : 21);
+        const auto ticket = rig->firmware.app().pendingRequest();
+        CHECK(ticket.owner && rig->firmware.owner().resources().reservations == 1);
+        if (!duration)
+            CHECK(rig->soak.requestStop());
+        rig->turns(2000);
+        CHECK(rig->soak.settled() && rig->count("SOAK_END ") == 1 && rig->has(" settled=1\n"));
+        CHECK(rig->soak.ended() == (duration ? E::SoakEnd::DURATION : E::SoakEnd::STOPPED));
+        CHECK(!rig->firmware.owner().result(ticket) && !rig->firmware.owner().resources().reservations);
+        CHECK(rig->soak.nodeStats(1).operations == 1 && rig->driver.sent.size() == 4);
+    }
+    // Freeze owner service after a request has a ticket, but let final
+    // output run. Resume owner service only after the unsettled end is queued.
+    {
+        std::unique_ptr<Rig> rig(new Rig);
+        E::SoakPlan p = plan(5);
+        p.markerMs = 100;
+        const auto budget = markerBudget(*rig, 0);
+        CHECK(rig->soak.begin(p, rig->console.now) == E::SoakAdmission::ACCEPTED);
+        rig->turns(21);
+        const auto ticket = rig->firmware.app().pendingRequest();
+        CHECK(ticket.owner);
+        const auto frames = rig->driver.requests.size();
+        finishWithoutOwner(*rig);
+        CHECK(rig->driver.requests.size() == frames && markerBudget(*rig, 0) == 100000);
+        rig->turns(3000);
+        CHECK(rig->soak.settled() && rig->count("SOAK_END ") == 1);
+        CHECK(!rig->firmware.owner().result(ticket) && !rig->firmware.owner().resources().retained &&
+              !rig->firmware.owner().resources().reservations && markerBudget(*rig, 0) == budget);
+        CHECK(rig->soak.nodeStats(1).operations == 1 && rig->soak.nodeStats(1).steps == 1);
+    }
+    {
+        std::unique_ptr<Rig> rig(new Rig);
+        E::SoakPlan p = plan(5);
+        p.nodes = 1;
+        p.responseUs = 20000;
+        p.markerMs = 100;
+        const auto budget = markerBudget(*rig, 0);
+        rig->driver.silent[0] = true;
+        CHECK(rig->soak.begin(p, rig->console.now) == E::SoakAdmission::ACCEPTED);
+        for (unsigned i = 0; i < 2000 && !rig->soak.nodeStats(1).explicitMarkers; ++i)
+            rig->turns(1);
+        CHECK(rig->soak.nodeStats(1).autoMarkers == 1 && rig->soak.nodeStats(1).explicitMarkers == 1);
+        CHECK(rig->soak.requestStop());
+        rig->turns(1, true);
+        CHECK(rig->soak.active() && !rig->soak.settled() && markerBudget(*rig, 0) == 100000);
+        rig->turns(2000);
+        CHECK(rig->soak.settled() && rig->has(" settled=1\n") && rig->services.unresolved(0));
+        CHECK(!rig->firmware.owner().resources().retained && !rig->firmware.owner().resources().reservations &&
+              markerBudget(*rig, 0) == budget);
+        CHECK(rig->driver.sent.size() == 3 && rig->driver.sent[0].index == 0x6041 &&
+              rig->driver.sent[1].index == 0x1000 && rig->driver.sent[2].index == 0x1018);
+    }
+    if (C::SdoClient::CHANNELS <= 2)
+        return;
+    for (bool stopAtMarker : {false, true}) {
+        std::unique_ptr<Rig> rig(new Rig);
+        configureAbsent(*rig);
+        E::SoakPlan p = plan(5, 6, 60000);
+        p.nodes = 5;
+        p.responseUs = 20000;
+        p.markerMs = 100;
+        const auto budget = markerBudget(*rig, 2);
+        CHECK(rig->soak.begin(p, rig->console.now) == E::SoakAdmission::ACCEPTED);
+        for (unsigned i = 0; i < 3000 && !(stopAtMarker ? rig->soak.absentStats().explicitMarkers
+                                                       : rig->soak.absentStats().probes); ++i)
+            rig->turns(1);
+        CHECK(rig->soak.absentStats().probes == 1 &&
+              rig->soak.absentStats().explicitMarkers == unsigned(stopAtMarker));
+        if (stopAtMarker)
+            CHECK(rig->driver.sent.size() == 3 && rig->driver.sent[1].index == 0x1018 &&
+                  rig->driver.sent[2].index == 0x1018);
+        else
+            CHECK(rig->driver.sent.size() == 1 && rig->firmware.owner().resources().reservations == 1);
+        finishWithoutOwner(*rig);
+        CHECK(markerBudget(*rig, 2) == 100000);
+        rig->turns(3000);
+        CHECK(rig->soak.settled() && rig->count("SOAK_END ") == 1 && rig->services.unresolved(2));
+        CHECK(!rig->firmware.owner().resources().retained && !rig->firmware.owner().resources().reservations &&
+              markerBudget(*rig, 2) == budget && rig->soak.absentStats().probes == 1 &&
+              rig->soak.absentStats().timeouts == 1);
+        CHECK(rig->driver.sent.size() == (stopAtMarker ? 3u : 2u)); // The owner retains its independent resync.
+    }
 }
 void testRefusalsLeaveNothing() {
     std::unique_ptr<Rig> rig(new Rig);
@@ -1383,6 +1542,12 @@ static void testProbeDropPassesOtherTraffic() {
 }
 
 int main(int argc, char** argv) {
+    if (argc == 2 && std::strcmp(argv[1], "--settlement") == 0) {
+        testSettledAndRebuiltTrialIdentity();
+        testFinishWithOwnedWork();
+        std::printf("Soak settlement passed (%u checks)\n", checks);
+        return 0;
+    }
     if (argc == 3 && std::strcmp(argv[1], "--transcript") == 0) {
         writeTranscript(argv[2]);
         return 0;

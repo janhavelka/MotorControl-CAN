@@ -192,6 +192,11 @@ class Run:
             stream.close()
 
 
+def boot_diagnostic(record):
+    return record.status == "parsed" and record.role == "boot" and (
+        record.kind == "BOOT_READY" or record.raw.startswith(("ESP-ROM:", "rst:0x")))
+
+
 class Trial:
     """One firmware soak and its directory. Nothing here interprets bytes before storing them."""
 
@@ -213,6 +218,7 @@ class Trial:
         self.parse_notes = 0
         self.synced = run.clock.monotonic()
         self.boot_after_begin = None
+        self.idle_before_end = False
         self.waiting_high = 0
         self.keepalives = 0
         self.last_data = run.clock.monotonic()
@@ -278,11 +284,11 @@ class Trial:
         if record.kind == "SOAK_END" or (record.kind == "SOAK_ABORT" and record.values["node"] == 2):
             run.note(run.summary, self.number, self.digest())
         if self.checker.began is not None and self.checker.ended is None and self.boot_after_begin is None:
-            if record.role == "boot":
+            if boot_diagnostic(record):
                 self.boot_after_begin = record.raw
-            elif record.kind == "PONG" and record.values.get("soak") == 0:
-                # The firmware says no soak is running: it restarted and the boot text was lost.
-                self.boot_after_begin = record.raw
+            elif record.kind == "PONG" and record.values.get("soak") == 0 and not self.idle_before_end:
+                self.idle_before_end = True
+                run.event("idle_before_end", trial=self.identity, line=record.raw, bytes=self.offset)
         # Bounded: a night of records must not grow this list; the file holds them all.
         if len(self.lines) > 256:
             del self.lines[:128]
@@ -380,13 +386,27 @@ def start_soak(trial, args):
     run.event("ping", trial=trial.identity, base=pong.values["base"], elf=pong.values["elf"],
               active=pong.values["active"], running=pong.values["running"], soak=pong.values.get("soak"))
     trial.meta["image"] = {key: pong.values[key] for key in ("base", "elf", "sdk", "target")}
+    # A previous port failure can have lost the end even when the same
+    # firmware is now idle. Require positive evidence before another S.
+    prior = next((old for old in reversed(run.trials[:-1]) if "tx_hex" in old.meta), None)
+    unresolved = prior is not None and prior.meta.get("reason") != "board_reset"
     if pong.values.get("soak"):
         # The port dropped under a soak that kept running. Its record ends here, and it stays a
         # separate trial rather than being continued under a new name.
         run.event("soak_still_running", trial=trial.identity)
         trial.send(b"X")
-        if trial.wait({"SOAK_END"}, STOP_WAIT_S) is None:
-            return "old_soak_did_not_end"
+    if unresolved or pong.values.get("soak"):
+        until = clock.monotonic() + min(STOP_WAIT_S, max(0, run.remaining_s()))
+        while True:
+            if any(record.status == "parsed" and record.kind == "SOAK_END" and record.values["settled"] and
+                   (not unresolved or record.values["trial"] == prior.identity) for record in trial.lines):
+                break
+            # A boot during disconnection also ends the prior firmware instance.
+            if unresolved and not pong.values.get("soak") and any(map(boot_diagnostic, trial.lines)):
+                break
+            if clock.monotonic() >= until:
+                return "old_soak_did_not_end"
+            trial.read()
     if not pong.values["active"]:
         trial.send(b"c")
         started = trial.wait({"CAN_READY", "CAN_REFUSED"}, PROMPT_TIMEOUT_S)
@@ -437,7 +457,7 @@ def capture(trial, args):
             trial.send(b"X")
             stop_sent_at = now
         if stop_sent_at is not None and now - stop_sent_at >= STOP_WAIT_S:
-            return "failed", "no_end_after_stop"
+            return "failed", "missing_end" if trial.idle_before_end else "no_end_after_stop"
         quiet = now - trial.last_data
         if quiet >= silence_after and pinged_for != trial.last_data:
             # A summary was due. One local ping tells a stalled task from a quiet link; it sends

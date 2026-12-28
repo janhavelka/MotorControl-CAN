@@ -616,6 +616,8 @@ const char* startSoak(E::FirmwareProbe& firmware, E::Soak*& soak, SoakStorage st
         return "parse";
     if (plan.backgroundPdo)
         return "background-pdo-unsupported";
+    if (!E::Soak::ownerIdle(firmware))
+        return "busy";
     if (!ensureFixtureRoutes(firmware, configured, now))
         return "route";
     // Prompt 55's absent node 3 (nodes bit 2) on the image's third SDO channel, configured on the first plan
@@ -1774,6 +1776,7 @@ void ownerTask(void*) {
         flushResponse(firmware);
         uint8_t command = 0;
         const bool soakActive = soak && soak->active();
+        const bool soakHeld = soak && !soak->settled();
         if (soakCollecting && firmware.platform().nowUs(now) && now - soakCollectUs > 2000000) {
             soakCollecting = false;
             line(firmware, "SOAK_REFUSED reason=incomplete; no work\n");
@@ -1801,7 +1804,7 @@ void ownerTask(void*) {
         holds.records = record || rawRecord || pdoRecord || commissionHeld;
         // Prompt 63 item 6: a mixed-frame run holds the raw domain like a record until it deactivates it.
         holds.records = holds.records || E::mixedRunActive(mixedRun) || E::mixedRunHolding(mixedRun);
-        holds.soak = soakActive;
+        holds.soak = soakHeld;
         holds.nmt = nmtRequest.owner != nullptr;
         holds.nmtUnreported = !nmtReported;
         holds.capture = captureBlock != nullptr;
@@ -2046,7 +2049,7 @@ void ownerTask(void*) {
                         // The owner, adapter and tap evidence is checked by begin itself; here only
                         // the bench's own activities, each of which can still send or share the ring.
                         const char* refusal = captureBlock ? "busy" : consoleHeld ? "console" : "state";
-                        if (!captureBlock && !consoleHeld && controllerReady && !soakActive && !trialHeld &&
+                        if (!captureBlock && !consoleHeld && controllerReady && !soakHeld && !trialHeld &&
                             !(watch && watch->active()) && !dumping && !networkDump &&
                             !nmtRequest.owner && !record && !rawRecord && !pdoRecord &&
                             !commissionHeld && firmware.platform().nowUs(now)) {
@@ -2112,7 +2115,7 @@ void ownerTask(void*) {
                                            static_cast<unsigned long>(parsed.seconds));
                             line(firmware, output);
                         }
-                    } else if (soakActive || trialHeld || commissionHeld) {
+                    } else if (soakHeld || trialHeld || commissionHeld) {
                         line(firmware, "PDO_LINE refused reason=active; no work\n");
                     } else if (consoleHeld) {
                         // D, K, H, E, N, R and W all admit owner work.
@@ -2308,17 +2311,11 @@ void ownerTask(void*) {
                     ++soakLength;
                 } else {
                     soakCollecting = false;
-                    const char* refusal = "active";
-                    if (!soakActive) {
-                        const bool pinned = commissioningPinned();
-                        refusal = consoleHeld ? "console" : captureBlock ? "capture" : pinned ? "commissioning" : "state";
-                        if (!consoleHeld && !captureBlock && !pinned && soakLength <= sizeof soakText && controllerReady && !dumping &&
-                            !networkDump && !nmtRequest.owner && !record && !rawRecord &&
-                            !pdoRecord && !trialHeld && !commissionHeld &&
-                            firmware.platform().nowUs(now))
-                            refusal = startSoak(firmware, soak, soakStorage, configured, soakText, soakLength,
-                                                now);
-                    }
+                    const char* refusal = E::soakLineRefusal(holds, commissioningPinned());
+                    if (!refusal)
+                        refusal = soakLength <= sizeof soakText && firmware.platform().nowUs(now)
+                            ? startSoak(firmware, soak, soakStorage, configured, soakText, soakLength, now)
+                            : "state";
                     if (refusal) {
                         formatLine(output, sizeof output, "SOAK_REFUSED reason=%s; no work\n",
                                    refusal);
@@ -2408,7 +2405,7 @@ void ownerTask(void*) {
                 // Its own reply in every state: no T line, PDO line or soak line contains an x.
                 uint8_t closed = 0;
                 const char* refusal = consoleHeld ? "console" : "state";
-                if (!consoleHeld && !captureBlock && !soakActive && !dumping && !networkDump &&
+                if (!consoleHeld && !captureBlock && !soakHeld && !dumping && !networkDump &&
                     !nmtRequest.owner && !record && !rawRecord && !pdoRecord && !commissionHeld)
                     refusal = route ? route->closeSessions(closed) : "none";
                 E::formatSessionsLine(route, refusal, closed, output, sizeof output);
@@ -2478,7 +2475,7 @@ void ownerTask(void*) {
                                       : captureBlock     ? "capture"
                                       : trialHeld        ? "trial"
                                       : commissionHeld   ? "record"
-                                      : soakActive       ? "soak"
+                                      : soakHeld         ? "soak"
                                       : nmtRequest.owner ? "nmt"
                                                          : nullptr;
                 if (refusal)
@@ -2513,7 +2510,7 @@ void ownerTask(void*) {
                                       : trialHeld                            ? "trial"
                                       : (record || rawRecord || pdoRecord ||
                                          commissionHeld)                     ? "record"
-                                      : soakActive                           ? "soak"
+                                      : soakHeld                             ? "soak"
                                       : nmtRequest.owner                     ? "nmt"
                                       : (dumping || networkDump ||
                                          linkNext < E::LINK_LINES)           ? "output"
@@ -2542,7 +2539,7 @@ void ownerTask(void*) {
                        command != '\n') {
                 formatLine(output, sizeof output, "CAP refused reason=%s; no work\n", captureBlock);
                 line(firmware, output);
-            } else if (soakActive && command != 'p' && command != 's' && command != 'T' && command != '\r' &&
+            } else if (soakHeld && command != 'p' && command != 's' && command != 'T' && command != '\r' &&
                        command != '\n') {
                 line(firmware, "SOAK_REFUSED reason=active; no work\n");
                 // A refused T opens a line: its rest is discarded, never served byte by byte.

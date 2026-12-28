@@ -459,7 +459,7 @@ first, before the console, the controller or any command allocates. The first ro
 from their reservations; a refused reservation falls back to the ordinary heap on first use, as before. Since
 2026-12-07 the soak is an arena occupant too (backlog S29): a soak and any of those records already refused each other,
 and its own 11312-byte block, taken on first use and never freed, kept the soak and two console armings from fitting
-beside the console. It leaves the arena only once settled (`SOAK_END` written, no started operation left). The watch and
+beside the console. It leaves the arena after final console queue acceptance, release of owned work and restoration of the marker budgets. The watch and
 capture stay lazy. Replacing the arena's occupant restarts that collector's own last-identity check; the firmware's
 identities still increase. `M` prints the totals and each internal region as `start:size:free:largest` in
 heap-walk order, the reservation mask (bits route, session 1, session 2, arena: `0f` when all are granted; images
@@ -656,12 +656,12 @@ only compiled. None of the three has run on the bench yet.
 
 ## Communication soak
 
-**Known limitations in the current source.** Keep a trial with missing
-`SOAK_END` incomplete. `PONG soak=0` reports inactivity only. The runner
-can misclassify that reply as `board_reset` and start another trial.
-A new `S` can replace an unsettled result. Preserve the earlier evidence
-and verify settlement before reuse.
-See the [host reproductions](../../docs/reports/residual_software_audit.md#01).
+`PONG soak=0` reports inactivity. The final line may still be waiting for
+console room, and a timed-out finish may retain owned work. The runner
+keeps waiting for a matching `SOAK_END` within its existing capture and
+stop bounds. A missing end leaves an incomplete capture. Restart after a
+port interruption needs a settled prior end or boot evidence. See the
+[host checks](../../docs/reports/residual_software_audit.md#14).
 
 `S` followed by `TRIAL,DURATION_S,INTERVAL_MS,SUMMARY_S,READS` and a line end starts one
 finite soak. Prompt 55 adds an optional tail, `,RESPONSE_US,NODES,MARKER_MS` (all three or none;
@@ -697,8 +697,11 @@ same exclusive-session premise as the other procedures. Details, record grammar 
 are in [hardware_bench.md](../../docs/hardware_bench.md#communication-soak).
 
 `Soak` is placed in the shared record arena on the first request ([heap plan](#heap-plan)), so it
-takes no heap of its own. Another record replaces it only after `SOAK_END` has been written, and a
-soak placed again later still refuses the boot's earlier trial identities. `SOAK_REFUSED
+takes no heap of its own. Another record or `S` can reuse it once the console queue has accepted
+`SOAK_END`, all owned tickets and reservations have settled, and marker budgets have been restored.
+`SOAK_END settled=` describes work at formatting. An end formatted with `settled=0` stays incomplete
+in the capture even if the bench drains that work later. Queue acceptance is separate from UART
+delivery. A soak placed again later still refuses the boot's earlier trial identities. `SOAK_REFUSED
 reason=memory` reports that the boot could not reserve the arena. Free heap is reported in
 `SOAK_BEGIN` and every `SOAK_GAP`.
 

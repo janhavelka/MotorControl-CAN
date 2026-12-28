@@ -109,6 +109,9 @@ distinguishes host checks from physical observations.
 
 ### Fixed
 
+- Keep S2 soak output and owned work until settlement. An idle console
+  reply leaves a missing soak end incomplete and cannot restart the trial.
+
 - S2 soak dumps count missing entries within the frozen range and retain the
   end record through console backpressure. Replay checks dump identity, index
   order, loss counts and final summary order. Pretrial diagnostic and submission
