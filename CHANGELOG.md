@@ -106,6 +106,9 @@ distinguishes host checks from physical observations.
 
 ### Fixed
 
+- Refuse a changed Lichuan C loop selector before transmission when the
+  reserved state or control read has exceeded its maximum age.
+
 #### Homing and stop evidence
 
 - A reservation revoked before session settlement now prevents the final

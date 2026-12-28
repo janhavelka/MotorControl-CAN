@@ -405,8 +405,9 @@ Status prepareControlSettings(DriverSettingsContext& output, const AxisReservati
         return error(ReadError::OVERLAP, "control settings preparation overlaps input");
     // The selector can change torque at once and no source says when it may be written, so it
     // takes 2202's project policy; RS refuses this feature unless stationary with no alarm.
+    uint64_t stateUs;
     Status s = validateStopped(r, currentTarget, prior, ReadKind::CONTROL, state, operation, now,
-                               deadline, options, age);
+                               deadline, options, age, &stateUs);
     if (!s)
         return s;
     ControlObservation old;
@@ -420,6 +421,7 @@ Status prepareControlSettings(DriverSettingsContext& output, const AxisReservati
     if (settings.loopMode == LoopMode::CLOSED_LOOP && !old.encoderResolutionRaw)
         return error(ReadError::VALUE, "closed loop refused while 2501 reads zero");
     publish(output, r, DriverGroup::CONTROL, operation, now, deadline, options);
+    output.lastWriteUs = lastWriteTime(stateUs, old.window, age);
     output.requested[0] = mode;
     output.requested[1] = old.encoderResolutionRaw;
     select(output, prior, 0);

@@ -137,8 +137,11 @@ validates the whole candidate before publishing anything:
 
 Only a changed 2500 word is downloaded; 2501 is never written. An unchanged
 candidate that passes the state and 2501 rules succeeds from the fresh prior
-read with no frame, no notice and no epoch change. Before handing the queued
-word to a controller, call
+read with no frame, no notice and no epoch change. The earliest acquisition
+in the state and control reads sets the inclusive prerequisite age cutoff.
+Both `nextDriver` and the possible-transmission notice check that cutoff
+before the write can reach the controller. Readback follows the overall
+operation deadline. Before handing the queued word to a controller, call
 `noteDriverTransmission` with the actual application/axis binding. That
 withdraws the configuration generation once, so prepared targets and old reads
 fail their epoch checks before any effect is possible.

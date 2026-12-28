@@ -1270,10 +1270,13 @@ void sampledAssignmentsUseTheSelectedFirmwareAxis() {
         E::SelectedAxis axis(fixture.app, rig.owner, rig.services, fixture.console, L::SettingsModel::CL86_C);
         CHECK(axis.follow(rig.now));
         rig.wire.selected = &axis;
+        const unsigned beforeRefusals = rig.wire.sentCount;
         fixture.command("@1 io do 1 1");
         fixture.drain();
+        CHECK(rig.wire.sentCount == beforeRefusals);
         fixture.command("@2 io 60fe 65536 65536");
         fixture.drain();
+        CHECK(rig.wire.sentCount == beforeRefusals);
         fixture.command("@3 io assign 3 14 0");
         fixture.drain();
         fixture.record(1, "DO_write_gated_terminal_check_function_addresses_and_codes");

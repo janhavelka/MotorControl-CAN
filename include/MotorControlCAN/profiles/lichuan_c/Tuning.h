@@ -155,7 +155,8 @@ Status getTuning(const DriverContext& context, const ReadTarget& current, uint64
  * @param[in] nowUs Nondecreasing caller microseconds, zero valid.
  * @param[in] deadlineUs Exclusive immutable overall cutoff.
  * @param[in] options Nonzero queue/response budgets.
- * @param[in] maximumAgeUs Nonzero prerequisite age limit.
+ * @param[in] maximumAgeUs Nonzero inclusive age limit from the earliest acquisition in
+ * the state and prior control reads, enforced through the possible-transmission notice.
  * @return OK only prepares changed 2500 work. Use nextDriver, noteDriverTransmission and
  * advanceDriver. An unchanged candidate that passes the state and 2501 rules succeeds from the
  * fresh prior read with no TX and no epoch change. Possible transmission withdraws

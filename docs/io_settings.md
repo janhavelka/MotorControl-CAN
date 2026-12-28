@@ -299,11 +299,12 @@ table regularity, and resolves nothing:** ZH86 p19 itself breaks the step at `:0
 document binds any of this to a firmware. Separately, both specimens hold DI defaults 1, 2, 3
 as p8 prints them, where the EDS prints 0, so EDS defaults are not this firmware's values.
 
-`2102` bits 0..2 are logical outputs and `60FE` bits 16..18 are a separate layout. Register
-readback of `60FE` is not a measured terminal. No startup, recovery or motion-preparation
+`2102` bits 0..2 are logical output reports. OP86 proposes `60FE` bits 16..18 with
+unresolved 86C applicability. Terminal state requires its own measurement.
+No startup, recovery or motion-preparation
 path touches any of these, and writing both disputed layouts to see which works is prohibited.
 
-A later `60FE` candidate should follow what RS requires of its custom output: a
+A later `60FE` candidate should follow the dependency checked by the ESS RS custom output path: a
 terminal's bit only while that terminal holds its own user-defined function, with no cross
 mapping, unrelated bits preserved from matched readback, and any accepted mask semantics
 sourced rather than assumed.

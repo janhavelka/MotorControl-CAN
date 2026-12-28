@@ -179,13 +179,12 @@ struct DriverSettingsContext {
     uint8_t cursor = 0;              ///< Current changed field; bounded by selected group's count.
     /** IDEMPOTENT_SETTING once any of these preparations succeeds, the unchanged no-TX candidate
      * included: each writes absolute level values, never an edge or trigger, and reads the whole
-     * group back. 2500 changes the loop at once (prepareControlSettings), but writing the same
-     * selector again leaves it as it was. readback.read.retryClass classifies the readback
-     * uploads alone. */
+     * group back. A changed 2500 selector may affect torque immediately. Its physical activation
+     * timing is unverified. readback.read.retryClass classifies the readback uploads alone. */
     RetryClass retryClass = RetryClass::NOT_REPEATABLE;
     uint64_t startedUs = 0;          ///< Supplied preparation time.
     uint64_t deadlineUs = 0;         ///< Exclusive immutable overall deadline, never renewed.
-    uint64_t lastWriteUs = UINT64_MAX; ///< Inclusive freshness cutoff for 2400 and 2202 downloads.
+    uint64_t lastWriteUs = UINT64_MAX; ///< Inclusive freshness cutoff for 2202, 2400 and 2500 downloads.
     uint64_t servicedUs = 0;         ///< Last local progression time.
     uint64_t stepStartedUs =
         0; ///< Earliest admission time for the current step, before possible-TX notice.

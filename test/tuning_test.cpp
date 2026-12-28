@@ -884,10 +884,24 @@ void loopPrerequisiteAgeThroughTransmission() {
         savedContext.unchanged(c);
         savedBinding.unchanged(owner.current);
 
-        auto onTime = c;
-        auto binding = owner.current;
-        CHECK(L::noteDriverTransmission(onTime, owner.reservation, binding, 100));
-        CHECK(onTime.effectsPossible && binding.configurationGeneration == 8);
+        owner.now = 100;
+        const auto writeId = owner.transmit(work.transfer, &c);
+        CHECK(c.effectsPossible && owner.current.configurationGeneration == 8);
+        const auto ack = owner.respond(writeId, work.transfer, 0);
+        CHECK(owner.now == 101 && L::advanceDriver(c, owner.reservation, owner.current, ack, owner.now));
+        CHECK(c.state == L::SettingsState::READING_BACK && c.confirmed == 1);
+        CHECK(owner.service.advanceConfiguration(0, owner.reservation.target.channel.binding,
+                                                 owner.current, owner.now));
+        for (const uint16_t index : {0x2500, 0x2501}) {
+            CHECK(L::nextDriver(c, owner.reservation, owner.current, owner.now, work) && work.ready);
+            CHECK(work.transfer.index == index && work.transfer.direction == C::SdoDirection::UPLOAD);
+            const auto readId = owner.transmit(work.transfer);
+            const auto observed = owner.respond(readId, work.transfer, index == 0x2500 ? 1 : 4000);
+            CHECK(L::advanceDriver(c, owner.reservation, owner.current, observed, owner.now));
+        }
+        L::ControlObservation matched;
+        CHECK(L::getControl(c, owner.reservation, owner.currentTarget(), owner.now, 100, matched));
+        CHECK(matched.loopMode == candidate.loopMode && matched.encoderResolutionRaw == 4000);
     }
 }
 } // namespace
