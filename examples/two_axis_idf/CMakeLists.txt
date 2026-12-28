@@ -1,0 +1,11 @@
+cmake_minimum_required(VERSION 3.19)
+set(COMPONENTS main)
+include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+project(two_axis_consumer)
+
+if(TWO_AXIS_STACK_EVIDENCE)
+    foreach(component main MotorControlCAN MotorControlCANBus)
+        idf_component_get_property(target ${component} COMPONENT_LIB)
+        target_compile_options(${target} PRIVATE -fstack-usage -fcallgraph-info=su)
+    endforeach()
+endif()

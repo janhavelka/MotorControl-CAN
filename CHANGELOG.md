@@ -17,6 +17,9 @@ distinguishes host checks from physical observations.
 
 ### Added
 
+- Add an isolated two-axis ESP-IDF example and installed-consumer tests for
+  guarded commands, service loss and explicit evidence refresh.
+
 - `startup show AXIS activity` reports cached worker progress, the active
   check, commissioning ownership and shared operation IDs. Owner health
   retains the last SDO handoff time and transport acceptance per route.

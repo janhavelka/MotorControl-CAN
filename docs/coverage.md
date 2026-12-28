@@ -28,7 +28,9 @@ passive and opt-in ESP-IDF builds, and startup with synthetic SDK replies.
 The opt-in mode read still needs a board run.
 The [isolated TWAI guard regression](reports/P8.md#11) exercises ambiguous
 emergency evidence at owner handoff and deferred SDK submission, peer service
-and both best-effort stop outcomes with host fakes.
+and both best-effort stop outcomes with host fakes. The [two-axis example](reports/P8.md#12)
+checks the same boundaries on its command path and exercises record admission,
+peer dispatch and reacquisition through the installed package.
 
 [Prompt 68](reports/prompt_68.md) covers the common one-axis example, retained runtime commands,
 urgent stop and recovery, queue measurements, headless job steps and console integration. Its

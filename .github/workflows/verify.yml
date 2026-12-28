@@ -168,6 +168,9 @@ jobs:
             .build/firmware-bus-idf/**/*.json
             .build/firmware-bus-idf/**/*.elf
             .build/firmware-bus-idf/**/*.bin
+            .build/firmware-bus-idf/**/*.map
+            .build/firmware-bus-idf/**/*.su
+            .build/firmware-bus-idf/**/*.ci
             .build/firmware-component/**/*.log
             .build/firmware-component/**/*.json
             .build/firmware-component/**/*.elf

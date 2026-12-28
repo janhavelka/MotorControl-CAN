@@ -1,0 +1,68 @@
+# Two-axis ESP-IDF consumer
+
+This ESP32-S3 example uses the core and bus exports, one TWAI controller,
+one receive owner and two independent CL86-C bindings. The ESP-IDF entry
+starts with CAN inactive. The console accepts an explicit
+`start-exclusive TX RX BITRATE NODE1 NODE2` and `mode AXIS` (1 or 2).
+The start command asserts exclusive use of both SDO servers and that old
+local and remote work cannot be mistaken for current replies. Check the
+actual board, transceiver, pins, bitrate and connection set before using
+the console. The separate [minimal example](../minimal_idf/README.md)
+retains its single-axis mode read.
+
+For an isolated build, place the extracted core and bus packages under
+`components/` in a copy of this example. The repository's compile-only
+gate does this outside the checkout with reviewed ESP-IDF 5.5.5.
+
+```sh
+python scripts/check_bus_firmware.py --target idf --build-dir .build/p8b-bus-idf
+```
+
+The example owns its stationary storage and takes monotonic microseconds
+from its caller. The board layer supplies an interlock and one-use
+read reviews. The shipped entry has neither, so it admits no motion or
+unknown-effect acquisition. Integrators call the same `Application` methods
+that the host fake exercises.
+
+- Service both axes each turn with one receiver. The owner dispatches
+  heartbeat, PDO and EMCY during SDO work. A map and sample qualification
+  need separate evidence. A boot or new map epoch leaves delayed same-ID
+  samples unqualified until an independent retirement boundary is established.
+- Confirm the physical binding independently, including between drives
+  with equal CANopen identity tuples. Supply an expiring inspection and
+  declared wiring. Select width overrides only for the two evidenced
+  specimen signatures described in the read API. Refresh typed identity,
+  assignments, soft limits, status, feedback and effective input levels.
+  CONTROL is an additional explicitly reviewed read. Keep each upload
+  review tied to the exact specimen, request, field, width and deadline.
+- Supply current measured record scope and explicit coordinates. Enable
+  and absolute position use the record checks. Finite velocity requires
+  the precise P2 forward-trial scope, including a current reservation's
+  subdivision and current CONTROL. Its exact +30 motor rpm command,
+  200 ms ramps and 12 s duration belong to the separately admitted
+  mode 3 case. No mode selection is part of these operations. The
+  example's ordinary release is limited to mode 1.
+- Before a download, the callback matches the binding and exact sequence
+  and transfer. Preflight checks session evidence. Every ordinary SDK
+  submission attempt samples the board interlock, route and accumulated
+  EMCY evidence again. An explicit quick stop has its own request and
+  result. An unconfirmed quick stop is a best-effort command.
+- Use increasing request IDs. Consume the ordinary or stop result before
+  reusing its slot. Each result owns its operation values and needed
+  error and uncertainty, with the original route generations. A refresh
+  transaction has its own retained result and owns the read lane until
+  it settles. A local timeout or cancellation is never a motor stop.
+- After loss, explicitly resolve the route and reopen it. The example uses
+  a distinct-object drain marker under the stated ordered, exclusive
+  server premises. Identical late replies remain ambiguous on the wire.
+  Inspect the specimen again and reacquire fresh approval and typed reads.
+  Standstill acknowledgement is explicit. Submit a new request only with
+  the new prerequisites. Keep earlier uncertain results as history.
+
+The host and image evidence, missing physical inputs, and attended tests are
+listed in [P8 stage 12](../../docs/reports/P8.md#12). The example uses a
+16 KiB main task stack. The static check covers known compiled edges and
+reports the remaining SDK and indirect-call gaps. Measure heap, stack and
+service gaps under load on the actual board. The console uses nonblocking
+input and its display is for the default read-only image. A motion
+integration needs bounded output handling and a measured receive budget.

@@ -15,6 +15,7 @@ from check_firmware import (
     NOT_SET, check_compiler, check_description, check_inputs, check_sdkconfig, compiled_inputs,
     idf_build, sdk_environment, sdk_roots, sdkconfig_values,
 )
+from check_stack import StackCheckError, analyze, build_graph, parse_ci, parse_su, short_name
 from generate_version import version_header
 from verify import ROOT, Runner, VerificationFailure
 
@@ -132,7 +133,9 @@ def check_wrong_layout(runner, project, bus, command, env):
 
 
 def verify_inputs(database, project, core, bus, build, env, capacity, source="src/consumer.cpp", idf=False):
-    expected = [project / source, *(core / "src").rglob("*.cpp")]
+    sources = [source] if isinstance(source, str) else source
+    application = [project / member for member in sources]
+    expected = [*application, *(core / "src").rglob("*.cpp")]
     adapters = [p for part in ("canopennode", "owner", "twai") for p in (bus / part).glob("*.cpp")]
     engine = [bus / "stack/301" / (name + ".c") for name in
               ("CO_SDOclient", "CO_NMT_Heartbeat", "CO_ODinterface", "CO_fifo")]
@@ -144,7 +147,7 @@ def verify_inputs(database, project, core, bus, build, env, capacity, source="sr
     count = check_inputs(database, expected, forbidden=[ROOT], owned=project,
                          outside=[build], sdk=sdk_roots(env))
     check_compiler(database, "esp32s3")
-    capacity_rows = set(adapters + engine + [project / source])
+    capacity_rows = set(adapters + engine + application)
     project_rows = set(expected)
     roots = sdk_roots(env)
     for path, row in compiled_inputs(database):
@@ -211,6 +214,79 @@ def check_minimal_idf(runner, command, env, fixture, enabled):
                                 compile_entries=count)
 
 
+def check_two_axis_idf(runner, command, env, fixture):
+    """Check the linked two-axis image and stack data from its own compilation."""
+    name = "two_axis_idf"
+    project = fixture.parent / name
+    example = ROOT / "examples/two_axis_idf"
+    application = ["main/" + source for source in ("main.cpp", "Application.cpp", "Refresh.cpp")]
+    members = ["CMakeLists.txt", "sdkconfig.defaults", "main/CMakeLists.txt",
+               "main/Application.h", "main/EmergencyGuard.h", *application]
+    (project / "main").mkdir(parents=True)
+    for member in members:
+        shutil.copy2(example / member, project / member)
+    core, bus = unpack(runner, project / "components")
+    build = project / "build"
+    idf_build(runner, command, env, name, project, build, options=("-DTWO_AXIS_STACK_EVIDENCE=ON",))
+    defaults = project / "sdkconfig.defaults"
+    required = {**sdkconfig_values(defaults), **DEFAULT_CAPACITY, "CONFIG_IDF_TARGET": '"esp32s3"'}
+    check_sdkconfig(build / "sdkconfig", required)
+    target = check_description(build, "esp32s3")
+    count = verify_inputs(build / "compile_commands.json", project, core, bus, build, env,
+                          DEFAULT_CAPACITY, application, idf=True)
+
+    image = build / "two_axis_consumer.elf"
+    link_map = image.with_suffix(".map").read_text(encoding="utf-8")
+    linked = ("main.cpp", "Application.cpp", "Refresh.cpp", "AxisSession.cpp",
+              "LichuanAxisProfile.cpp", "CanBusOwner.cpp", "IdfTwaiDriver.cpp")
+    if any(not re.search(r"\(" + re.escape(member) + r"\.(?:obj|o)\)", link_map) for member in linked):
+        raise VerificationFailure("Missing two-axis application or package object in linked map")
+    objdump = shutil.which("xtensa-esp32s3-elf-objdump", path=env.get("PATH"))
+    if not objdump:
+        raise VerificationFailure("Missing ESP32-S3 objdump for object placement")
+    symbols = runner.run("two_axis_symbols", [objdump, "-t", image], env=env)
+    placement = {}
+    for symbol in ("twoAxisDriver", "twoAxisApplication"):
+        found = re.search(r"^[0-9a-f]+\s+g\s+O\s+(\.dram0\.(?:bss|data))\s+([0-9a-f]+)\s+" +
+                          symbol + r"$", symbols, re.MULTILINE)
+        if not found or int(found[2], 16) == 0:
+            raise VerificationFailure(symbol + " missing from internal DRAM")
+        placement[symbol] = {"section": found[1], "bytes": int(found[2], 16)}
+
+    evidence = runner.directory / name / "stack"
+    evidence.mkdir()
+    units = []
+    observed = set()
+    for graph in sorted(build.rglob("*.ci")):
+        frames = graph.with_suffix(".su")
+        if not frames.is_file():
+            raise VerificationFailure("Missing paired stack frames for " + graph.name)
+        observed.add(graph.name)
+        rel = graph.relative_to(build)
+        output = evidence / rel
+        output.parent.mkdir(parents=True, exist_ok=True)
+        for file in (graph, frames):
+            shutil.copyfile(file, output.with_suffix(file.suffix))
+        nodes, edges = parse_ci(graph.read_text(encoding="utf-8"), str(rel))
+        units.append((parse_su(frames.read_text(encoding="utf-8"), str(rel)), nodes, edges))
+    if any(not any(name.startswith(member + ".") for name in observed) for member in linked):
+        raise VerificationFailure("Incomplete stack evidence for linked two-axis objects")
+    analysis = analyze(build_graph(units))
+    task = next((row for row in analysis["chains"] if short_name(row["function"]) == "app_main"), None)
+    if not task:
+        raise VerificationFailure("Missing app_main stack chain")
+    stack_bytes = int(required["CONFIG_ESP_MAIN_TASK_STACK_SIZE"])
+    known_budget = stack_bytes // 2
+    largest = analysis["chains"][0]
+    (evidence / "report.json").write_text(json.dumps(analysis, indent=2), encoding="utf-8")
+    if largest["bytes"] > known_budget:
+        raise VerificationFailure(f"Two-axis direct chain exceeds {known_budget} bytes: {largest}")
+    runner.summary[name] = dict(target=target, config=required, compile_entries=count,
+                                package_versions=package_versions(core, bus), placement=placement,
+                                stack_bytes=stack_bytes, known_budget=known_budget,
+                                app_main=task, largest_chain=largest)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--target", required=True, choices=("arduino", "idf"))
@@ -248,6 +324,7 @@ def main():
             if args.target == "idf":
                 check_minimal_idf(runner, command, env, project, enabled=False)
                 check_minimal_idf(runner, command, env, project, enabled=True)
+                check_two_axis_idf(runner, command, env, project)
                 check_wrong_layout(runner, project, bus, [*command, "-C", project, "-B", build, "build"], env)
                 check_wrong_core(runner, project, core, [*command, "-C", project, "-B", build, "reconfigure"],
                                  env, "MotorControlCANBus requires MotorControl-CAN {required}, found {found}")
@@ -258,7 +335,7 @@ def main():
                                  "static assertion failed: MotorControl-CAN-Bus requires the matching "
                                  "MotorControl-CAN core version")
         runner.summary["status"] = "passed"
-    except (VerificationFailure, OSError, ValueError, KeyError, zipfile.BadZipFile) as error:
+    except (VerificationFailure, StackCheckError, OSError, ValueError, KeyError, zipfile.BadZipFile) as error:
         runner.summary.update(status=getattr(error, "status", "failed"), error=str(error))
         print(str(error), file=sys.stderr)
     finally:

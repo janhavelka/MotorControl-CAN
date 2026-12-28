@@ -3,6 +3,7 @@
 
 bool capacitiesMatch();
 void checkMotionConsumer();
+void checkTwoAxisApplication();
 int main() {
     using namespace MotorControlCANExample;
     MotorControlCAN::CANOPEN::SdoClient services;
@@ -29,5 +30,6 @@ int main() {
     if (!adapter.shutdown() || adapter.startedEpoch() != 0)
         return 2;
     checkMotionConsumer();
+    checkTwoAxisApplication();
     return 0;
 }

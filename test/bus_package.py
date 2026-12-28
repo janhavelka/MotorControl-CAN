@@ -107,6 +107,9 @@ def check_bus(run, base, work, core, version, strict, check_links):
     source = unpack_bus(run, work, version, check_links)
     fixture = work / "bus consumer"
     shutil.copytree(ROOT / "test/bus_consumer", fixture)
+    example = ROOT / "examples/two_axis_idf/main"
+    for filename in ("Application.h", "Application.cpp", "Refresh.cpp", "EmergencyGuard.h"):
+        shutil.copyfile(example / filename, fixture / filename)
     build = work / "bus build"
     run(*base, "-S", str(source), "-B", str(build), "-DCMAKE_PREFIX_PATH=" + str(core),
         "-DCMAKE_INSTALL_PREFIX=" + str(prefix), "-DCMAKE_INSTALL_INCLUDEDIR=sdk/include",

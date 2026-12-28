@@ -135,6 +135,16 @@ target_link_libraries(twai_adapter_test PRIVATE MotorControlCANTwai MotorControl
 strict_test(twai_adapter_test)
 add_test(NAME twai_adapter COMMAND twai_adapter_test)
 set_tests_properties(twai_adapter PROPERTIES TIMEOUT 10)
+add_executable(two_axis_application_test bus_consumer/Integration.cpp
+    ../examples/two_axis_idf/main/Application.cpp ../examples/two_axis_idf/main/Refresh.cpp)
+target_include_directories(two_axis_application_test PRIVATE ../examples/two_axis_idf/main)
+target_link_libraries(two_axis_application_test PRIVATE MotorControlCANTwai)
+target_compile_definitions(two_axis_application_test PRIVATE TWO_AXIS_CTEST)
+strict_test(two_axis_application_test)
+foreach(case operation guard recovery)
+    add_test(NAME two_axis_${case} COMMAND two_axis_application_test ${case})
+    set_tests_properties(two_axis_${case} PROPERTIES TIMEOUT 10)
+endforeach()
 add_executable(twai_driver_test twai_driver_test.cpp)
 add_executable(minimal_idf_passive_test twai_driver_test.cpp)
 # Valid pins and node in both builds isolate the effect of the boot option.

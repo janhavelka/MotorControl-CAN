@@ -194,6 +194,8 @@ lists the CMake targets, PlatformIO manifest, ESP-IDF dependencies, capacity set
 licence files.
 
 For a small firmware consumer, start with the [standalone ESP-IDF example](https://github.com/janhavelka/MotorControl-CAN/blob/main/examples/minimal_idf/README.md).
+The [two-axis ESP-IDF example](https://github.com/janhavelka/MotorControl-CAN/blob/main/examples/two_axis_idf/README.md) adds explicit
+binding, record admission and recovery over one receive owner.
 It uses just these two packages and ESP-IDF on an ESP32-S3. CAN stays inactive
 until configured. The optional single read demonstrates the owner service loop,
 a deadline, the checked mode getter and controller shutdown without drive writes.

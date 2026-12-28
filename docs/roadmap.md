@@ -79,8 +79,8 @@ configuration or specific missing measurement gives it a new purpose.
 3. **Firmware handoff.** The [isolated consumer checks](reports/P8.md#10)
    cover the native preview, both standalone ESP-IDF configurations and
    startup against a fake SDK. The default configuration leaves CAN inactive.
-   Apply the [isolated fault guard](reports/P8.md#11) at handoff and deferred
-   submission in the two-axis example.
+   The [two-axis consumer](reports/P8.md#12) exercises both download guard
+   boundaries and explicit reacquisition after loss with host fakes.
    Confirm live identification and readback, explicit motion,
    stop, release, loss and recovery on the selected image. No automatic replay.
    Document what the firmware must supply, including wiring, scheduling, limits,
