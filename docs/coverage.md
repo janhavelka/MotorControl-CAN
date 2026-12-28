@@ -22,8 +22,10 @@ and `rpdo shutdown` to test 0006 on a released drive.
 [Prompt 61](reports/prompt_61.md#standalone-s0-read) separates the tested S2
 upload of the raw persistence word from the [physical save and restore
 trials](bench/20261210-attended/README.md). The [standalone hardware reads](bench/20261216-targets/README.md#persistence)
-returned 2 on node 1 and 0 on node 2 before the heartbeat change. The [small ESP-IDF consumer](../examples/minimal_idf/README.md)
-builds from exported packages. Its enabled mode read still needs a board run.
+returned 2 on node 1 and 0 on node 2 before the heartbeat change. The
+[consumer checks](reports/P8.md#10) cover the standalone native preview, the
+passive and opt-in ESP-IDF builds, and startup with synthetic SDK replies.
+The opt-in mode read still needs a board run.
 
 [Prompt 68](reports/prompt_68.md) covers the common one-axis example, retained runtime commands,
 urgent stop and recovery, queue measurements, headless job steps and console integration. Its

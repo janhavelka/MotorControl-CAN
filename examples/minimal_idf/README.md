@@ -3,6 +3,10 @@
 This ESP32-S3 project uses only ESP-IDF 5.5.5 and the matching core and bus
 packages. It needs no console framework, bench files or Python runner at runtime.
 The default image prints `CAN inactive` and exits without opening TWAI.
+The local firmware gate links the passive default and a separate compile-only
+image with the read option enabled. Host tests use synthetic TWAI replies to
+exercise passive startup, invalid settings, a successful read and a rejected
+read through the same startup function. See [step 10](../../docs/reports/P8.md#10).
 
 ## Build a standalone copy
 

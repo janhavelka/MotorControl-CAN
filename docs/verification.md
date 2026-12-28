@@ -8,10 +8,16 @@ the report distinguishes static target resources from unmeasured runtime/WCET.
 The registered `probe_app_local`, `probe_console` and `console_protocol` contracts
 exercise direct pure APIs, damaged-line/pressure/correlation cases, actual JSONL
 and the real native entry. The isolated package consumer compiles the console
-against the installed core and bus targets and runs a native batch. The separate
+against the installed core and bus targets and runs a native batch. It also
+builds and runs `owner_preview` alone against the relocated exports and checks
+the application's discovered package paths and linked archives. The separate
 `scripts/check_bus_firmware.py --target arduino` and `--target idf` gates link
 an S3 firmware outside the checkout from the two ZIPs, check compiler inputs
-and require the same five nondefault capacities in the library and consumer. Firmware inventory
+and require the same five nondefault capacities in the fixture library and consumer.
+The IDF gate also links the minimal public example in fresh passive and opt-in
+builds, checking resolved options, capacities, package versions and compile
+inputs. `minimal_idf_startup` and `minimal_idf_failed_read` exercise startup on
+host SDK fakes. Firmware inventory
 checks require both ProbeConsole.cpp and ProbeAppLocal.cpp. Conditional device
 and motion routes now use the same console; board-specific build and physical
 parity limits remain in [the firmware guide](firmware_examples.md).

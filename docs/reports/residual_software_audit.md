@@ -1465,6 +1465,8 @@ The package check and seven [P8 native tests](../prompts/driver/26_handoff.md#ex
 passed. The isolated build did not import the probe, board or checkout.
 Live two-drive motion on an installed consumer, its loss case, the
 integration guide and final candidate CI remain P8 work.
+The [step 10 consumer checks](P8.md#10) record the standalone native preview
+and the two minimal ESP-IDF configurations.
 
 ## Wired stop
 

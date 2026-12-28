@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: MIT
 #include <IdfTwaiDriver.h>
 #include <LichuanAxisProfile.h>
+#include "Startup.h"
 #include <esp_timer.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
 #include <sdkconfig.h>
 #include <cstdio>
 
@@ -98,32 +101,55 @@ const char* modeName(M::AxisMode mode) {
 }
 } // namespace
 
-extern "C" void app_main() {
+AxisReadExample::StartupResult AxisReadExample::runStartup(bool readOnBoot, int node, int bitrate,
+                                                          int txPin, int rxPin) {
+    StartupResult result;
+    if (!readOnBoot) {
+        result.message = "CAN inactive. Enable the single-axis read in menuconfig.";
+        return result;
+    }
+    if (node < 1 || node > 127 || bitrate <= 0 || bitrate > 1000000 ||
+        txPin == rxPin || !availablePin(txPin) || !availablePin(rxPin)) {
+        result.message = "CAN inactive. Check the node, bitrate and GPIO settings.";
+        return result;
+    }
     T::TwaiConfig bus;
-    bus.txPin = CONFIG_AXIS_TX_GPIO;
-    bus.rxPin = CONFIG_AXIS_RX_GPIO;
-    bus.bitrate = CONFIG_AXIS_BITRATE;
+    bus.txPin = txPin;
+    bus.rxPin = rxPin;
+    bus.bitrate = bitrate;
     bus.sdkTxQueueDepth = 1;
     bus.rxQueueDepth = 16;
-    const uint8_t node = CONFIG_AXIS_NODE;
-#ifndef CONFIG_AXIS_READ_ON_BOOT
-    std::puts("CAN inactive. Enable the single-axis read in menuconfig.");
-    return;
-#endif
-    if (!node || !bus.bitrate || bus.txPin == bus.rxPin || !availablePin(bus.txPin) || !availablePin(bus.rxPin)) {
-        std::puts("CAN inactive. Check the node, bitrate and GPIO settings.");
-        return;
-    }
-    M::AxisMode mode = M::AxisMode::UNKNOWN;
-    M::AxisOperationResult result;
-    const char* error = adapter.start(bus) ? readMode(node, mode, result) : "TWAI start failed";
+    result.attempted = true;
+    result.message = adapter.start(bus) ? readMode(static_cast<uint8_t>(node), result.mode, result.read)
+                                        : "TWAI start failed";
+    result.read.native = M::AxisNativeEvidence();
     const bool invalidated = owner.reportController(C::ControllerState::RECOVERING, owner.lastTimeUs());
     const bool stopped = adapter.shutdown();
-    if (error)
-        std::printf("Node %u: %s (outcome %u, execution %u)\n", unsigned(node), error,
-                    unsigned(result.outcome), unsigned(result.execution));
+    result.retired = invalidated && stopped;
+    return result;
+}
+
+AxisReadExample::StartupResult AxisReadExample::runConfiguredStartup() {
+#ifdef CONFIG_AXIS_READ_ON_BOOT
+    const bool readOnBoot = true;
+#else
+    const bool readOnBoot = false;
+#endif
+    return runStartup(readOnBoot, CONFIG_AXIS_NODE, CONFIG_AXIS_BITRATE, CONFIG_AXIS_TX_GPIO, CONFIG_AXIS_RX_GPIO);
+}
+
+extern "C" void app_main() {
+    const auto result = AxisReadExample::runConfiguredStartup();
+    if (!result.attempted) {
+        std::puts(result.message);
+        return;
+    }
+    const unsigned node = CONFIG_AXIS_NODE;
+    if (result.message)
+        std::printf("Node %u: %s (outcome %u, execution %u)\n", node, result.message,
+                    unsigned(result.read.outcome), unsigned(result.read.execution));
     else
-        std::printf("Node %u mode: %s\n", unsigned(node), modeName(mode));
-    if (!invalidated || !stopped)
+        std::printf("Node %u mode: %s\n", node, modeName(result.mode));
+    if (!result.retired)
         std::puts("Controller retirement unconfirmed. Keep storage alive and investigate.");
 }

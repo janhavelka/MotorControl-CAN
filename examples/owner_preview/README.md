@@ -57,11 +57,10 @@ frames. The two passive heartbeat/EMCY pairs affect liveness/history without
 adding successful services. READY makes no drive-fault or motion-readiness claim;
 this fixture never interprets the conflicting `6041` alarm-bit dialect.
 
-The owner's eight-record diagnostic ring fills during these exchanges and
-overwrites its oldest copies. The preview pulls only three records, then calls
-`clearStats`: interface totals and binding totals become zero, while health
-state, timestamps/known flags, failure history and the five remaining diagnostic
-copies survive. Fake receive, report and transmission callback counts prove
+The two exchanges produce 12 diagnostic records without filling the ring.
+The preview pulls three records, then calls `clearStats`: interface totals and
+binding totals become zero, while health state, timestamps/known flags,
+failure history and nine diagnostic copies survive. Fake receive, report and transmission callback counts prove
 these local diagnostic calls create no transport traffic. In a live application,
 drain copies under a separate bounded output budget while continuing owner
 service turns; the synchronous `Transport.observe` callback must not print or
@@ -74,6 +73,20 @@ inconclusive. No health label introduces retries, replay, fault clearing or
 recovery automation.
 
 ## Build and run
+
+To use the installed exports, install matching core and bus ZIPs as described in
+the [bus package guide](../../packaging/bus/README.md#native-build). Copy this
+directory outside the checkout. From the copy, replace the example paths with
+the two install prefixes and build the C++11 application.
+
+```powershell
+cmake -S . -B build -G Ninja "-DCMAKE_PREFIX_PATH=C:/install/core;C:/install/bus"
+cmake --build build
+& './build/owner_preview.exe'
+```
+
+In a POSIX shell, supply the two absolute prefixes separated by a semicolon
+in the quoted argument and run `./build/owner_preview`.
 
 From the repository root in PowerShell with CMake, Ninja and a C++11 compiler:
 

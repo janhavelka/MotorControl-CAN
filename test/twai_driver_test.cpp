@@ -3,6 +3,7 @@
 #include "IdfTwaiDriver.h"
 #include "esp_twai_onchip.h"
 #include "hal/twai_ll.h"
+#include "../examples/minimal_idf/main/Startup.h"
 #include <climits>
 #include <cstdio>
 #include <cstdlib>
@@ -34,7 +35,7 @@ struct FakeSdk {
     bool frameDuringClockSample = false, frameAfterEmptyCheck = false;
     Call fail = Call::RECEIVE;
     bool failEnabled = false, memoryInternal = true, live = false;
-    bool immediate = false, rxFail = false;
+    bool immediate = false, rxFail = false, abortModeRead = false;
     bool bootOnExit = false, deferredDone = false, deferredSuccess = false;
     // Bus-off taking effect after the state query, seen by the SDK at disable.
     bool busOffAtDisable = false, invalidStateAtDisable = false;
@@ -154,6 +155,31 @@ int64_t esp_timer_get_time() {
         sdk.hardwareRxCount = 1;
     }
     return sdk.nowUs;
+}
+void vTaskDelay(unsigned ticks) {
+    CHECK(ticks == 1 && sdk.nowUs < 20000);
+    sdk.nowUs += 1000;
+    if (sdk.transmissions == sdk.receives)
+        return;
+    CHECK(sdk.pending && sdk.transmissions == sdk.receives + 1 && sdk.transmissions <= 2);
+    const bool status = sdk.transmissions == 1;
+    const uint8_t bytes[] = {0x40, uint8_t(status ? 0x41 : 0x61), 0x60, 0, 0, 0, 0, 0};
+    CHECK(sdk.pending->header.id == 0x601 && sdk.pending->header.dlc == 8 &&
+          !sdk.pending->header.ide && !sdk.pending->header.rtr && !sdk.pending->header.fdf &&
+          sdk.pending->buffer_len == sizeof(bytes) && !std::memcmp(sdk.pending->buffer, bytes, sizeof(bytes)));
+    sdk.rxHeader = twai_frame_header_t();
+    sdk.rxHeader.id = 0x581;
+    sdk.rxHeader.dlc = 8;
+    std::memcpy(sdk.rxBytes, bytes, sizeof(bytes));
+    sdk.rxBytes[0] = status ? 0x4b : 0x4f;
+    sdk.rxBytes[4] = status ? 0x40 : 1;
+    if (!status && sdk.abortModeRead) {
+        sdk.rxBytes[0] = 0x80;
+        sdk.rxBytes[4] = 0;
+        sdk.rxBytes[6] = 2;
+        sdk.rxBytes[7] = 6; // Object does not exist (synthetic SDO abort).
+    }
+    sdk.receiveCallback();
 }
 uint32_t twai_ll_get_rx_msg_count(twai_dev_t* hardware) {
     CHECK(hardware == &fakeTwaiHardware && sdk.live && sdk.criticalDepth != 0);
@@ -1067,7 +1093,44 @@ void ownerWake() {
     CHECK(sdk.notifies == 3);
     stop(driver);
 }
-int main() {
+void minimalStartup(bool failedRead) {
+    reset();
+    const auto passive = AxisReadExample::runStartup(false, 1, 500000, 5, 6);
+    CHECK(!passive.attempted && passive.message && sdk.count == 0 && !sdk.live && sdk.transmissions == 0);
+    auto invalid = AxisReadExample::runStartup(true, 1, 500000, 5, 5);
+    CHECK(!invalid.attempted && invalid.message && sdk.count == 0 && !sdk.live && sdk.transmissions == 0);
+    invalid = AxisReadExample::runStartup(true, 0, 500000, 5, 6);
+    CHECK(!invalid.attempted && sdk.count == 0 && !sdk.live && sdk.transmissions == 0);
+    invalid = AxisReadExample::runStartup(true, 1, 500000, 19, 6);
+    CHECK(!invalid.attempted && sdk.count == 0 && !sdk.live && sdk.transmissions == 0);
+
+    sdk.immediate = true;
+    sdk.abortModeRead = failedRead;
+    const auto result = AxisReadExample::runConfiguredStartup();
+    CHECK(result.attempted && result.retired && !sdk.live && !sdk.callbacks.on_rx_done);
+    CHECK(sdk.transmissions == 2 && sdk.receives == 2 && sdk.calls[0] == Call::CREATE &&
+          sdk.calls[sdk.count - 2] == Call::DISABLE && sdk.calls[sdk.count - 1] == Call::DELETE);
+    if (failedRead) {
+        CHECK(result.message && std::strcmp(result.message, "read failed") == 0);
+        CHECK(result.read.state == M::ActionState::FAILED &&
+              result.read.outcome == M::ActionOutcome::PROTOCOL_REJECTED &&
+              result.read.execution == M::ActionExecution::REJECTED && result.mode == M::AxisMode::UNKNOWN &&
+              result.read.completion == M::ActionCompletion::NOT_OBSERVED);
+    } else {
+        CHECK(!result.message && result.mode == M::AxisMode::POSITION &&
+              result.read.state == M::ActionState::SUCCEEDED &&
+              result.read.execution == M::ActionExecution::ACKNOWLEDGED &&
+              result.read.completion == M::ActionCompletion::OBSERVED);
+    }
+}
+
+int main(int argc, char** argv) {
+    if (argc == 2) {
+        CHECK(std::strcmp(argv[1], "startup") == 0 || std::strcmp(argv[1], "failed-read") == 0);
+        minimalStartup(std::strcmp(argv[1], "failed-read") == 0);
+        std::printf("Minimal IDF startup: %u assertions\n", checks);
+        return 0;
+    }
     initializationAndConfiguration();
     ownerWake();
     timingWindow();

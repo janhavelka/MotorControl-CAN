@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import posixpath
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -58,6 +59,53 @@ def check_archive_links(package):
             resolved = posixpath.normpath(posixpath.join(posixpath.dirname(name), unquote(parsed.path)))
             require(resolved in members,
                     "Exported Markdown link has no packaged target: {} -> {}".format(name, target))
+
+
+def check_owner_preview(run, base, work, core, bus):
+    """Run the public example alone and audit the resolved executable target."""
+    require(work != ROOT and ROOT not in work.parents, "Owner preview must be outside the checkout")
+    project = work / "standalone owner preview"
+    project.mkdir()
+    for member in ("CMakeLists.txt", "main.cpp"):
+        shutil.copy2(ROOT / "examples/owner_preview" / member, project / member)
+    build = work / "standalone owner build"
+    query = build / ".cmake/api/v1/query"
+    query.mkdir(parents=True)
+    (query / "codemodel-v2").touch()
+    run(*base, "-S", str(project), "-B", str(build), "-DCMAKE_PREFIX_PATH=" + str(core) + ";" + str(bus),
+        "-DCMAKE_EXE_LINKER_FLAGS=", cwd=project)
+    cache = (build / "CMakeCache.txt").read_text(encoding="utf-8")
+    for name, prefix in (("MotorControlCAN", core), ("MotorControlCANBus", bus)):
+        match = re.search(rf"^{name}_DIR:PATH=(.*)$", cache, re.MULTILINE)
+        require(match and Path(match[1]).resolve() == prefix / "lib/cmake" / name,
+                f"{name} was discovered outside its relocated prefix")
+    reply = build / ".cmake/api/v1/reply"
+    model = json.loads(next(reply.glob("codemodel-v2-*.json")).read_bytes())
+    targets = model["configurations"][0]["targets"]
+    require([target["name"] for target in targets] == ["owner_preview"], targets)
+    target = json.loads((reply / targets[0]["jsonFile"]).read_bytes())
+    require([item["path"] for item in target["sources"]] == ["main.cpp"], target["sources"])
+    includes = {Path(item["path"]).resolve() for group in target["compileGroups"]
+                for item in group["includes"]}
+    require(core / "sdk/include" in includes and all(
+        p == core / "sdk/include" or bus / "sdk/include" in p.parents for p in includes), includes)
+    standard = re.search(r"^CMAKE_CXX_STANDARD_LIBRARIES:STRING=(.*)$", cache, re.MULTILINE)
+    system_libraries = set(shlex.split(standard[1], posix=False)) if standard else set()
+    link_fragments = target["link"]["commandFragments"]
+    require(not any(item["role"] == "libraryPath" for item in link_fragments), link_fragments)
+    libraries = {(build / token.strip('"')).resolve() for item in link_fragments if item["role"] == "libraries"
+                 for token in shlex.split(item["fragment"], posix=False) if token not in system_libraries}
+    expected = {(prefix / "lib" / archive.name).resolve()
+                for prefix, names in ((core, ("MotorControlCAN",)),
+                                      (bus, ("MotorControlCANOwner", "MotorControlCANCanopenNode",
+                                             "canopennode_sdo")))
+                for name in names for archive in (prefix / "lib").iterdir()
+                if archive.stem in (name, "lib" + name)}
+    require(len(expected) == 4 and libraries == expected, (libraries, expected))
+    run(base[0], "--build", str(build), cwd=project)
+    output = run(str(build / ("owner_preview.exe" if os.name == "nt" else "owner_preview")), cwd=project)
+    require("Two retained uploads: loop=2, encoder raw=1000; passive EMCYs=2." in output and
+            "Cached communication=READY; services=2/0, confirmed TX=2, RX=6." in output, output)
 
 
 def check_package(args, work, summary):
@@ -238,6 +286,10 @@ def check_package(args, work, summary):
     run(str(module_exe))
 
     bus = check_bus(run, base, work, relocated, version, strict, check_archive_links)
+    owner_work = (tempfile.TemporaryDirectory(prefix="MotorControlCAN owner ")
+                  if work == ROOT or ROOT in work.parents else contextlib.nullcontext(work))
+    with owner_work as owner_directory:
+        check_owner_preview(run, base, Path(owner_directory).resolve(), relocated, bus)
     # Copy only application front ends. Every library comes from a relocated install.
     probe = work / "native probe consumer"
     for directory in ("common", "native_probe", "device_evidence", "discovery_preview", "units_preview",
@@ -287,7 +339,7 @@ def check_package(args, work, summary):
     run(cmake, "--build", str(work / "idf build"))
     print("PASS: exported source/Markdown links, README workflow, independent headers, "
           "C++11/C++17/no-RTTI, relocated install, "
-          "bus component installs, isolated two-axis motion consumer, native applications, "
+          "bus component installs, isolated two-axis motion consumer and owner preview, native applications, "
           "capacity mismatch, missing dependency, IDF CMake boundary")
 
 

@@ -75,8 +75,9 @@ configuration or specific missing measurement gives it a new purpose.
    remote withdrawal before queuing a start. Require both local transmissions before
    the single SYNC, independent shaft timing and a comparison with [separate SDO
    starts](bench/20261217-pair/README.md), about 0.23 s apart in one console run. Report the measurement resolution. See [Q27 and Q28](device_conflicts.md).
-3. **Firmware handoff.** The [standalone ESP-IDF consumer](../examples/minimal_idf/README.md)
-   builds from the two exports. Its default configuration leaves CAN inactive.
+3. **Firmware handoff.** The [isolated consumer checks](reports/P8.md#10)
+   cover the native preview, both standalone ESP-IDF configurations and
+   startup against a fake SDK. The default configuration leaves CAN inactive.
    Confirm live identification and readback, explicit motion,
    stop, release, loss and recovery on the selected image. No automatic replay.
    Document what the firmware must supply, including wiring, scheduling, limits,
