@@ -140,8 +140,8 @@ candidate that passes the state and 2501 rules succeeds from the fresh prior
 read with no frame, no notice and no epoch change. The earliest acquisition
 in the state and control reads sets the inclusive prerequisite age cutoff.
 Both `nextDriver` and the possible-transmission notice check that cutoff
-before the write can reach the controller. Readback follows the overall
-operation deadline. Before handing the queued word to a controller, call
+through owner handoff. This does not bound later controller or wire timing.
+Readback follows the overall operation deadline. Before handing off the queued word, call
 `noteDriverTransmission` with the actual application/axis binding. That
 withdraws the configuration generation once, so prepared targets and old reads
 fail their epoch checks before any effect is possible.
@@ -170,13 +170,13 @@ the user on 2026-11-04. A 2500 change can therefore act on an energized motor: c
 change the phase current. No source gives a drive-state precondition or an
 activation interval, and none is inferred from another profile.
 
-Recorded delta from RS: RS refuses every control write, the algorithm selector
-included, unless `CONTROL_EFFECTS_REQUIRED` qualification and a qualified
-current tuple are supplied (`DriverSettings.cpp` lines 366-433). This 2500 write
-has no such gate. Its only evidence gate is an attended bench trial (T1): one
-write from 2 to 1 and back on one CL86-C, with a phase-current probe, an
-unloaded shaft and the drive power cutoff at hand. Until that passes, a changed
-selector is an unqualified action on a possibly energized drive.
+The ESS RS writer checks setting effects and intermediate current values in
+`DriverSettings.cpp` (`validateModelAndEffects` and `validateIntermediateCurrentTuple`).
+Those model-specific checks do not qualify a CAN loop change. The S2 loop
+trial additionally requires the released report in `2100` bit 4. Its readback
+leaves loop activation and phase current unverified. Qualification still
+needs the installed motor's rating, an unloaded shaft, a phase-current
+probe and an independent cutoff for an attended change and restoration.
 
 ## Other accounting
 
@@ -230,7 +230,7 @@ original EN86/ZH86 PDF pages 19-20. Every row is U16 RW in the EDS, with no defa
 
 | Index | Meaning | Unit and range evidence | Specimens | Library access today |
 | --- | --- | --- | --- | --- |
-| 2500 | Loop mode: 0 noneffective, 1 open, 2 closed loop | 0..2, documented | 2 | Read; typed write `prepareControlSettings` (console `control set`); never run on a drive |
+| 2500 | Loop mode: 0 noneffective, 1 open, 2 closed loop | 0..2, documented | 2 | Read and typed write via `prepareControlSettings`. Console `control set` requires reserved control and state reads. S2 trial 56419 confirmed register readback only. |
 | 2501 | Encoder resolution | No unit or range | 4000 | Read only |
 | 2502 | Maximum peak current | mA, no range. EN86 PDF p3 gives 8 A maximum output current, but both drives read 8400 (8.4 A); no source explains this | 8400 | Read only |
 | 2503..2505 | Closed-loop maximum, closed-loop base and open-loop maximum current ratios | %, no base, range or ordering | 100, 40, 100 | Read only |

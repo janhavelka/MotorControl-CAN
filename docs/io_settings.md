@@ -274,9 +274,10 @@ terminal separately with the documented load and wiring.
 ## Per-field decisions for DO, filters and output commands
 
 No typed write exists for any field here. A raw accessor would not close one. Pages are
-PDF pages. All sources below claim CL86-C/OL86-C, except that OP86's page headers read
-CL57-C/OL57-C and its pages 5-14 match the 57C operating manual. No source names a
-firmware, and the specimens' `2000`/`2001` codes have no published table.
+PDF pages. EN86 and ZH86 cover CL86-C/OL86-C. ZH57 covers the 57C models.
+OP86 has an 86C cover, but its pages 5–14 match the 57C operating manual,
+including the 57C headings on pp. 6–7. Neither the family EDS nor the manuals
+establish a firmware match for the specimens' `2000`/`2001` codes.
 
 | Field | Claims | Decision | What closes it |
 | --- | --- | --- | --- |
@@ -301,8 +302,8 @@ as p8 prints them, where the EDS prints 0, so EDS defaults are not this firmware
 
 `2102` bits 0..2 are logical output reports. OP86 proposes `60FE` bits 16..18 with
 unresolved 86C applicability. Terminal state requires its own measurement.
-No startup, recovery or motion-preparation
-path touches any of these, and writing both disputed layouts to see which works is prohibited.
+The `MONITORS` block includes a read of `2102`. Startup, recovery and motion
+preparation never write output settings or commands. Never try both disputed layouts.
 
 A later `60FE` candidate should follow the dependency checked by the ESS RS custom output path: a
 terminal's bit only while that terminal holds its own user-defined function, with no cross

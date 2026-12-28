@@ -857,13 +857,17 @@ void loopStateAndEncoderPolicy() {
             CHECK(status && c.changed == 1 && c.requested[0] == mode && c.requested[1] == encoder);
         }
 }
-void loopPrerequisiteAgeThroughTransmission() {
+void loopPrerequisiteAgeThroughTransmission(uint64_t handoffUs) {
     for (bool stateFirst : {false, true}) {
         Owner owner;
-        const auto initialState = owner.state();
-        owner.now = stateFirst ? 10 : 0;
+        L::ReadContext state;
+        if (stateFirst) {
+            state = owner.state();
+            owner.now = 10;
+        }
         const auto prior = owner.controlPrior(2, 4000);
-        const auto state = stateFirst ? initialState : owner.state();
+        if (!stateFirst)
+            state = owner.state();
         L::ControlSettings candidate;
         candidate.loopMode = L::LoopMode::OPEN_LOOP;
         L::DriverSettingsContext c;
@@ -873,18 +877,21 @@ void loopPrerequisiteAgeThroughTransmission() {
         L::PreparedRead work;
         CHECK(L::nextDriver(c, owner.reservation, owner.current, 100, work) && work.ready);
         CHECK(work.transfer.index == 0x2500 && work.transfer.direction == C::SdoDirection::DOWNLOAD);
-        const Saved<L::PreparedRead> savedWork(work);
-        const Saved<L::DriverSettingsContext> savedContext(c);
-        const Saved<M::Binding> savedBinding(owner.current);
-        const auto next = L::nextDriver(c, owner.reservation, owner.current, 101, work);
-        CHECK(!next && next.detail == int32_t(M::ReadError::TIME));
-        savedWork.unchanged(work);
-        const auto late = L::noteDriverTransmission(c, owner.reservation, owner.current, 101);
-        CHECK(!late && late.detail == int32_t(M::ReadError::TIME));
-        savedContext.unchanged(c);
-        savedBinding.unchanged(owner.current);
+        owner.now = handoffUs;
+        if (handoffUs > 100) {
+            const Saved<L::PreparedRead> savedWork(work);
+            const Saved<L::DriverSettingsContext> savedContext(c);
+            const Saved<M::Binding> savedBinding(owner.current);
+            const auto next = L::nextDriver(c, owner.reservation, owner.current, owner.now, work);
+            CHECK(!next && next.detail == int32_t(M::ReadError::TIME));
+            savedWork.unchanged(work);
+            const auto late = L::noteDriverTransmission(c, owner.reservation, owner.current, owner.now);
+            CHECK(!late && late.detail == int32_t(M::ReadError::TIME));
+            savedContext.unchanged(c);
+            savedBinding.unchanged(owner.current);
+            continue;
+        }
 
-        owner.now = 100;
         const auto writeId = owner.transmit(work.transfer, &c);
         CHECK(c.effectsPossible && owner.current.configurationGeneration == 8);
         const auto ack = owner.respond(writeId, work.transfer, 0);
@@ -914,6 +921,7 @@ int main() {
     settingsAdmissionAndShape();
     loopFailureRetentionAndPublication();
     loopStateAndEncoderPolicy();
-    loopPrerequisiteAgeThroughTransmission();
+    loopPrerequisiteAgeThroughTransmission(100);
+    loopPrerequisiteAgeThroughTransmission(101);
     std::printf("tuning: %u checks passed\n", checks);
 }
