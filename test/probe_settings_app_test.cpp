@@ -696,6 +696,59 @@ void failedPolarityTrialsStayRetained() {
         }
     }
 }
+void bootBeforeInputSettlement() {
+    for (unsigned limited = 0; limited < 2; ++limited) {
+        Rig rig;
+        if (!limited) {
+            seedTrial(rig);
+            checkPolarityChange(rig, 1, 0xa5c8, 0xa5ca);
+        }
+        const unsigned first = rig.wire.sentCount;
+        L::DriverContext prior;
+        L::ReadContext state;
+        rig.prerequisites(prior, state, L::DriverGroup::IO_INPUT_CONFIGURATION);
+        L::IoObservation observed;
+        CHECK(L::getIo(prior, rig.current, rig.now, AGE, observed));
+        if (limited) {
+            CHECK(rig.settings.captureInputs(rig.now));
+            L::InputEdit edit;
+            edit.input = 3;
+            edit.value = 7;
+            CHECK(rig.settings.requestInputEdit(edit, rig.now, DEADLINE));
+        } else {
+            CHECK(rig.settings.requestIo(polarityTrial(observed, 1), rig.now, DEADLINE));
+        }
+        for (unsigned i = 0; i < 100 && rig.wire.sentCount < first + 24; ++i)
+            rig.progress();
+        CHECK(rig.wire.sentCount == first + 24);
+        checkInputUploads(rig, first + 15);
+        rig.turn(); // Owner retains the last reply before the bridge consumes it.
+        rig.wire.push(OwnerRig::frame(0x701, 1), rig.now + 1);
+        rig.turn();
+        CHECK(!rig.owner.sequence(rig.session.sequence()));
+        rig.progress();
+        const auto& result = rig.settings.context();
+        const auto* last = rig.settings.lastCompletion();
+        CHECK(last && last->outcome == C::SdoOutcome::SUCCESS &&
+              last->transfer.index == 0x2400 && last->transfer.subindex == 8);
+        CHECK(result.effectsPossible && result.confirmed == (limited ? 32 : 2) &&
+              result.acknowledgedUs[limited ? 5 : 1] && !result.uncertain);
+        const Saved<L::IoObservation> saved(observed);
+        CHECK(!L::getIo(result, result.reservation, rig.current, rig.now, AGE, observed));
+        saved.unchanged(observed);
+        CHECK(result.state == L::SettingsState::FAILED && result.outcome == M::ReadOutcome::INVALIDATED);
+        if (limited) {
+            const auto& snapshot = rig.settings.inputSnapshot();
+            CHECK(!snapshot.operation && snapshot.uncertain);
+            L::InputEdit next;
+            bool changed = false;
+            CHECK(!L::nextInputRestore(snapshot, next, changed));
+        }
+        CHECK(!rig.settings.finishBinding(rig.now));
+        rig.progress();
+        CHECK(rig.settings.retained() && !rig.settings.active() && rig.wire.sentCount == first + 24);
+    }
+}
 void explicitSelectorRoundTripAndBindingFollow() {
     Rig rig;
     L::DriverContext prior;
@@ -1370,6 +1423,7 @@ int main() {
     inputConfirmationRequiresLiveReservation();
     delayedPolarityTrial();
     failedPolarityTrialsStayRetained();
+    bootBeforeInputSettlement();
     explicitSelectorRoundTripAndBindingFollow();
     partialAcknowledgementRetainsUnknownEffect();
     acknowledgementDoesNotHideReadbackFailure();

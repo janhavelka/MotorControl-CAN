@@ -33,6 +33,8 @@ struct Drive {
     int32_t velocity = 0, position = 0;
     unsigned cycle = 0, downloads = 0;
     uint16_t selector = 0;
+    uint8_t method = 24;
+    bool muteMethod = false;
     bool triggered = false, complete = true, muteTrigger = false, muteStop = false;
     // Client aborts received (prompt 55's one 0x05040000 abort after a response timeout). An
     // abort is no download, and a server never answers one.
@@ -55,6 +57,11 @@ struct Drive {
             if (index == 0x2202) {
                 CHECK(sent.data[0] == 0x2b && !sub && valueOf(sent) <= 1);
                 selector = uint16_t(valueOf(sent));
+            } else if (index == 0x6098) {
+                CHECK(sent.data[0] == 0x2f && !sub);
+                method = sent.data[4];
+                if (muteMethod)
+                    return false;
             } else if (index == 0x6040) {
                 const uint32_t word = valueOf(sent);
                 if (word == 0x001f) {
@@ -75,7 +82,7 @@ struct Drive {
                 } else
                     CHECK(false);
             } else
-                CHECK(index == 0x6098 || index == 0x6099 || index == 0x609a || index == 0x607c);
+                CHECK(index == 0x6099 || index == 0x609a || index == 0x607c);
             out.data[0] = 0x60;
             return true;
         }
@@ -149,6 +156,22 @@ struct Drive {
             break;
         case 0x2202:
             raw = selector;
+            break;
+        case 0x607c:
+            size = 4;
+            break;
+        case 0x6098:
+            raw = method;
+            size = 1;
+            break;
+        case 0x6099:
+            CHECK(sub <= 2);
+            raw = !sub ? 2 : sub == 1 ? 120 : 60;
+            size = sub ? 4 : 1;
+            break;
+        case 0x609a:
+            raw = 100;
+            size = 4;
             break;
         case 0x607d:
             CHECK(sub <= 2);
@@ -731,6 +754,44 @@ void cancelledSetupKeepsOriginalReference() {
     reference.unchanged(r.reference);
     CHECK(!r.writes(0x6040, 31) && !r.session.homeNeedsStop());
 }
+void interruptedSetupRetiresHomeRead() {
+    scenario = "method changed before trigger, old coordinates still valid";
+    for (unsigned lost = 0; lost < 2; ++lost) {
+        Rig r;
+        r.ready();
+        L::DriverContext prior;
+        const auto op = r.session.beginOperation(r.now + DEADLINE, r.now);
+        CHECK(op && L::prepareDriverRead(prior, r.current(), op, r.now, r.now + DEADLINE,
+                                        reads(), L::DriverGroup::HOMING));
+        r.read(prior.read);
+        L::DriverObservation observed;
+        CHECK(L::getDriver(prior, r.current(), r.now, DEADLINE, observed) &&
+              observed.homeMethodRaw == 24);
+        L::DriverContext* retained[] = {&prior, &r.driver};
+        CHECK(r.session.retainSettings(retained, 2));
+        const Saved<M::AxisReference> reference(r.reference);
+        r.drive.muteMethod = lost;
+        CHECK(r.start());
+        for (unsigned i = 0; i < 100 && !r.writes(0x6098, 29); ++i)
+            r.step();
+        CHECK(r.writes(0x6098, 29) == 1);
+        if (!lost)
+            CHECK(r.session.cancelHome(r.now));
+        r.finish();
+        const auto& home = r.session.homeAction();
+        CHECK(r.drive.method == 29 && r.drive.downloads == 2 && !r.writes(0x6040, 31));
+        CHECK(home.state == M::ActionState::FAILED && home.effectsPossible &&
+              !home.coordinatesInvalidated && home.setupEvidenceMask == 1);
+        CHECK(home.uncertain == bool(lost));
+        reference.unchanged(r.reference);
+        observed.homeMethodRaw = 99;
+        const Saved<L::DriverObservation> saved(observed);
+        CHECK(!L::getDriver(prior, r.current(), r.now, DEADLINE, observed));
+        saved.unchanged(observed);
+        CHECK(prior.read.invalidated && prior.read.values[1].raw == 24);
+        CHECK(L::getDriver(r.driver, r.current(), r.now, DEADLINE, observed));
+    }
+}
 void cancelledQueuedTriggerKeepsWithdrawalWithoutMotion() {
     scenario = "queued trigger cancellation boundary";
     Rig r;
@@ -1025,6 +1086,7 @@ int main() {
     homeFromTwoQualifiedRoutes(HomePdoCase::EXPIRE_TRIGGER);
     explicitStopKeepsHomeAndStopSeparate();
     cancelledSetupKeepsOriginalReference();
+    interruptedSetupRetiresHomeRead();
     cancelledQueuedTriggerKeepsWithdrawalWithoutMotion();
     escalationRetainsTheFirstStopFailure();
     unknownTriggerSurvivesReopenAndBestEffortStop();
