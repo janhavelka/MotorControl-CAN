@@ -1473,6 +1473,10 @@ Live two-drive motion on an installed consumer, its loss case, the
 integration guide and final candidate CI remain P8 work.
 The [step 10 consumer checks](P8.md#10) record the standalone native preview
 and the two minimal ESP-IDF configurations.
+[Step 12](P8.md#12) verifies the two-axis example's own command path against
+the relocated exports and records its separate compile-only image. See
+that result for both guard boundaries, equal-identity substitution,
+upload review and width refusals, recovery, and the remaining attended work.
 
 ## Wired stop
 

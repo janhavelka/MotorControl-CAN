@@ -534,6 +534,9 @@ void guard(unsigned slot) {
                 auto wrong = exact;
                 ++wrong.channel.binding.bindingGeneration;
                 CHECK(!r.app.beforeDownload(r.sequence, wrong, r.now));
+                wrong = exact;
+                wrong.channel.binding = r.app.node(1 - slot)->route.binding;
+                CHECK(!r.app.beforeDownload(r.sequence, wrong, r.now));
                 auto sequence = r.sequence;
                 ++sequence.generation;
                 CHECK(!r.app.beforeDownload(sequence, exact, r.now));
@@ -601,6 +604,13 @@ void guard(unsigned slot) {
 }
 
 void recovery(unsigned slot) {
+    {
+        Rig r;
+        r.repeatedGrant = true;
+        CHECK(r.refresh(slot).status.detail == int32_t(M::ReadError::READ_EFFECT));
+        CHECK(r.uploads(slot, 0x1009) == 1 && r.uploads(slot, 0x2400) == 1);
+        CHECK(!r.uploads(slot, 0x607d) && !r.writes(slot));
+    }
     {
         Rig r;
         r.peerMode(1 - slot); // Confirm this channel before granting any unknown-effect read.
@@ -678,18 +688,28 @@ void recovery(unsigned slot) {
         CHECK(!r.app.refresh(slot, r.next++, old, true, r.now + 900000, r.now));
         r.drives[slot] = Drive();
         r.drives[slot].mute = 0x1000;
-        const unsigned beforeMarker = r.sdk.sent;
-        CHECK(r.app.resynchronize(slot, r.now));
-        for (unsigned i = 0; i < 10 && r.sdk.sent == beforeMarker; ++i)
+        {
+            const unsigned beforeMarker = r.sdk.sent;
+            CHECK(r.app.resynchronize(slot, r.now));
+            for (unsigned i = 0; i < 10 && r.sdk.sent == beforeMarker; ++i)
+                r.tick();
+            CHECK(r.sdk.sent == beforeMarker + 1 && r.sdk.last.data[0] == 0x40 &&
+                  indexOf(r.sdk.last) == 0x1000);
             r.tick();
-        CHECK(r.sdk.sent == beforeMarker + 1 && r.sdk.last.data[0] == 0x40 && indexOf(r.sdk.last) == 0x1000);
-        const auto marker = r.sdk.last;
+            // A trigger ACK after boot contradicts the marker premise on
+            // this response identifier. It cannot settle the marker.
+            r.sdk.push(late, r.now + 1);
+            r.tick();
+            CHECK(!r.app.reopen(slot, r.now));
+            CHECK(!r.command(slot, Op::MOVE_ABSOLUTE, &intent));
+            CHECK(r.writes(slot) == writes);
+            r.peerMode(slot);
+        }
+        // Establish a separate clean boot boundary after the contradiction.
+        r.event(0x701 + slot, 1, 0);
         r.tick();
-        CHECK(!r.app.reopen(slot, r.now));
         r.drives[slot].mute = 0;
-        M::Frame matched;
-        CHECK(r.drives[slot].reply(marker, matched));
-        r.sdk.push(matched, r.now + 1);
+        CHECK(r.app.resynchronize(slot, r.now));
         bool reopened = false;
         for (unsigned i = 0; i < 40 && !reopened; ++i) {
             r.tick();
@@ -709,7 +729,8 @@ void recovery(unsigned slot) {
         r.drives[slot].abort = 0x607d;
         const auto failed = r.refresh(slot);
         CHECK(failed.outcome == M::ReadOutcome::PROTOCOL_REJECTED && failed.abortCode == 0x06020000);
-        CHECK(!r.command(slot, Op::MOVE_ABSOLUTE, &intent));
+        const auto failedRefreshIntent = motion(r, slot, bound);
+        CHECK(!r.command(slot, Op::MOVE_ABSOLUTE, &failedRefreshIntent));
         r.drives[slot].abort = 0;
         CHECK(r.refresh(slot).outcome == M::ReadOutcome::SUCCESS);
         CHECK(r.app.acknowledgeStandstill(slot, r.now));
@@ -722,7 +743,13 @@ void recovery(unsigned slot) {
         CHECK(r.result(slot, id, 1000).value.state == M::ActionState::SUCCEEDED);
         CHECK(lost.effectsPossible && lost.target.nodeGeneration == old.boot);
         CHECK(r.refresh(slot).outcome == M::ReadOutcome::SUCCESS);
-        const auto newMove = motion(r, slot, bound);
+        auto newMove = motion(r, slot, bound);
+        const auto newReference = newMove.reference;
+        newMove.reference = intent.reference;
+        const unsigned beforeStaleReference = r.sdk.sent;
+        CHECK(!r.command(slot, Op::MOVE_ABSOLUTE, &newMove));
+        CHECK(r.sdk.sent == beforeStaleReference);
+        newMove.reference = newReference;
         const uint32_t renewed = r.next;
         CHECK(r.command(slot, Op::MOVE_ABSOLUTE, &newMove));
         CHECK(r.result(slot, renewed).value.state == M::ActionState::SUCCEEDED);
