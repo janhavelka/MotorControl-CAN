@@ -8,8 +8,9 @@ Continue with **[16 · Check axis placement and retained data](16_storage.md)**
 on `main` tracking `origin/main`. Select [one step](../START_HERE.md#select-one-step)
 by filename. For [AgentCore](../START_HERE.md#agentcore-in-vs-code), confirm
 **Only the next prompt** shows that file and check the latest review for it.
-Use the [step 15 image settings and measurements](../../reports/residual_software_audit.md#15)
-for the equal-capacity placement tests. Step 16 is independent of the
+Match the [reviewed step 15 images](../../reports/residual_software_audit.md#15)
+in placement tests. Use 3 SDO channels on S2 and 2 on S3, with 8 PDO
+routes on each. Step 16 is independent of the
 [step 12 package rerun](../../reports/P8.md#12) still needed before 28.
 Update this pointer and the relevant row when handing off.
 
@@ -39,7 +40,7 @@ leaves the package's physical and CI requirements open.
 | 12 | [Exercise explicit two-axis operation and loss](12_integration.md) | Partial | [Independent review](../../reports/P8.md#12) fixed expired motion evidence and malformed console input. All 12 CTests, the relocated MinGW run and the isolated ESP32-S3 build passed. Rerun the standard package check on the repaired tree in a Windows shell with working Ninja compiler probes. |
 | 13 | [Verify workload and trace accounting](13_soak.md) | COMPLETE | [Independent host review](../../reports/residual_software_audit.md#13) passed all nine cases, including 11 frozen dump scenarios, PDO dispatch and rejection, pretrial attribution and grant ordering. Attended map restoration and remote CI remain unverified. |
 | 14 | [Preserve soak results until settlement](14_settlement.md) | COMPLETE | [S29 host result and independent review](../../reports/residual_software_audit.md#14) verify trial reuse, ticket and marker settlement, bench admission and matching capture IDs. Ten CTest cases and the rebuilt compile-only S2 image passed. Loaded UART and remote CI remain unverified. |
-| 15 | [Measure capacity and retained storage](15_memory.md) | COMPLETE | [S2 and S3 host measurements](../../reports/residual_software_audit.md#15) cover both verified layouts, strict stack checks, independent size and alignment probes, and eight CTest cases. Loaded heap, stack and timing remain unmeasured. Remote CI is unverified. |
+| 15 | [Measure capacity and retained storage](15_memory.md) | COMPLETE | [Independent review at `ddc65f41`](../../reports/residual_software_audit.md#15) fixed ambiguous image and consumer evidence. Both compile-only builds, both strict database orders, independent size and alignment probes and all eight CTest cases passed. Loaded heap, stack, timing and remote CI remain unverified. |
 | 16 | [Check axis placement and retained data](16_storage.md) | Pending | B04–B06, S65. Compare allocation failures and explicit transfers at equal capacity. |
 | 17 | [Measure service gaps and queue pressure](17_timing.md) | Pending | S33, S41, S54, S45, T05. Separate queue, wire, capture and CI timing. |
 | 27 | [Drive host closure](27_drive_host.md) | Pending | Check P1, P2, P3 and P5 against retained evidence and fakes. |

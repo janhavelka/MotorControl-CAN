@@ -5,6 +5,7 @@ import contextlib
 import io
 import json
 from pathlib import Path
+import shlex
 import sys
 import tempfile
 import unittest
@@ -270,7 +271,9 @@ def write_database(base, target, capacity, edit=None):
     toolchain = retained / "toolchain"
     toolchain.mkdir(parents=True, exist_ok=True)
     build = base / "deleted build" / target
-    sources = dict.fromkeys((*checker.DRIFT_SAMPLES, *checker.LAYOUT_UNITS, checker.IMAGE_ENTRIES[target]))
+    sources = dict.fromkeys((*checker.DRIFT_SAMPLES, *checker.firmware_inventory()[0], checker.IMAGE_ENTRIES[target]))
+    for name in ("cflags", "cxxflags"):
+        (toolchain / name).write_text(" ".join(checker.RESPONSE_FLAGS), encoding="utf-8")
     rows = {}
     for source in sources:
         member = checker.package_member(source)
@@ -278,12 +281,12 @@ def write_database(base, target, capacity, edit=None):
         is_cpp = source.endswith(".cpp")
         compiler = f"xtensa-{target}-elf-{'g++' if is_cpp else 'gcc'}"
         response = "cxxflags" if is_cpp else "cflags"
-        (toolchain / response).write_text(" ".join(checker.RESPONSE_FLAGS), encoding="utf-8")
         flags = [flag for flag in checker.compile_flags(source, "-Os", [], capacity)
                  if flag not in checker.RESPONSE_FLAGS]
         rows[source] = {"file": file.as_posix(), "directory": (build / "component").as_posix(),
                         "command": f'{compiler} @"{build.as_posix()}/toolchain/{response}" ' +
-                                   " ".join(flags + ["-fdiagnostics-color=always", "-Wall"])}
+                                   " ".join(flags + ["-fdiagnostics-color=always", "-Wall", "-c",
+                                                     f'"{file.as_posix()}"'])}
     if edit:
         edit(rows)
     database = retained / "compile_commands.json"
@@ -340,6 +343,59 @@ class ImageInputTests(unittest.TestCase):
             with self.subTest(new=new), self.assertRaisesRegex(checker.StackCheckError, message):
                 self.inputs(self.change_flags(flag, new))
 
+    def test_owner_command_must_compile_the_named_source_with_the_target_compiler(self):
+        for old, new in (("CanBusOwner.cpp", "CanBusDiagnostics.cpp"), ("-c ", "-E "),
+                         ("xtensa-esp32s2-", "other-xtensa-esp32s2-")):
+            with self.subTest(new=new), self.assertRaises(checker.StackCheckError):
+                self.inputs(self.change_flags(old, new))
+
+    def test_native_windows_compile_command_preserves_path_separators(self):
+        def edit(rows):
+            owner = rows[self.OWNER]
+            source = r"C:\build\published\MotorControlCANBus\owner\CanBusOwner.cpp"
+            command = owner["command"].replace('"' + owner["file"] + '"', source)
+            owner["file"] = source.replace("\\", "/")
+            owner["command"] = "C:\\tools\\bin\\" + command
+
+        self.assertEqual(self.inputs(edit)[1], [])
+
+    def test_argument_vector_is_supported_but_conflicting_command_is_ambiguous(self):
+        def arguments(rows):
+            owner = rows[self.OWNER]
+            owner["arguments"] = shlex.split(owner.pop("command"))
+
+        def both(rows):
+            conflict = rows[self.OWNER]["command"].replace("SDO_CHANNELS=3", "SDO_CHANNELS=2")
+            arguments(rows)
+            rows[self.OWNER]["command"] = conflict
+
+        self.assertEqual(self.inputs(arguments)[1], [])
+        with self.assertRaisesRegex(checker.StackCheckError, "ambiguous"):
+            self.inputs(both)
+
+    def test_hidden_preprocessor_capacity_change_is_unsupported(self):
+        for option in ("-Wp,-UMOTORCONTROLCAN_SDO_CHANNELS", "-Xpreprocessor -UMOTORCONTROLCAN_PDO_ROUTES",
+                       "-include other_capacity.h"):
+            with self.subTest(option=option), self.assertRaisesRegex(checker.StackCheckError, "unsupported"):
+                self.inputs(self.change_flags("-Wall", option))
+
+    def test_missing_shared_or_image_specific_consumer_is_rejected(self):
+        with self.assertRaisesRegex(checker.StackCheckError, "FirmwareProbe"):
+            self.inputs(lambda rows: rows.pop("examples/common/FirmwareProbe.cpp"))
+        db = write_database(self.base, self.S2, self.CAPACITY)
+        paths = [row["file"] for row in json.loads(db.read_text(encoding="utf-8"))]
+        main = [path for path in paths if "/examples/" in path]
+        bus = [path for path in paths if "/MotorControlCANBus/" in path]
+        description = {"target": self.S2, "build_component_info": {
+            "main": {"sources": main}, "MotorControlCANBus": {"sources": bus}}}
+        project = db.parent / "project_description.json"
+        project.write_text(json.dumps(description), encoding="utf-8")
+        self.assertEqual(self.inputs()[1], [])
+        main.append("/repo/examples/s2_bench/Soak.cpp")
+        project.write_text(json.dumps(description), encoding="utf-8")
+        with self.assertRaisesRegex(checker.StackCheckError, "Soak.cpp"):
+            self.inputs()
+
     def test_missing_or_ambiguous_image_units_are_rejected(self):
         with self.assertRaisesRegex(checker.StackCheckError, "expected one"):
             self.inputs(lambda rows: rows.pop(self.OWNER))
@@ -362,6 +418,18 @@ class ImageInputTests(unittest.TestCase):
                 checker.image_inputs(pairs, targets)
         (db.parent / "toolchain/cxxflags").unlink()
         with self.assertRaisesRegex(checker.StackCheckError, "missing response file"):
+            checker.image_inputs([pair], (self.S2,))
+
+    def test_workflow_requires_one_database_per_pattern(self):
+        pair = f"{self.S2}={self.base}/*/{self.S2}/compile_commands.json"
+        with self.assertRaisesRegex(checker.StackCheckError, "found 0"):
+            checker.image_inputs([pair], (self.S2,))
+        db = write_database(self.base / "one", self.S2, self.CAPACITY)
+        layouts, drift = checker.image_inputs([pair], (self.S2,))
+        self.assertEqual(drift, [])
+        self.assertEqual(layouts[self.S2]["database"], str(db.resolve()))
+        write_database(self.base / "two", self.S2, self.CAPACITY)
+        with self.assertRaisesRegex(checker.StackCheckError, "found 2"):
             checker.image_inputs([pair], (self.S2,))
 
 

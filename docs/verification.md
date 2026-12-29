@@ -215,9 +215,14 @@ command boundaries and failed-build evidence retention without installing an SDK
 
 For the strict stack check, provide `--compile-commands esp32s2=PATH` for the
 `s2` bench image and `--compile-commands esp32s3=PATH` for the `idf` probe
-image, as in the workflow. Keep each retained `toolchain/cflags` and
-`toolchain/cxxflags` beside its database in the `toolchain` subdirectory.
-The JSON report records the compiler and input hashes, effective capacity,
+image. A quoted path containing `*` must match exactly one database, as in
+the workflow. Keep `project_description.json`, `toolchain/cflags` and
+`toolchain/cxxflags` with each retained database. The checker requires
+the shared source inventory and the target entry. When the IDF description
+is present it also compares the full `main` and `MotorControlCANBus` source
+lists. Use the SDK's direct compiler commands with explicit `-D` counts.
+The checker rejects indirect preprocessor overrides and rows containing
+both `command` and `arguments`. The JSON report records compiler and input hashes, effective capacity,
 sampled SDK options and the flags used for the stack and storage probes.
 Keep the firmware gate's input verification with those measurements. The
 [stage 15 report](reports/residual_software_audit.md#15) records the current

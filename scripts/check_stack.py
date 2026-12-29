@@ -13,6 +13,7 @@ Exit codes: 0 passed, 1 failed or a required compiler is unavailable, 2 usage,
 
 import argparse
 import concurrent.futures
+import glob
 import hashlib
 import json
 import os
@@ -58,8 +59,6 @@ DRIFT_SAMPLES = ("src/profiles/lichuan_c/Actions.cpp",
 DRIFT_IGNORED = ("-fdiagnostics-color", "-fmacro-prefix-map", "-fstack-usage", "-fcallgraph-info")
 CAPACITY_NAMES = ("SDO_CHANNELS", "PDO_ROUTES", "OWNER_REQUESTS", "OWNER_PRODUCERS", "DISCOVERY_TARGETS")
 CAPACITY_PREFIX = "MOTORCONTROLCAN_"
-LAYOUT_UNITS = ("adapters/canopennode/SdoClient.cpp", "adapters/owner/CanBusOwner.cpp",
-                "adapters/twai/TwaiAdapter.cpp", "examples/common/ProbeApp.cpp")
 IMAGE_ENTRIES = {"esp32s2": "examples/s2_bench/main/main.cpp",
                  "esp32s3": "examples/probe_idf/main/main.cpp"}
 
@@ -806,6 +805,8 @@ def context_sizes(compiler, flags, build_dir):
 def command_tokens(row, database, response_hashes):
     """Expand IDF response files, including copies retained beside the database."""
     if "arguments" in row:
+        if "command" in row:
+            raise StackCheckError(f"{database}: ambiguous command and arguments for {row['file']}")
         command = row["arguments"]
         if not isinstance(command, list) or not all(isinstance(token, str) for token in command):
             raise StackCheckError(f"{database}: invalid arguments for {row['file']}")
@@ -813,6 +814,9 @@ def command_tokens(row, database, response_hashes):
         command = row.get("command")
         if not isinstance(command, str):
             raise StackCheckError(f"{database}: missing command for {row['file']}")
+        if re.match(r'^\s*"?[A-Za-z]:[\\/]', command):
+            # CMake on Windows emits native paths, including unquoted backslashes.
+            command = re.sub(r'\\(?!")', '/', command)
         command = shlex.split(command)
     tokens = []
     directory = Path(row["directory"])
@@ -865,8 +869,13 @@ def flag_drift(database, entries, source, opt, target, response_hashes):
 
 def require_target(tokens, target, database, source):
     compiler = "g++" if source.endswith(".cpp") else "gcc"
-    if not tokens or not re.search(rf"xtensa-{target}-elf-{re.escape(compiler)}(?:\.exe)?$", tokens[0], re.I):
+    executable = tokens[0].replace("\\", "/").split("/")[-1] if tokens else ""
+    if not re.fullmatch(rf"xtensa-{target}-elf-{re.escape(compiler)}(?:\.exe)?", executable, re.I):
         raise StackCheckError(f"{database}: {source} has no {target} {compiler} compile command")
+    inputs = [token.replace("\\", "/") for token in tokens[1:]
+              if not token.startswith("-") and token.endswith((".c", ".cpp"))]
+    if tokens.count("-c") != 1 or inputs != [source.replace("\\", "/")]:
+        raise StackCheckError(f"{database}: command must compile only {source}, found {inputs}")
 
 
 def capacity_defines(tokens, source):
@@ -874,6 +883,9 @@ def capacity_defines(tokens, source):
     defines = {}
     options = iter(tokens)
     for token in options:
+        # These can change the macros seen by Capacity.h behind the visible -D options.
+        if token.startswith(("-Wp,", "-Xpreprocessor", "-include", "-imacros")):
+            raise StackCheckError(f"{source}: unsupported preprocessor option {token}")
         if token in ("-D", "-U"):
             token += next(options, "")
         if token[:2] not in ("-D", "-U") or not token[2:].startswith(CAPACITY_PREFIX):
@@ -889,22 +901,45 @@ def capacity_defines(tokens, source):
     return tuple((name, defines[name]) for name in CAPACITY_NAMES if name in defines)
 
 
+def component_sources(database, target):
+    """Include image-specific consumers listed by IDF, even outside the shared inventory."""
+    project = database.parent / "project_description.json"
+    if not project.is_file():
+        return set(), None
+    data = project.read_bytes()
+    description = json.loads(data)
+    if not isinstance(description, dict) or description.get("target") != target:
+        raise StackCheckError(f"{project}: expected {target} project description")
+    components = description["build_component_info"]
+    sources = set()
+    for name in ("main", "MotorControlCANBus"):
+        component = components.get(name) if isinstance(components, dict) else None
+        files = component.get("sources") if isinstance(component, dict) else None
+        if not isinstance(files, list) or not files or not all(isinstance(f, str) and f for f in files):
+            raise StackCheckError(f"{project}: missing {name} component sources")
+        sources.update(path.replace("\\", "/") for path in files)
+    return sources, hashlib.sha256(data).hexdigest()
+
+
 def image_layout(database, entries, target, response_hashes):
-    required = (*LAYOUT_UNITS, IMAGE_ENTRIES[target])
+    shared, _ = firmware_inventory()
+    adapter = "adapters/canopennode/SdoClient.cpp"
+    required = dict.fromkeys((adapter, "adapters/owner/CanBusOwner.cpp", *shared, IMAGE_ENTRIES[target]))
     for source in required:
         if len(source_rows(entries, source)) != 1:
             raise StackCheckError(f"{database}: expected one {source} compile command")
     for other_target, source in IMAGE_ENTRIES.items():
         if other_target != target and source_rows(entries, source):
             raise StackCheckError(f"{database}: ambiguous image with another entry point: {source}")
-    layout_source = source_rows(entries, required[0])[0]
+    declared, project_hash = component_sources(database, target)
+    layout_source = source_rows(entries, adapter)[0]
     capacity = capacity_defines(command_tokens(layout_source, database, response_hashes), layout_source["file"])
-    units = []
     seen = set()
     for row in entries:
         path = row["file"].replace("\\", "/")
-        if not any(part in path for part in ("/published/MotorControlCANBus/", "/adapters/",
-                                             "/examples/common/", "/examples/s2_bench/", "/examples/probe_idf/")):
+        if path not in declared and not any(part in path for part in (
+                "/published/MotorControlCANBus/", "/adapters/", "/experiments/canopen_service_fit/vendor/CANopenNode/",
+                "/examples/common/", "/examples/s2_bench/", "/examples/probe_idf/")):
             continue
         if path in seen:
             raise StackCheckError(f"{database}: ambiguous compile commands for {path}")
@@ -914,8 +949,9 @@ def image_layout(database, entries, target, response_hashes):
         actual = capacity_defines(tokens, path)
         if actual != capacity:
             raise StackCheckError(f"{database}: capacity mismatch in {path}: {dict(actual)} != {dict(capacity)}")
-        units.append(path)
-    return capacity, sorted(units)
+    if project_hash and seen != declared:
+        raise StackCheckError(f"{database}: component sources differ from database: {sorted(seen ^ declared)}")
+    return capacity, sorted(seen), project_hash
 
 
 def source_hashes(sources, root=ROOT):
@@ -1028,7 +1064,7 @@ def parse_arguments(argv):
     parser.add_argument("--target", action="append", choices=TARGETS, help="Measure one target; default both")
     parser.add_argument("--opt", action="append", choices=sorted(OPT_FLAGS), help="Measure one level, written --opt=-Og; default both")
     parser.add_argument("--compile-commands", action="append", default=[], metavar="TARGET=PATH",
-                        help="Real compile database; options differing from this script fail")
+                        help="Image database path or quoted * pattern matching exactly one database per target")
     parser.add_argument("--jobs", type=int, default=os.cpu_count() or 2)
     return parser.parse_args(argv)
 
@@ -1037,8 +1073,13 @@ def image_inputs(pairs, requested):
     databases = {}
     for pair in pairs:
         target, separator, path = pair.partition("=")
-        if not separator or target not in requested:
+        if not separator or not path or target not in requested:
             raise StackCheckError("--compile-commands needs TARGET=PATH with a measured target: " + pair)
+        if "*" in path:
+            matches = glob.glob(path)
+            if len(matches) != 1:
+                raise StackCheckError(f"{pair}: expected one image database, found {len(matches)}")
+            path = matches[0]
         database = Path(path).resolve()
         if target in databases or database in databases.values():
             raise StackCheckError("Duplicate target or image database: " + pair)
@@ -1055,9 +1096,10 @@ def image_inputs(pairs, requested):
                                                      for key in ("file", "directory")) for row in entries):
             raise StackCheckError(f"{database}: invalid compilation database entries")
         response_hashes = {}
-        capacity, units = image_layout(database, entries, target, response_hashes)
+        capacity, units, project_hash = image_layout(database, entries, target, response_hashes)
         sdk_options = {}
         layouts[target] = {"kind": "image_layout", "database": str(database), "sha256": hashlib.sha256(data).hexdigest(),
+                           "project_description_sha256": project_hash,
                            "defines": dict(capacity), "layout_units": units, "response_files": response_hashes,
                            "sdk_frame_options": sdk_options}
         for source in DRIFT_SAMPLES:

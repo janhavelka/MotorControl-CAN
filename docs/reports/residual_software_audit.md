@@ -22,7 +22,7 @@ have different scopes.
 | [S50 and S51](#03) | Checked probe eligibility and rejected stale presence, faults and return notifications | Replug, independent CAN ordering and probe policy |
 | [S61 and S62](#03) | Verified local discard. Fixed stale arming and snapshot reuse, velocity age and runner checks | Attended pause005 cleanup and refresh after resync or TPDO changes |
 | [S31, S32, S35, S59 and S74](#02) | Added lane and worker diagnostics and fixed a missed peer stop during a queued recheck | Original stalls, unexpected restarts, bus silence and watchdog reset classification |
-| [B04 and B05](#storage) | Measured size and lifetime. The separate stack checker omits the S2 capacity override. | Steps [15](#preparation-checks) and 16 must compare equal capacity and load |
+| [B04–B06 and S65](#15) | Rechecked size, alignment and static stack limits using each image's actual capacity | [Step 16](../prompts/driver/16_storage.md) tests placement and lifetimes at equal capacity. Loaded heap, stack and service gaps remain open. |
 
 The independent reviews found the queued release, malformed deadline,
 unread startup notifications and stale lifecycle evidence while checking
@@ -2041,7 +2041,7 @@ CTest inventory and logs are in `.build/ac15/ctest-inventory.log` and
 `.build/ac15/ctest-final.log`. The repository and full CTest registration checks,
 generated version and object checks, Lichuan operation inventory, promptset
 integrity, all 62 promptset fixtures and `git diff --check` passed.
-A separate AgentCore review follows this handoff.
+The independent review below rechecked these inputs.
 
 Use the two image settings above for stages 16 and 17. Stage 16 owns equal-capacity
 placement and retained-data tests. Stage 17 owns service-gap and queue evidence.
@@ -2051,6 +2051,85 @@ and service gaps under the intended load. The historical one-axis startup and
 two stationary witnesses with 1784 bytes free establish no board maximum.
 Step 12's standard package rerun remains open before 28. Remote CI is deferred
 and unverified. Exact-commit merge and release requirements still apply.
+
+### Independent review at `ddc65f41`
+
+Reviewed `40250b1394fdba515ebb25aad4a49be014ff51c2` through
+`ddc65f41e220e3fe098aab83a66fd3ccf9158104` on `main` and the local repairs
+to the checker, tests, workflow and records. There were no later commits
+or visible unrelated edits at entry. The existing inaccessible directory
+above was untouched. The local tracking ref was two commits behind.
+AgentCore owns Git writes and synchronization. This was a solo review with
+the available model. The two sibling revisions and ownership functions
+above were unchanged. Both siblings had unrelated working edits during
+review. Their motor seams still preserve a result until explicit release
+or consumption. No sibling or device-facing source changed here.
+
+The original databases passed, but copies with a missing `FirmwareProbe.cpp`
+or a `CanBusOwner.cpp` row compiling `SdoClient.cpp` also passed. Adding
+`-Wp,-UMOTORCONTROLCAN_SDO_CHANNELS` to the S2 owner command left the
+checker reporting three. The pinned preprocessor with `Capacity.h` selected
+two. A compiler with an extra name prefix and conflicting `arguments` and
+`command` also passed. The checker now verifies the named input and compiler,
+requires shared consumers, checks the retained IDF component lists and
+rejects ambiguous or indirect options. See `baseline.log`, `undef.log`
+and `stack-red.log` under `.build/ac15/review/`.
+
+The workflow previously picked the first database in each directory.
+It now passes quoted patterns to the checker. A local Git Bash trial of
+an earlier shell guard failed at process initialization with Windows
+error 5 and the approval request failed before launch. The Python check
+replaces that guard. Reading the workflow arguments and trying six local
+directory combinations accepted only one database per target
+(`workflow-check.log`). No remote job ran.
+
+The following paths are relative to `.build/ac15/review/`. Rebuilt both
+images at `ddc65f41` with the pinned SDK and the Windows setup above.
+For each `TARGET` used `python .build/ac14/run_console.py scripts/check_firmware.py
+--target TARGET --build-dir .build/ac15/review/firmware --temporary-root
+.build/ac15/tmp --idf-path $env:IDF_PATH --idf-python
+"$env:IDF_PYTHON_ENV_PATH\Scripts\python.exe"`. Both gates passed. The
+SDK source hashes, resolved settings, image capacities, command counts
+and consumer counts matched the earlier builds. The SDK's 42 reported
+modifications still matched the pinned blobs byte for byte.
+
+| Target | Reviewed build under `firmware/` | Binary SHA-256 |
+| --- | --- | --- |
+| S2 `s2` | `20261228T235112650422Z-29684-8bdpml52/s2` | `a317e1b1990bc276cdc7346ddb6971acf543c2e22e70bded601afe979476bd3b` |
+| S3 `idf` | `20261228T235241521280Z-58312-tdzo6jvi/idf` | `847ecb0903f290cf8b864885a76abd0890c8f81523713ccd2bf49fdea7b66196` |
+
+With `$work=.build/ac15/review` and `$bin` the pinned compiler directory,
+ran `python scripts/check_stack.py --require-toolchain --toolchain-dir $bin
+--build-dir "$work/strict" --report "$work/strict/report.json" --strict --jobs 8
+--compile-commands "esp32s3=$work/firmware/*/idf/compile_commands.json"
+--compile-commands "esp32s2=$work/firmware/*/s2/compile_commands.json"`.
+Reversing the arguments into `strict-reverse/` produced the same results.
+The four rows and storage table above match exactly, with zero breaches,
+no baseline allowance and all 247 source hashes rechecked.
+
+The linked ELF symbols from `nm -C -S --defined-only` confirmed each
+`CapacityLinkTag`, `services` and `firmwareStorage` (S2) or `firmware` (S3).
+In both SDK images, the DWARF `DW_AT_byte_size` attributes for the 11 types
+in the storage table matched the C++11 probe (`dwarf-check.log`).
+Reran the independent array probe above with the new databases. It used
+`-std=c++11 -Os -mlongcalls -fno-exceptions -fno-rtti`, the owner capacity
+definitions, the include paths from `examples/common/firmware_sources.json`
+plus `include` and `examples/s2_bench`. All 25 sizes and alignments per
+target matched. See `comparison.log` and `independent/`. A separate synthetic
+S2 override with 3 channels, 7 routes, 9 requests, 6 producers and 3 discovery
+targets also matched the adapter object tag and all 25 pairs (`overrides.log`).
+Use the two reviewed image settings above for 16 and 17.
+
+Repeated the native build and CTest commands above. All eight selected
+cases passed, including the expected mixed-capacity link refusal, 70 stack
+tests and 54 firmware tests (`ctest.log`, `LastTest.log`). Repository and
+CTest registration checks, version and generated objects, Lichuan operation
+inventory, promptset integrity, all 62 promptset fixtures and whitespace
+checks passed. See `registration.log`, `promptset.log` and `promptset-tests.log`.
+Loaded memory, timing and physical qualification
+remain unverified. Step 16 is next.
+Step 12 remains partial. Remote CI is deferred and unverified. Final
+merge and release checks on the exact commit remain required.
 
 ## Bench grants
 
