@@ -4,14 +4,13 @@
 
 ## Next ready
 
-Resume **[12 · Exercise explicit two-axis operation and loss](12_integration.md)**
-for the [standard package rerun](../../reports/P8.md#12) in a shell with a
-working Ninja compiler probe. Include the step 27 installed record test.
-Select this single partial step through the
-[AgentCore handoff](../START_HERE.md#agentcore-in-vs-code) on `main` tracking
-`origin/main`. Step 28 follows once that check passes. Step 29 requires
-step 28 and can then use the [step 27 case handoff](../../reports/residual_software_audit.md#27)
-and [step 17 timing handoff](../../reports/residual_software_audit.md#17).
+Select **[28 · Close PDO, I/O and installed consumer work on the host](28_bus_host.md)**
+through the [AgentCore handoff](../START_HERE.md#agentcore-in-vs-code) on
+`main` tracking `origin/main`. The [P6 review](../../reports/P6.md#09)
+and [two-axis integration](../../reports/P8.md#12) both passed. Keep step 28 offline.
+Step 29 follows step 28 and also uses the
+[step 27 case handoff](../../reports/residual_software_audit.md#27) and
+[step 17 timing handoff](../../reports/residual_software_audit.md#17).
 
 ## Host work
 
@@ -36,14 +35,14 @@ leaves the package's physical and CI requirements open.
 | 09 | [Review P6 coverage and unresolved evidence](09_review.md) | COMPLETE | [Combined review](../../reports/P6.md#09) reconciled 51 indexes, 73 entries and 22 manual keys. Fixed stale readback after boot, home parameter retirement and stop correlation. [Attended work and P8 exclusions](../../reports/P6.md#attended-checks-and-p8-exclusions) remain. |
 | 10 | [Build isolated native and ESP-IDF consumers](10_consumers.md) | COMPLETE | [Step 10 host exit](../../reports/P8.md#10) at `308f4d49` covers nine CTest cases, the standalone C++11 package run and both pinned ESP32-S3 configurations with rejection checks. Remote CI deferred and unverified. |
 | 11 | [Guard the installed consumer against missed faults](11_guard.md) | COMPLETE | [Step 11 host exit](../../reports/P8.md#11) verified the standard package run and 60 promptset fixtures at `e314a4a5`. The paired EMCY and misassigned peer tracker regressions passed at handoff and after deferral. All five CTest cases passed. |
-| 12 | [Exercise explicit two-axis operation and loss](12_integration.md) | Partial | [Independent review](../../reports/P8.md#12) fixed expired motion evidence and malformed console input. All 12 CTests, the relocated MinGW run and the isolated ESP32-S3 build passed. Rerun the standard package check on the repaired tree in a Windows shell with working Ninja compiler probes. |
+| 12 | [Exercise explicit two-axis operation and loss](12_integration.md) | COMPLETE | [Host exit at `9cd24dbd`](../../reports/P8.md#12) verified all 60 standard Ninja package results, including the step 27 installed record and both TWAI axes. All 12 CTest cases passed. The isolated ESP32-S3 image and stack evidence were rechecked. |
 | 13 | [Verify workload and trace accounting](13_soak.md) | COMPLETE | [Independent host review](../../reports/residual_software_audit.md#13) passed all nine cases, including 11 frozen dump scenarios, PDO dispatch and rejection, pretrial attribution and grant ordering. Attended map restoration and remote CI remain unverified. |
 | 14 | [Preserve soak results until settlement](14_settlement.md) | COMPLETE | [S29 host result and independent review](../../reports/residual_software_audit.md#14) verify trial reuse, ticket and marker settlement, bench admission and matching capture IDs. Ten CTest cases and the rebuilt compile-only S2 image passed. Loaded UART and remote CI remain unverified. |
 | 15 | [Measure capacity and retained storage](15_memory.md) | COMPLETE | [Independent review at `ddc65f41`](../../reports/residual_software_audit.md#15) fixed ambiguous image and consumer evidence. Both compile-only builds, both strict database orders, independent size and alignment probes and all eight CTest cases passed. Loaded heap, stack, timing and remote CI remain unverified. |
 | 16 | [Check axis placement and retained data](16_storage.md) | COMPLETE | [Independent review at `5dba12b8`](../../reports/residual_software_audit.md#16) fixed paired admission when a placement callback reported success without an axis. Placement, guarded transfer, pending events, stop capacity and retention passed at 2/8 and 3/8. Loaded memory, service timing and remote CI remain unverified. |
 | 17 | [Measure service gaps and queue pressure](17_timing.md) | COMPLETE | [Independent review at `710d53a8`](../../reports/residual_software_audit.md#17) verified both capacities, matched position, soak settlement, compact watch replay and local validator timing. Fixed UART attribution, sequence bounds and the supplemental PDO guard fixture. S41 attribution, loaded image and real position timing, 3 Mbaud behavior and remote CI remain unverified. |
-| 27 | [Drive host closure](27_drive_host.md) | COMPLETE | [Independent review at `29193dfd`](../../reports/residual_software_audit.md#27) verified the four host exits, stop budgets and specimen accounting. Fixed persistence replay and restore backup checks. Step 12 retains its Ninja rerun. Physical cases and remote CI remain unverified. |
-| 28 | [Bus and consumer host closure](28_bus_host.md) | Pending | Integrate P4, P6 and P8 after the [step 12 standard package rerun](../../reports/P8.md#12). |
+| 27 | [Drive host closure](27_drive_host.md) | COMPLETE | [Independent review at `29193dfd`](../../reports/residual_software_audit.md#27) verified the four host exits, stop budgets and specimen accounting. Fixed persistence replay and restore backup checks. Physical cases and remote CI remain unverified. |
+| 28 | [Bus and consumer host closure](28_bus_host.md) | Pending | Integrate P4, P6 and P8 using the [P6 review](../../reports/P6.md#09) and [installed consumer evidence](../../reports/P8.md#12). |
 | 29 | [Campaign rehearsal](29_campaign_host.md) | Pending | Implement and exercise every trial offline after 17, 27 and 28. |
 | 18 | [Audit the integrated software independently](18_review.md) | Pending | Reconcile cross-module regressions, evidence and unresolved findings. |
 | 19 | [Prepare the scoped firmware handoff](19_candidate.md) | Pending | P8 work 4–5. Verify the supported subset and identify every deferred check. |
@@ -67,7 +66,7 @@ per procedure. P7 below records the completed inventory only.
 | 23 | [P5 · Faults](23_faults.md) | Blocked | [P5 review](../../reports/P5.md#resumed-review) covers the original 11 tests, the conflicting EMCY regression, I04 and the [reset inventory](../../reports/prompt_50_fault_evidence.json). Recheck both driver settings cases at the next exit. [Recovery](../../bench/20261210-attended/runs.zip) required explicit action. [03](../../reports/residual_software_audit.md#03) checked the host path. [Local checks passed](../../reports/P5.md#verification-follow-up). Verify a natural fault, shaft and reference effects, post-loss identity and independent CAN ordering. Remote CI deferred. |
 | 24 | [P4 · PDO and synchronization](24_sync.md) | Blocked | [P4 report](../../reports/P4.md) covers all 89 keys, identifier changes, delayed samples, pulse inhibition and per-axis stops. [Both Shutdown experiments restored](../../bench/20261217-clocked/README.md#second-restoration). Verify the ID change and timers on isolated hardware, remote buffering and withdrawal, sample timing and moving stop skew. Shared quick stop excluded. |
 | 25 | [P6 · Homing and I/O](25_homing_io.md) | Partial | [Input baseline](../../reports/prompt_77.md), [wired stop software](../../reports/residual_software_audit.md#04) and [05–09 host review](../../reports/P6.md#09). Start with a fresh two-node baseline and the [attended checks](../../reports/P6.md#attended-checks-and-p8-exclusions). O2, first retreat and each home method need independent observations. Switch response, mode-6 enable and return, setup and offset, drive enforcement, output mapping and DOCOM measurements, filter timing and motor-specific tuning remain open. |
-| 26 | [P8 · Handoff](26_handoff.md) | Partial | [Step 10](../../reports/P8.md#10) verified the isolated consumers and [step 11](../../reports/P8.md#11) verified the installed guard. [Step 12](../../reports/P8.md#12) rebuilt the two-axis image and checked both bindings with fakes. The standard Ninja package run, host closure and rehearsal, candidate checks, attended two-drive operation, loss and restoration, and exact-commit CI remain open. |
+| 26 | [P8 · Handoff](26_handoff.md) | Partial | [Step 10](../../reports/P8.md#10) verified the isolated consumers and [step 11](../../reports/P8.md#11) verified the installed guard. [Step 12](../../reports/P8.md#12) verified the compile-only ESP32-S3 image and tested both simulated bindings in the standard Ninja package run. Host closure and rehearsal, candidate checks, attended two-drive operation, loss and restoration, and exact-commit CI remain open. |
 | P7 | [Coverage](../../reports/P7.md#inventory-at-30b976e4) | COMPLETE | [P7 report](../../reports/P7.md) accounts for 202 entries and 53 manual keys. [Node 1](../../bench/20261103T0118Z-identity1/rx.txt) and [node 2](../../bench/20261103T0118Z-identity2-b/rx.txt) returned one-byte versions and count 5. P1 and P5 subsequently added three standalone reads. See [I04](../../backlog.md#identity-and-read-coverage). |
 
 Use the [coverage guide](../../coverage.md), [backlog](../../backlog.md) and
