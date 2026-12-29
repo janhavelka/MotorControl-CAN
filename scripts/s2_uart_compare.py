@@ -51,11 +51,11 @@ insertions, duplications (inserted bytes equal to external bytes nearby), reorde
 bytes removed at one place and inserted at another), replacements and in-place corruption,
 each with byte offsets and lengths on both sides; a missing tail; capture heads outside the
 common range; regions that cannot be aligned within the bounds; and, through the actual
-s2_evidence parser, the corrupt lines and SOAK/PDOW numbering gaps of each side. A finding
-where only the external capture's parse is damaged, or its receiver reported errors, is marked
-as possible external capture damage and leaves those host bytes unverified. Where repeated text
-or competing alignments let an edit sit at several places, the finding is ambiguous and no
-single location is claimed.
+s2_evidence parser, the corrupt lines and SOAK/PDOW numbering gaps of each side. Unrecognized
+lines stay visible as unknown. A finding where only the external capture's parse is damaged,
+or its receiver reported errors, is marked as possible external capture damage and leaves
+those host bytes unverified. Where repeated text or competing alignments let an edit sit at
+several places, the finding is ambiguous and no single location is claimed.
 
 Algorithm and bounds. Each input is limited by --max-bytes and --max-lines before it is split
 or parsed. Lines that occur exactly once on each side, at least 8 bytes long, are anchors, and
@@ -87,6 +87,7 @@ import csv
 from datetime import datetime
 import difflib
 import hashlib
+from itertools import islice
 import json
 import lzma
 import math
@@ -127,7 +128,6 @@ CORRUPTION_MAX = 8             # Differing bytes for an equal-length change to b
 MIN_SOURCE = 8                 # Shorter inserted runs are not searched for a source.
 NEAR_BYTES = 128               # Timing context around a finding, on each side.
 PREVIEW_BYTES = 96
-PARSE_BLOCK = MIB              # Line-aligned blocks keep the parser's memory bounded.
 LF = 0x0A
 
 DIVERGENCES = ("deletion", "insertion", "duplication", "corruption", "replacement", "reorder", "unaligned",
@@ -398,23 +398,14 @@ class Side:
         self.corrupt, self.gaps = [], []
         self.counts = Counter()
         last = {}
-        data, total, position, base = self.data, len(self.data), 0, 0
-        while position < total:
-            end = min(total, position + PARSE_BLOCK)
-            if end < total:
-                cut = data.rfind(b"\n", position, end)
-                if cut < 0:
-                    cut = data.find(b"\n", end)
-                end = total if cut < 0 else cut + 1
-            block = data[position:end]
-            # The parser's reset-noise rule belongs to a capture's first line only; a leading
-            # empty line keeps later blocks from receiving it.
-            records, _ = evidence.parse_bytes(block if position == 0 else b"\n" + block)
-            shift = 1 if position == 0 else 2
-            for record in records:
-                self._record(base + record.number - shift, record, last)
-            base += block.count(b"\n")
-            position = end
+        lines, tail = self.lines, None
+        if self.unterminated:
+            tail = lines[-1].decode("utf-8", errors="replace")
+            lines = islice(lines, count - 1)
+        # Carry the watch's BEGIN origin across the entire capture. Only one parsed
+        # record at a time is needed to build the compact line index.
+        for record in evidence.iter_capture_records(lines, tail):
+            self._record(record.number - 1, record, last)
 
     def _record(self, line, record, last):
         self.status[line] = {"parsed": 1, "malformed": 2}.get(record.status, 3)
@@ -430,12 +421,15 @@ class Side:
                                      "text": preview(self.lines[line])})
             return
         values, row = record.values, record.row
-        if "n" not in values or row is None or not row.time:
+        time_field = row.time if row is not None else None
+        if "n" not in values or (not time_field and record.kind != "PDOW_F"):
             return
         number = values["n"]
         self.numbers[line] = number
-        key = (record.kind, number, values.get(row.time))
-        self.nkeys[key] = -1 if key in self.nkeys else line
+        # Compact frames have a watch sequence number but no print timestamp.
+        if time_field:
+            key = (record.kind, number, values.get(time_field))
+            self.nkeys[key] = -1 if key in self.nkeys else line
         family = record.role
         if not record.kind.endswith("_BEGIN") and family in last and number != last[family] + 1:
             self.counts["gaps"] += 1
@@ -446,7 +440,7 @@ class Side:
         last[family] = number
 
     def damaged(self, line):
-        return self.status[line] >= 2 or self.gap_at[line]
+        return self.status[line] == 2 or self.gap_at[line]
 
     def damage(self, start, end, limit=8):
         """Damaged lines (1-based) holding [start, end), the line before and the line after, where a

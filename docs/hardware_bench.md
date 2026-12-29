@@ -1857,3 +1857,7 @@ The S2 exposes its compiled capacity and occupied node IDs over the shared conso
 The rate trial takes two full dumps of the same retained long record and compares wire bytes, row accounting and the firmware's input/output counters. Preserve the actual capture baud with each record. All three measured rates passed on this bridge and cable. The host and S2 defaulted to 3,000,000 baud after this trial and now default to 2,000,000 baud, for the backlog S45 byte-loss comparison. [Raw fixture evidence and per-rate results](bench/20261202-p75-runtime/README.md)
 
 Offline accounting and UART comparison report the baud and its source. For a standalone capture without rate metadata, supply `--baud` when the recording differs from the reported 115200-baud assumption.
+Keep `PDOW_BEGIN` with a compact watch capture so the comparator can decode
+frame times and check sequence numbers. Byte differences can still be located
+in a shorter excerpt. Locating actual loss relative to the UART tap requires
+an independent capture of the same transmission.

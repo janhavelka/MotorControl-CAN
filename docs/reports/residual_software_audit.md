@@ -2286,15 +2286,16 @@ The working tree had no visible unrelated edits. Git could not inspect the
 existing `.lichuan-candidate-yzxfkyzk/` directory. The step 13 workload and
 step 14 settlement suites were reused, and all 247 stack-source hashes and
 both retained database and response-file hashes matched the step 16 review.
-Stage 17 changes host fixtures only. The reviewed 3-channel/8-route S2 and
+Stage 17 changes host fixtures and capture analysis only. The reviewed 3-channel/8-route S2 and
 2-channel/8-route S3 compile evidence remains applicable. No cache setting,
 device protocol, queue capacity or firmware timing policy changed.
 
 MotorControl-RS `4185055` was clean. In `examples/common/RtuBusOwner.cpp`,
 `BusOwner::service` closes queued work at the supplied cutoff before starting
 another request. A dispatched transaction has separate runner and retirement
-evidence. Retain the distinct boundaries in the CAN comparison. FieldCore-node
-`4745f1a6` had concurrent changes outside the motor module. Its
+evidence. Retain the distinct boundaries in the CAN comparison. On resumption,
+MotorControl-RS matched the checkpoint. FieldCore-node advanced to `f77a098e`
+with concurrent changes outside the motor module. Its
 `src/devices/rs485_motor/Rs485MotorModule.cpp` `startMotor` and `takeMotorResult`
 ownership seam matched the step 16 review and still protects unread results.
 
@@ -2347,17 +2348,28 @@ was added. Its additional loaded cost and exact target-side timing remain unmeas
 ### Matched load and retained captures
 
 The bench-console fixture used the same ready-axis and relative position request,
-periodic peer heartbeats, and fake UART allowance of 32 bytes per pass with debug
-off and raw tracing on. Each run used 1000 supplied turns at 1000 µs spacing.
-Both capacities produced the same 27 TX frames and bytes, six writes and
-16 steps of fake displacement in each mode. The terminal appeared after
-228,000 synthetic µs in both modes. The sampled SDO queue/active/retained
-peaks were 0/1/0, and a fresh peer heartbeat still arrived late in the window.
-Trace output changed from zero to 54 records. Host wall time over 1000 turns
-was 473/637 µs (off/on) at 2/8 and 892/984 µs at 3/8 in the final retained runs.
-These are individual Windows samples of the fake workload including console
-output. They do not measure isolated tracing cost, Xtensa pass cost or real
-position timing. See `default-verified-LastTest.log` and `n3-verified-LastTest.log`.
+20 ms heartbeat spacing and fake UART allowance of 32 bytes per pass with
+debug off and raw tracing on. The resumed fixture includes the separate S2
+dispatch at the end of each pass. It compares the full sequence of 27 TX
+frames, including six writes, and observes 16 steps of fake displacement.
+At both capacities and in both modes, the simulated action completed at
+228,000 µs, the terminal was emitted within the run window and all 50 peer
+heartbeats were processed. The maximum simulated start-to-start gap was
+1000 µs over 1000 turns and the sampled owner queue/active/retained peaks
+were 0/1/0. Trace output changed from zero to 54 records. Host wall time
+was 492/643 µs (off/on) at 2/8 and 591/745 µs at 3/8. The wall samples
+include the whole fake pass and console output. Target pass cost, isolated
+trace overhead and real position timing remain unmeasured. See
+`resume-default-LastTest.log` and `resume-n3-LastTest.log`.
+
+Separately, the stage 13 default two-node state-read load ran at 20 ms
+operation spacing on 1 ms turns with the original unmatched-frame and
+0/70/128/202-heartbeat pressure cases. The native producer and Python
+replay ran in one CTest selection, including the frozen dump and abandonment
+cases. `soak_settlement` repeated the pending-output and ticket settlement
+cases from stage 14. The ordinary soak excludes declared background PDO
+traffic for this image as established in [step 13](#13). The position
+comparison uses the bench console path and its own matched heartbeat load.
 
 The two [S41 captures](../bench/20261205-p66/runs.zip) still report 1886/9 and
 1873/14 reply timeouts/local ends. The final `SOAK_OUT reason` rows have zero
@@ -2369,21 +2381,44 @@ capture. Historical pass and cache measurements remain scoped to their
 [images and workloads](prompt_56.md#measurements).
 
 Run [033](../bench/20261208-attended/sync-033.zip) contains 18,621,214 bytes.
-Its 102-byte partial line matches `partial_line_hex` in the
+Its 102-byte partial line matches `partial_line_hex` byte for byte in the
 [summary archive](../bench/20261208-attended/runs.zip). It starts `TIMING pass`
 after `PDOW_END` and `STATS`. The summary reports 180,000 local completions
 and zero watch capture gaps. This is completion of the 2 Mbaud watch, with
 no attribution for the incomplete post-watch line.
 
-`python .build/ac17/uart_replay.py` called `scripts/s2_uart_compare.py --format raw
---baud 2000000 --host PATH --external PATH --json PATH` for four cases.
+`python .build/ac17/uart_tail_final.py` called `scripts/s2_uart_compare.py
+--format raw --baud 2000000 --host PATH --external PATH --json NEW_PATH`
+for four cases. For replay, read `c1208/033-sync10-30min/rx.bin` from
+`sync-033.zip` and `summary.json` at the same member prefix in `runs.zip`.
+The intact excerpt starts at byte 18,604,399 and ends at the final LF
+inclusive. Create the damaged copy by deleting bytes `[12345, 12409)`
+relative to the excerpt. The actual tail starts at the same file offset and
+includes the 102 bytes after the final LF.
 The identical complete excerpts returned 0. Deleting 64 bytes inside one
 `PDOW_ID` line in the host copy returned 1 and located the deletion at offset
 12,345 in the comparison excerpt. Replaying the same damaged bytes on both
 sides returned 0 for byte agreement. For the actual retained host tail no
 independent wire capture exists, so the comparator returned 4 and could not
-attribute the loss. These synthetic copies test the comparator, and no new
-wire capture or cross-clock latency was measured. Results are in `uart/`.
+attribute the loss. The first replay attempt hit an existing JSON output
+and returned 2. Using fresh output paths preserved the previous results.
+The final excerpt results are in `uart-tail-final/` and `uart-tail-final.log`.
+
+`python .build/ac17/uart_replay_final.py` repeated the intact and deletion
+cases from the start of the capture through its last LF, including the watch
+origin. The initial full replay found that the comparator restarted the
+evidence parser on each 1 MiB block. It reported 342,285 malformed lines
+in the intact input and counted sequence jumps because it omitted compact
+frames from watch numbering. The regression also distinguishes shared
+unrecognized text from recognized malformed records. The comparator now
+streams the same evidence parser over the complete line index, carries the
+origin until watch end or boot, and uses compact sequence numbers without
+inventing a print timestamp. The full intact replay had 366,317 parsed
+lines, zero malformed lines and zero numbering gaps. The 1,981 unrecognized
+diagnostic lines remain visible and contribute no damage count. The damaged
+copy yielded one exact 64-byte deletion at file offset 18,616,744. These
+copies share one recording. The results in `uart-final/` prove the offline
+comparison and give no evidence of where the original UART tail ended.
 
 ### Local checks and handoff
 
@@ -2401,6 +2436,39 @@ expectation of an expiry report after owner retirement, and an unbuilt native
 PDO transcript producer. Each was repaired and its failing check passed on
 the rerun. No production path or acceptance limit changed.
 
+The resume started at `cd01c485` with no later commits, staged changes or
+visible unrelated changes. The inaccessible candidate directory persisted.
+The local tracking ref remained at `2f72828b`. The stage 16 placement repair
+is in that base. `resume-image-inputs.log` rechecked the 247 current source
+hashes, SDK source pins, both databases and response files, configurations,
+compilers, artifacts and layout evidence with the step 16 verifier. S2 3/8
+and S3 2/8 remain the intended image settings. Work and local review were
+solo. The separate review is pending with AgentCore.
+
+Reproduce the resumed test runs from a configured MinGW tree with console
+Python 3.12.10. The default tree is `.build/ac11/native-make` (2/8). The
+second tree is `.build/ac16/n3` (3/8).
+
+```powershell
+$build = '.build/ac11/native-make'
+cmake --build $build --parallel 6 --target firmware_probe_test twai_adapter_test twai_driver_test can_bus_owner_test can_runtime_test sync_owner_test pdo_watch_test bench_console_test soak_test soak_n3_test pdo_experiment_test device_evidence_test
+$cases = '^(firmware_probe|twai_adapter|twai_driver|can_bus_owner|can_runtime|sync_owner|sync_watch_contract|s2_uart_compare_contract|bench_console|soak|soak_n3|soak_settlement|soak_transcript|s2_soak_transcript|s2_soak_contract|s2_evidence_contract|pdo_experiment|device_evidence)$'
+ctest --test-dir $build -N -R $cases
+ctest --test-dir $build -j1 -R $cases --no-tests=error --output-on-failure
+$build = '.build/ac16/n3'
+cmake --build $build --parallel 4 --target twai_adapter_test bench_console_test soak_test
+$cases = '^(twai_adapter|bench_console|soak|soak_settlement)$'
+ctest --test-dir $build -N -R $cases
+ctest --test-dir $build -j1 -R $cases --no-tests=error --output-on-failure
+```
+
+All 18 selected checks passed at 2/8 and all four passed at 3/8. See the
+`resume-*-inventory.log`, `resume-*-build.log`, `resume-*-ctest.log` and
+`resume-*-LastTest.log` files under `.build/ac17`. The default run used
+the retained step 13 ACL helper for disposable test directories under
+`.build/ac17/tmp` through `PYTHONPATH`, `MC_CAN_STEP13_TEMP`, `TEMP` and
+`TMP`. The assertions and test registration were unchanged.
+
 `python .build/ac17/validator_load.py` ran two serial `ctest --test-dir
 .build/ac11/native-make -j1 -R '^planning_validator_contract$'
 --no-tests=error --output-on-failure` checks with console Python 3.12.10.
@@ -2410,6 +2478,34 @@ and 24.02% during the runs. The highest two-second sample was 91.51% and
 35.13% respectively. These are comparable local invocations with different
 background peaks. Keep the 240 s timeout. Representative CI duration and
 load remain unverified. See `validator-load.json` and `validator-{1,2}.log`.
+
+The resumed pair used `.build/ac17/validator_load_resume.py` with the same
+serial CTest command, console interpreter and local machine. CTest measured
+59.89 and 56.05 s. System CPU was 7.36% and 8.29% before launch, averaged
+13.77% and 11.08% during the sampled windows, and peaked at 39.79% and
+22.99% over two-second samples. The helper uses Windows `GetSystemTimes`
+and the final sample can include the interval from exit to the next poll.
+See `.build/ac17/validator-resume/`. The command's test timeout remains
+240 s.
+
+After the comparator repair, reran the default selection above with
+`planning_validator_contract` added. All 19 passed, including all nine
+step 17 checks. See `handoff-inventory.log`, `handoff-ctest.log` and
+`handoff-LastTest.log`. The full and excerpt comparisons were repeated
+on the final parser (`handoff-uart-*.json`). The focused native
+tree omitted unrelated binaries from the full registration check. Running
+that inventory check with the existing complete `.build/p8b-native` tree
+passed (`handoff-repository.log`). Promptset integrity, generated version
+and objects, operation inventory and whitespace checks passed.
+
+The supplemental `s2_pdo_contract` run found one pre-existing text fixture
+error at `scripts/s2_pdo_test.py:1287`. `FirmwareTextTest` still searches for
+the literal `soakActive || trialHeld || commissionHeld`. Step 14 changed the
+production guard to `soakHeld` and moved the soak line through
+`soakLineRefusal`. Both the test and the call site match the stage 17 base.
+`pdo-text-baseline.log` reproduces the failure directly. Step 28 owns PDO host
+closure. It needs the fixture updated against the current held-record gates
+for single-byte, soak and collected commands and a rerun of the PDO suite.
 
 Step 27 is next. Step 29 can reuse the host timing and failure cases for
 rehearsal. Keep S41 attribution, comparable loaded image service gaps and

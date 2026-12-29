@@ -4528,6 +4528,8 @@ void matchedPositionTrace() {
     struct Result {
         std::vector<M::Frame> requests;
         uint64_t completedAfterUs = 0;
+        uint64_t maxGapUs = 0;
+        unsigned peerHeartbeats = 0;
         uint8_t queued = 0, active = 0, retained = 0;
     } withoutTrace;
     for (const bool trace : {false, true}) {
@@ -4550,10 +4552,22 @@ void matchedPositionTrace() {
         const size_t firstFrame = r->driver.requests.size(), firstLine = r->uart.output.size();
         r->send("@5 move relative 16 steps native 1 configured deadline 10000");
         Result result;
+        auto peerHeartbeatUs = r->services.node(1)->heartbeat.processedUs;
         const auto wall = std::chrono::steady_clock::now();
+        auto previousStartUs = r->uart.now;
         for (unsigned i = 0; i < 1000; ++i) {
             r->uart.room = r->uart.rate;
             r->turn();
+            // End the pass with the separate S2 dispatch turn for late admissions.
+            CHECK(r->firmware.dispatchAdmitted());
+            if (i)
+                result.maxGapUs = std::max(result.maxGapUs, r->uart.now - previousStartUs);
+            previousStartUs = r->uart.now;
+            const auto processedUs = r->services.node(1)->heartbeat.processedUs;
+            if (processedUs != peerHeartbeatUs) {
+                ++result.peerHeartbeats;
+                peerHeartbeatUs = processedUs;
+            }
             const auto used = r->firmware.owner().resources();
             result.queued = std::max(result.queued, used.queued);
             result.active = std::max(result.active, used.active);
@@ -4567,13 +4581,14 @@ void matchedPositionTrace() {
         const auto records = count(output, "\"type\":\"trace\"");
         CHECK(has(output, "\"type\":\"terminal\",\"id\":5,\"command\":\"move\",\"ok\":true"));
         CHECK(bool(records) == trace && r->driver.drives[0].position == 16 && r->downloadsFrom(firstFrame) == 6);
-        CHECK(result.completedAfterUs && r->services.node(1)->heartbeat.processedUs > start + 900000);
+        CHECK(result.completedAfterUs && result.maxGapUs == 1000 && result.peerHeartbeats == 50);
         result.requests.assign(r->driver.requests.begin() + firstFrame, r->driver.requests.end());
-        std::printf("position timing trace=%u passes=1000 period_us=1000 complete_us=%llu tx=%u "
-                    "queued=%u active=%u retained=%u trace_records=%u host_wall_us=%lld\n",
-                    unsigned(trace), static_cast<unsigned long long>(result.completedAfterUs),
-                    unsigned(result.requests.size()), unsigned(result.queued), unsigned(result.active),
-                    unsigned(result.retained), unsigned(records), static_cast<long long>(hostUs));
+        std::printf("position timing trace=%u passes=1000 max_gap_us=%llu complete_us=%llu tx=%u "
+                    "peer_heartbeats=%u queued=%u active=%u retained=%u trace_records=%u host_wall_us=%lld\n",
+                    unsigned(trace), static_cast<unsigned long long>(result.maxGapUs),
+                    static_cast<unsigned long long>(result.completedAfterUs), unsigned(result.requests.size()),
+                    result.peerHeartbeats, unsigned(result.queued), unsigned(result.active), unsigned(result.retained),
+                    unsigned(records), static_cast<long long>(hostUs));
         if (!trace) {
             withoutTrace = std::move(result);
             continue;

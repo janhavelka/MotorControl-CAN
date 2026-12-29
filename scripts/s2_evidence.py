@@ -1064,8 +1064,14 @@ def parse_bytes(data):
     """Split on LF; only bench text tolerates CRLF. Return records and any partial tail."""
     lines = data.split(b"\n")
     tail = lines.pop()
-    records = []
+    unterminated = tail.decode("utf-8", errors="replace") if tail else None
+    return list(iter_capture_records(lines, unterminated)), unterminated
+
+
+def iter_capture_records(lines, unterminated=None):
+    """Yield records from complete LF-split byte lines and optional partial text."""
     compact_origin = None
+    number = 0
     for number, line in enumerate(lines, 1):
         # Do not normalize away a shared-console framing violation before checking it.
         body = line if line.lstrip().startswith(b"{") else line.rstrip(b"\r")
@@ -1074,7 +1080,6 @@ def parse_bytes(data):
             record = parse_line(number, text, compact_origin)
             if number == 1 and record.status == "malformed":
                 record = _boot_after_reset_noise(number, text) or record
-            records.append(record)
             if record.kind == "PDOW_BEGIN":
                 compact_origin = None
                 if record.status == "parsed" and record.values.get("compact") == 1:
@@ -1083,14 +1088,12 @@ def parse_bytes(data):
                         record.status, record.reason = "malformed", "compact watch lacks origin"
             elif record.kind == "PDOW_END" or record.role == "boot":
                 compact_origin = None
-    unterminated = None
-    if tail:
-        unterminated = tail.decode("utf-8", errors="replace")
+            yield record
+    if unterminated is not None:
         # A partial line can look complete; keep it visible and never believe it.
-        record = parse_line(len(lines) + 1, unterminated)
+        record = parse_line(number + 1, unterminated)
         record.status, record.reason = "malformed", "no line terminator"
-        records.append(record)
-    return records, unterminated
+        yield record
 
 
 # ---------------------------------------------------------------- SDO correlation

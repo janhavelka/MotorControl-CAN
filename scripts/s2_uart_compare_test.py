@@ -6,6 +6,7 @@ decompressed in memory); every "external" stream built from them is labelled wit
 was made, because no independent capture of those runs exists.
 """
 
+import binascii
 import contextlib
 import hashlib
 import io
@@ -674,7 +675,26 @@ def per_line_times(data, base, step=0.01, late=None):
 
 
 class ReviewRegressions(Runner):
-    """Cases from the independent review of 2026-11-06, each once wrong."""
+    """Regressions from comparator reviews and retained capture replays."""
+
+    def test_compact_watch_origin_survives_large_capture(self):
+        begin = b"PDOW_BEGIN n=0 t=100 seconds=1 ring=32 ids=16 compact=1 origin=100"
+        body = b"PC 1,701,a,2,44,05"
+        frame = body + (b",%04x" % binascii.crc_hqx(body, 0xffff))
+        end = (b"PDOW_END n=2 t=200 reason=deadline frames=1 printed=1 unprinted=0 "
+               b"tapDropped=0 untimed=0 sdo=0 idOverflow=0")
+        capture = b"\n".join((begin, b"x" * (1024 * 1024), frame, end, frame, b""))
+        status, report, _, _ = self.run_tool(capture, capture)
+        self.assertEqual(status, compare.IDENTICAL)
+        for label in ("host", "external"):
+            side = report["parser"][label]
+            self.assertEqual(side["parsed"], 3)
+            self.assertEqual(side["numbering_gaps"], 0)
+            self.assertEqual(side["unknown"], 1)
+            self.assertEqual(side["malformed"], 1)
+            self.assertEqual([(row["line"], row["kind"]) for row in side["corrupt"]
+                              if row["status"] == "malformed"], [(5, "PDOW_F")])
+        self.assertEqual(report["parser"]["external_damage_in_identical_regions"], {"count": 1, "lines": [5]})
 
     def test_competing_anchor_chains_are_contested(self):
         pairs = [(0, 0, True), (1, 2, True), (2, 1, True), (3, 3, True)]
