@@ -2460,9 +2460,131 @@ void downloadInterlockAfterDriverDeferral() {
     r.turn(3);
     CHECK(permit.checks == 2 && r.sdk.submits == 1 && r.sdk.sent[0].data[0] == 0x40);
 }
+
+// Match the owner handoff and controller report by local frame identity. Inside the fake SDK,
+// the same serial distinguishes a deferred call from the later acceptance of that frame.
+void timingWithOccupiedDriver() {
+    if (!PAIRED_CHANNELS)
+        return;
+    enum class End { EXPIRE, REJECT, LOST_REPLY, SUCCESS };
+    for (const End end : {End::EXPIRE, End::REJECT, End::LOST_REPLY, End::SUCCESS}) {
+        Rig r;
+        bool permit = true;
+        r.adapter.setDownloadInterlock(&permit, [](void* context, const C::SdoTransfer&, uint64_t) {
+            return *static_cast<const bool*>(context);
+        });
+        r.sdk.push(heartbeatOf(1));
+        r.sdk.push(heartbeatOf(2));
+        const auto peer = r.request(2);
+        r.turn(10);
+        CHECK(r.sdk.submits == 1 && r.sdk.sent[0].id == 0x602);
+        const auto request = r.request(1, true, 1000, 100);
+        r.turn(11);
+        CHECK(r.sdk.attempts == 1 && !r.owner.result(request));
+        r.sdk.complete(true);
+        r.sdk.push(wire(0x582, 0x4b, 0x41, 0x60, 0, 0x27, 0, 0, 0));
+        r.sdk.submitResult = E::TwaiSubmit::DEFERRED;
+        r.turn(29);
+        CHECK(r.done(peer).service.protocolAcknowledged && r.sdk.attempts == 2 && r.sdk.submits == 1);
+        CHECK(r.sdk.attempted[1].id == 0x601 && !r.owner.result(request));
+
+        r.sdk.submitResult = E::TwaiSubmit::SENT;
+        const bool sent = end == End::LOST_REPLY || end == End::SUCCESS;
+        if (sent) {
+            r.turn(30);
+            CHECK(r.sdk.submits == 2 && r.sdk.attemptSerials[1] == r.sdk.serials[1]);
+            r.sdk.complete(true);
+            r.turn(35);
+            CHECK(!r.owner.result(request)); // A controller report alone cannot complete the write.
+            r.sdk.push(heartbeatOf(2, 0x7f));
+            r.turn(100);
+            CHECK(r.services.node(1)->nmt == C::NmtState::PRE_OPERATIONAL && !r.owner.result(request));
+            r.turn(128);
+            if (end == End::SUCCESS)
+                r.sdk.push(writeAck(), true, 129);
+            r.turn(129);
+            CHECK(bool(r.owner.result(request)) == (end == End::SUCCESS));
+            r.turn(130);
+            if (end == End::LOST_REPLY)
+                r.sdk.push(writeAck()); // Too late to change the retained outcome or cause replay.
+        } else {
+            permit = end != End::REJECT;
+            r.turn(permit ? 110 : 30);
+            r.turn(permit ? 111 : 31);
+            CHECK(r.sdk.attempts == 2 && r.sdk.submits == 1);
+        }
+        const auto& done = r.done(request);
+        CHECK(done.admittedUs == 10 && done.service.transfer.operation == 1 && done.service.transfer.step == 1 &&
+              done.service.transfer.deadlineUs == 1000 && done.service.transfer.responseTimeoutUs == 100);
+        CHECK(done.service.admittedUs == 11);
+        CHECK(done.reason == O::CompletionReason::SERVICE && done.adapterAdmitted && done.controllerAccepted);
+        CHECK(done.service.protocolAcknowledged == (end == End::SUCCESS));
+        CHECK(done.service.transmissionPossible == sent && done.service.effectUncertain == (end == End::LOST_REPLY));
+        if (sent) {
+            CHECK(done.service.transmissionConfirmed && done.service.firstTxReportUs == 35);
+            CHECK(done.service.completedUs == (end == End::SUCCESS ? 129 : 130));
+        } else {
+            checkNeverSent(done);
+            CHECK(!r.services.unresolved(0));
+            CHECK(done.service.completedUs == (end == End::EXPIRE ? 110 : 31));
+        }
+        Retained retained;
+        retained.take(done);
+        r.turn(140);
+        CHECK(retained.unchanged(r, request));
+        // A timeout may stage a cleanup abort. The original download crosses the SDK at most once.
+        unsigned writes = 0;
+        for (unsigned i = 0; i < r.sdk.submits; ++i)
+            writes += r.sdk.sent[i].id == 0x601 && r.sdk.sent[i].data[0] == 0x2b;
+        CHECK(writes == unsigned(sent));
+
+        O::Diagnostic diagnostic;
+        C::SdoTxId handoff;
+        unsigned handoffs = 0, reports = 0, terminals = 0, replies = 0;
+        while (r.owner.takeDiagnostic(diagnostic)) {
+            if (diagnostic.kind == O::DiagnosticKind::TX && diagnostic.frame.id == 0x601 &&
+                diagnostic.frame.data[0] == 0x2b) {
+                CHECK(diagnostic.processedUs == 11 && diagnostic.accepted && diagnostic.controllerEpoch == r.sdk.epoch);
+                handoff = diagnostic.txId.sdo;
+                ++handoffs;
+            } else if (diagnostic.kind == O::DiagnosticKind::TX_REPORT && handoffs &&
+                       diagnostic.txId.kind == O::TransportTxId::Kind::SDO &&
+                       diagnostic.txId.sdo.request.channel == handoff.request.channel &&
+                       diagnostic.txId.sdo.request.generation == handoff.request.generation &&
+                       diagnostic.txId.sdo.frame == handoff.frame) {
+                CHECK(diagnostic.controllerEpoch == r.sdk.epoch && diagnostic.accepted == sent);
+                CHECK(diagnostic.processedUs == (sent ? 35 : 31));
+                ++reports;
+            } else if (diagnostic.kind == O::DiagnosticKind::TERMINAL &&
+                       diagnostic.completion.id.generation == request.generation) {
+                CHECK(diagnostic.processedUs == done.service.completedUs &&
+                      diagnostic.completion.service.nodeGeneration == done.service.nodeGeneration);
+                ++terminals;
+            } else if (diagnostic.kind == O::DiagnosticKind::RX && diagnostic.frame.id == 0x581 &&
+                       diagnostic.frame.data[0] == 0x60) {
+                CHECK(diagnostic.controllerEpoch == r.sdk.epoch);
+                if (end == End::SUCCESS)
+                    CHECK(diagnostic.accepted && diagnostic.receivedTimeKnown && diagnostic.receivedUs == 129 &&
+                          diagnostic.processedUs == 129);
+                ++replies;
+            }
+        }
+        // Expiry retires the held frame during the owner turn, before promotion can report it.
+        CHECK(handoffs == 1 && reports == unsigned(end != End::EXPIRE) && terminals == 1 && replies == unsigned(sent));
+        const char* const cases[] = {"held_expiry", "interlock_refusal", "lost_reply", "reply"};
+        std::printf("twai timing %s op=%lu step=%lu epoch=%lu admitted_us=10 handoff_us=11 deferred_us=29 "
+                    "sdk_us=%s report_us=%s terminal_us=%llu possible=%u uncertain=%u\n",
+                    cases[unsigned(end)], static_cast<unsigned long>(done.service.transfer.operation),
+                    static_cast<unsigned long>(done.service.transfer.step), static_cast<unsigned long>(r.sdk.epoch),
+                    sent ? "30" : "none", sent ? "35" : (end == End::REJECT ? "31_unsent" : "none"),
+                    static_cast<unsigned long long>(done.service.completedUs),
+                    unsigned(done.service.transmissionPossible), unsigned(done.service.effectUncertain));
+    }
+}
 } // namespace
 
 int main() {
+    timingWithOccupiedDriver();
     downloadInterlockAfterDriverDeferral();
     syncQueuedBehindSdoRemainsUnsent();
     urgentArrivingAfterSyncStagingWinsSdkPriority();

@@ -11,12 +11,14 @@
 #include "SupervisedTransfer.h"
 #include "SupervisorRecovery.h"
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <map>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace M = MotorControlCAN;
@@ -4521,6 +4523,74 @@ void testCloseWithControllerEpisode() {
     CHECK(!recovery.controller().attemptsBoot && !owner.stats().recoveriesStarted);
     CHECK(r->driver.requests.empty());
 }
+void matchedPositionTrace() {
+    scenario = "matched position and peer load with and without console tracing";
+    struct Result {
+        std::vector<M::Frame> requests;
+        uint64_t completedAfterUs = 0;
+        uint8_t queued = 0, active = 0, retained = 0;
+    } withoutTrace;
+    for (const bool trace : {false, true}) {
+        std::unique_ptr<Rig> r(new Rig);
+        r->open();
+        r->driver.drives[0].statusBits = true;
+        uint32_t trial = 0;
+        enabled(*r, trial);
+        CHECK(has(r->command("@1 host 0", 100), "\"ok\":true"));
+        armed(*r, trial);
+        r->release();
+        CHECK(has(r->command("@2 accel 1000", 100), "\"ok\":true"));
+        CHECK(has(r->command("@3 decel 1000", 100), "\"ok\":true"));
+        CHECK(has(r->command(trace ? "@4 debug raw" : "@4 debug off", 100), trace ? "\"mode\":1" : "\"mode\":0"));
+        // Same receiver budget, offered heartbeats and position intent in both passes.
+        r->uart.rate = r->uart.room = 32;
+        r->heartbeatDue = r->uart.now;
+        r->heartbeatUs = 20000;
+        const auto start = r->uart.now;
+        const size_t firstFrame = r->driver.requests.size(), firstLine = r->uart.output.size();
+        r->send("@5 move relative 16 steps native 1 configured deadline 10000");
+        Result result;
+        const auto wall = std::chrono::steady_clock::now();
+        for (unsigned i = 0; i < 1000; ++i) {
+            r->uart.room = r->uart.rate;
+            r->turn();
+            const auto used = r->firmware.owner().resources();
+            result.queued = std::max(result.queued, used.queued);
+            result.active = std::max(result.active, used.active);
+            result.retained = std::max(result.retained, used.retained);
+            if (!result.completedAfterUs && r->one.moveAction().state == M::ActionState::SUCCEEDED)
+                result.completedAfterUs = r->uart.now - start;
+        }
+        const auto hostUs = std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now() - wall).count();
+        const std::string output = r->uart.output.substr(firstLine);
+        const auto records = count(output, "\"type\":\"trace\"");
+        CHECK(has(output, "\"type\":\"terminal\",\"id\":5,\"command\":\"move\",\"ok\":true"));
+        CHECK(bool(records) == trace && r->driver.drives[0].position == 16 && r->downloadsFrom(firstFrame) == 6);
+        CHECK(result.completedAfterUs && r->services.node(1)->heartbeat.processedUs > start + 900000);
+        result.requests.assign(r->driver.requests.begin() + firstFrame, r->driver.requests.end());
+        std::printf("position timing trace=%u passes=1000 period_us=1000 complete_us=%llu tx=%u "
+                    "queued=%u active=%u retained=%u trace_records=%u host_wall_us=%lld\n",
+                    unsigned(trace), static_cast<unsigned long long>(result.completedAfterUs),
+                    unsigned(result.requests.size()), unsigned(result.queued), unsigned(result.active),
+                    unsigned(result.retained), unsigned(records), static_cast<long long>(hostUs));
+        if (!trace) {
+            withoutTrace = std::move(result);
+            continue;
+        }
+        CHECK(result.completedAfterUs == withoutTrace.completedAfterUs && result.queued == withoutTrace.queued &&
+              result.active == withoutTrace.active && result.retained == withoutTrace.retained &&
+              result.requests.size() == withoutTrace.requests.size());
+        for (size_t i = 0; i < result.requests.size(); ++i) {
+            const auto& frame = result.requests[i];
+            const auto& expected = withoutTrace.requests[i];
+            CHECK(frame.id == expected.id && frame.dlc == expected.dlc && frame.extended == expected.extended &&
+                  frame.rtr == expected.rtr && frame.payloadLength == expected.payloadLength &&
+                  std::memcmp(frame.data, expected.data, frame.payloadLength) == 0);
+        }
+    }
+}
+
 int main() {
     testTwoArmedAxes();
     testCommissioningAttachment();
@@ -4564,6 +4634,7 @@ int main() {
     testExclusion();
     testArmingParse();
     testArmingAndMove();
+    matchedPositionTrace();
     testConsoleStop();
     testScaleAndMoveby();
     testVelocityArming();

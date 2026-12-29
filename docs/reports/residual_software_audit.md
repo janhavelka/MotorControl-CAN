@@ -2277,6 +2277,147 @@ remains open before 28. Loaded heap, stack and service gaps, physical
 qualification and remote CI remain unverified. Keep exact-commit merge
 and release checks.
 
+## 17
+
+Started at `2f72828b` on `main`, matching the local `origin/main` reference.
+The diff from `5dba12b8` tightened step 16's pair placement gate and added
+a regression for a callback that reports success without placing the peer.
+The working tree had no visible unrelated edits. Git could not inspect the
+existing `.lichuan-candidate-yzxfkyzk/` directory. The step 13 workload and
+step 14 settlement suites were reused, and all 247 stack-source hashes and
+both retained database and response-file hashes matched the step 16 review.
+Stage 17 changes host fixtures only. The reviewed 3-channel/8-route S2 and
+2-channel/8-route S3 compile evidence remains applicable. No cache setting,
+device protocol, queue capacity or firmware timing policy changed.
+
+MotorControl-RS `4185055` was clean. In `examples/common/RtuBusOwner.cpp`,
+`BusOwner::service` closes queued work at the supplied cutoff before starting
+another request. A dispatched transaction has separate runner and retirement
+evidence. Retain the distinct boundaries in the CAN comparison. FieldCore-node
+`4745f1a6` had concurrent changes outside the motor module. Its
+`src/devices/rs485_motor/Rs485MotorModule.cpp` `startMotor` and `takeMotorResult`
+ownership seam matched the step 16 review and still protects unread results.
+
+### Owner, SDK and reply boundaries
+
+`FirmwarePhaseTiming` counts cycles only when all four running-turn boundaries
+are sampled. The owner/application phase is followed by promotion, node
+observation and bitrate publication, then evidence collection. The final
+`dispatchAdmitted` is a separate dispatch-only owner turn plus promotion when
+it detects fresh work. `firmware_probe` checks late admission, an idle skip and
+the distinct dispatch timing counter. `PassMeter` measures start-to-start gaps
+and work time in microseconds. Its once-per-pass resource sample can miss
+transient occupancy and does not measure the SDK queue. The host clock samples
+in the test are neither Xtensa cycles nor real wire latency.
+
+`CanBusOwner` copies the request and its operation, step, deadlines and binding
+on admission. A queue cutoff can expire while it waits in the owner
+(`QUEUE_EXPIRED`). The owner `TX` diagnostic records handoff into local staging
+and a frame identity with its controller epoch. The completion's historical
+`controllerAccepted` field is set by that transport handoff's callback.
+`TwaiAdapter::promote` permits one active frame, checks eligibility before
+the SDK and leaves a `DEFERRED` frame queued. The SDO response cutoff starts
+at `SdoClient::noteSubmitted`, bounded by the overall deadline. The matching
+`TX_REPORT` retires the frame; a positive report confirms controller TX, and
+the matching SDO reply is separate. Exact capture time is only available when
+the input supplies it. Terminal processing time uses the owner's microseconds.
+
+The added TWAI fixture identifies the operation/step/epoch as 1/1/1 in each
+fresh rig. Peer TX occupies promotion when the target is admitted at 10 µs
+and handed off at 11 µs. The peer read completes at 29 µs and the first driver
+call for the target defers. The fixture checks the same serial on later SDK
+acceptance, matches the report to the local frame identity and checks the
+retained terminal and qualified receive event. The overall cutoff is 1000 µs,
+the held cutoff is 110 µs and the sent response cutoff is 130 µs.
+
+| Fake branch | SDK acceptance / report / reply (µs) | Terminal (µs) and evidence |
+| --- | --- | --- |
+| Held queue expires at equality | No SDK acceptance. Owner retires the held frame before promotion can report it. | 110, adapter service timeout with no possible TX or effect. Separate firmware fixture reached `QUEUE_EXPIRED` before native promotion. |
+| Interlock withdraws before SDK | No SDK acceptance, proved-unsent report processed at 31. | 31, no possible TX or effect. |
+| Accepted write, no timely reply | 30 / 35 / late reply after cutoff. Peer heartbeat remains serviced while the write waits. | 130, effect uncertain. No second submission of the write and the late reply leaves its terminal intact. |
+| Ordinary success | 30 / 35 / 129, exact fake receive time. | 129, matching acknowledgement and no unresolved effect for this SDO. |
+
+The host fixture observes the SDK callback directly. On the bench,
+`SoakTwaiTap` counts deferrals and keeps bounded submission results and driver
+serials. Some timestamps describe a turn or later drain. The retained image
+captures lack a complete per-request timeline linking the exact SDK acceptance,
+queue occupancy and reply for the unexplained local ends. No firmware tracing
+was added. Its additional loaded cost and exact target-side timing remain unmeasured.
+
+### Matched load and retained captures
+
+The bench-console fixture used the same ready-axis and relative position request,
+periodic peer heartbeats, and fake UART allowance of 32 bytes per pass with debug
+off and raw tracing on. Each run used 1000 supplied turns at 1000 µs spacing.
+Both capacities produced the same 27 TX frames and bytes, six writes and
+16 steps of fake displacement in each mode. The terminal appeared after
+228,000 synthetic µs in both modes. The sampled SDO queue/active/retained
+peaks were 0/1/0, and a fresh peer heartbeat still arrived late in the window.
+Trace output changed from zero to 54 records. Host wall time over 1000 turns
+was 473/637 µs (off/on) at 2/8 and 892/984 µs at 3/8 in the final retained runs.
+These are individual Windows samples of the fake workload including console
+output. They do not measure isolated tracing cost, Xtensa pass cost or real
+position timing. See `default-verified-LastTest.log` and `n3-verified-LastTest.log`.
+
+The two [S41 captures](../bench/20261205-p66/runs.zip) still report 1886/9 and
+1873/14 reply timeouts/local ends. The final `SOAK_OUT reason` rows have zero
+`QUEUE_EXPIRED`. `SOAK_GAP` sampled zero owner-queued requests and one active
+request in each run, while `SOAK_CON` counted 40 and 20 SDK deferrals respectively.
+Those totals do not associate any individual local end with a prior pending TX.
+The held-expiry fixture demonstrates one possible class, not the cause in either
+capture. Historical pass and cache measurements remain scoped to their
+[images and workloads](prompt_56.md#measurements).
+
+Run [033](../bench/20261208-attended/sync-033.zip) contains 18,621,214 bytes.
+Its 102-byte partial line matches `partial_line_hex` in the
+[summary archive](../bench/20261208-attended/runs.zip). It starts `TIMING pass`
+after `PDOW_END` and `STATS`. The summary reports 180,000 local completions
+and zero watch capture gaps. This is completion of the 2 Mbaud watch, with
+no attribution for the incomplete post-watch line.
+
+`python .build/ac17/uart_replay.py` called `scripts/s2_uart_compare.py --format raw
+--baud 2000000 --host PATH --external PATH --json PATH` for four cases.
+The identical complete excerpts returned 0. Deleting 64 bytes inside one
+`PDOW_ID` line in the host copy returned 1 and located the deletion at offset
+12,345 in the comparison excerpt. Replaying the same damaged bytes on both
+sides returned 0 for byte agreement. For the actual retained host tail no
+independent wire capture exists, so the comparator returned 4 and could not
+attribute the loss. These synthetic copies test the comparator, and no new
+wire capture or cross-clock latency was measured. Results are in `uart/`.
+
+### Local checks and handoff
+
+The default 2/8 MinGW build in `.build/ac11/native-make` ran `firmware_probe`,
+`twai_adapter`, `twai_driver`, `can_bus_owner`, `can_runtime`, `sync_owner`,
+`sync_watch_contract`, `s2_uart_compare_contract`, and the two separate
+`planning_validator_contract` passes through CTest. The named native and
+capture checks ran with `bench_console`, `soak` and `soak_settlement` in
+`default-verified.log`. The second 3/8 build in `.build/ac16/n3` repeated
+the TWAI comparison, matched position, soak and settlement (`n3-verified.log`).
+Build the corresponding `_test` targets including `pdo_watch_test`, then run
+`ctest --test-dir BUILD -R '^(NAME1|NAME2|...)$' --no-tests=error --output-on-failure`.
+The initial fixture attempts exposed an omitted simulated UART refill, a wrong
+expectation of an expiry report after owner retirement, and an unbuilt native
+PDO transcript producer. Each was repaired and its failing check passed on
+the rerun. No production path or acceptance limit changed.
+
+`python .build/ac17/validator_load.py` ran two serial `ctest --test-dir
+.build/ac11/native-make -j1 -R '^planning_validator_contract$'
+--no-tests=error --output-on-failure` checks with console Python 3.12.10.
+On the same 32-logical-processor Windows host they took 61.54 and 62.13 s.
+Windows system CPU was 14.35% and 13.17% before launch and averaged 23.22%
+and 24.02% during the runs. The highest two-second sample was 91.51% and
+35.13% respectively. These are comparable local invocations with different
+background peaks. Keep the 240 s timeout. Representative CI duration and
+load remain unverified. See `validator-load.json` and `validator-{1,2}.log`.
+
+Step 27 is next. Step 29 can reuse the host timing and failure cases for
+rehearsal. Keep S41 attribution, comparable loaded image service gaps and
+position timing, 3 Mbaud behavior, and representative CI durations open.
+An owner timeout, a controller loss and a serial gap need separate evidence.
+The step 12 package rerun remains open before 28. Remote CI is deferred and
+unverified. Exact-commit merge and release requirements remain in force.
+
 ## Bench grants
 
 The one-shot [S2 `m` handler](../../examples/s2_bench/main/main.cpp)
