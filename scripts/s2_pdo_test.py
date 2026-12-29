@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Contract tests for scripts/s2_pdo.py: plan checks, the step runner's stop rules and the offline analysis."""
+import binascii
 import json
 from pathlib import Path
 import re
@@ -138,6 +139,15 @@ def plan(*steps):
     return {"purpose": "test", "authorization": "test", "steps": list(steps)}
 
 
+def pdo_tx(node, payload):
+    return (f"TRAFFIC k=1 p=1000 id={0x600 + node:x} ext=0 rtr=0 dlc=8 data={payload} "
+            "ok=1 exact=0 t=0 bounds=0 lo=0 hi=0 epoch=1")
+
+
+def timer_requests(node):
+    return [pdo_tx(node, data) for data in ("4000180500000000", "2b00180564000000", "4000180500000000")]
+
+
 def reprint(reply):
     """What d prints for a held record: the record again, without its admission line."""
     return reply.split(b"\n", 1)[1]
@@ -189,6 +199,7 @@ class PlanTest(unittest.TestCase):
                     plan({"send": "E2,100", "expect": "PDO_CONFIG", "end": "END PDO"}),
                     plan({"send": "E2,100", "expect": "PDO_CONFIG admitted", "end": "END raw"}),
                     plan({"send": "E2,100", "expect": "PDO admitted", "end": "END PDO"}),
+                    plan({"send": "E2,101", "expect": "PDO_CONFIG admitted", "end": "END PDO"}),
                     plan({"wait_s": 1, "require": []}),
                     plan({"wait_s": 1, "require": [{"kind": "NETWORK"}]}),
                     plan({"wait_s": 1, "require": [{"kind": "NETWORK", "match": {"state": 127}, "x": 1}]})):
@@ -274,11 +285,12 @@ class RunTest(unittest.TestCase):
 
     def write_reply(self, failure=0, outcome=0, readback="64000000", node=2):
         lines = ["PDO_WRITE admitted node=%d set=0 sub=5 baseline=0 value=100; exact read, one write" % node,
-                 "RAW id=9 node=%d failure=%d lost=0 terminals=3 traffic=0 tail=0 tailLost=0 gap=10" % (node, failure),
+                 "RAW id=9 node=%d failure=%d lost=0 terminals=3 traffic=3 tail=0 tailLost=0 gap=10" % (node, failure),
                  full_result(1, "1800:05", 2, "00000000", op=9),
                  full_result(2, "1800:05", 0, "00000000", direction=1, outcome=outcome, op=9),
                  full_result(3, "1800:05", 2, readback, op=9),
-                 "END raw terminals=3 traffic=0 tail=0 tailLost=0 lost=0; r=release"]
+                 *timer_requests(node),
+                 "END raw terminals=3 traffic=3 tail=0 tailLost=0 lost=0; r=release"]
         return ("\n".join(lines) + "\n").encode("ascii")
 
     def write_then_nmt(self, reply):
@@ -316,6 +328,8 @@ class RunTest(unittest.TestCase):
                               (b"ack=1", b"ack=0"), (b"uncertain=0", b"uncertain=1"),
                               (b"ne=1", b"ne=2"), (b"oreq=103", b"oreq=102"),
                               (b"size=2 data=64", b"size=1 data=64"),
+                              (b"data=2b00180564", b"data=2b00180500"),
+                              (b"id=602 ext=0", b"id=601 ext=0"),
                               (b"END raw terminals=3", b"END raw terminals=2")):
             with self.subTest(field=after):
                 board, (code, meta, _) = self.write_then_nmt(reply.replace(before, after, 1))
@@ -373,20 +387,23 @@ class RunTest(unittest.TestCase):
         self.assertEqual(board.writes, [b"p"])
         # A baseline value read earlier can be required too; RESULT objects are named as in the grammar.
         reading = ("\n".join(["PDO_READ admitted node=1 dir=t set=0; nine uploads, no write",
-                              "RAW id=9 node=1 failure=0 lost=0 terminals=9 traffic=0 tail=0 tailLost=0 gap=10"] +
+                              "RAW id=9 node=1 failure=0 lost=0 terminals=9 traffic=9 tail=0 tailLost=0 gap=10"] +
                              [full_result(i + 1, o, s, d, op=9) for i, (o, s, d) in enumerate(
                                  [("1800:01", 4, "81010000"), ("1800:02", 1, "ff000000"),
                                   ("1800:03", 2, "64000000"), ("1800:05", 2, "00000000"),
                                   ("1a00:00", 1, "03000000"), ("1a00:01", 4, "10004160"),
                                   ("1a00:02", 4, "08006160"), ("1a00:03", 4, "20006460"),
                                   ("1a00:04", 4, "00000000")])] +
-                             ["END raw terminals=9 traffic=0 tail=0 tailLost=0 lost=0; r=release"]) + "\n").encode()
+                             [pdo_tx(1, "40" + mux + "00000000") for mux in
+                              ("001801", "001802", "001803", "001805", "001a00", "001a01", "001a02", "001a03", "001a04")] +
+                             ["END raw terminals=9 traffic=9 tail=0 tailLost=0 lost=0; r=release"]) + "\n").encode()
         write = ("\n".join(["PDO_WRITE admitted node=1 set=0 sub=5 baseline=0 value=100; exact read, one write",
-                            "RAW id=10 node=1 failure=0 lost=0 terminals=3 traffic=0 tail=0 tailLost=0 gap=10",
+                            "RAW id=10 node=1 failure=0 lost=0 terminals=3 traffic=3 tail=0 tailLost=0 gap=10",
                             full_result(1, "1800:05", 2, "00000000", op=10),
                             full_result(2, "1800:05", 0, "00000000", direction=1, op=10),
                             full_result(3, "1800:05", 2, "64000000", op=10),
-                            "END raw terminals=3 traffic=0 tail=0 tailLost=0 lost=0; r=release"]) + "\n").encode()
+                            *timer_requests(1),
+                            "END raw terminals=3 traffic=3 tail=0 tailLost=0 lost=0; r=release"]) + "\n").encode()
         for wanted, outcome in (("00000000", "completed"), ("64000000", "requirement_failed")):
             board = Board({b"R1,t,0\n": reading, b"r": b"RELEASED record; channel uncertainty unchanged\n",
                            b"W1,0,5,0,100\n": write})
@@ -417,6 +434,50 @@ class RunTest(unittest.TestCase):
         board = Board({b"E1,0\n": config_reply(node=1, raw=0)}, pdo="2")
         code, meta, _ = self.session(board, [{"send": "E1,0", "expect": "PDO_CONFIG admitted", "end": "END PDO"}])
         self.assertEqual((code, meta["reason"]), (0, "completed"), meta["steps"])
+
+    def test_timer_and_type_restore_reject_contradictory_evidence(self):
+        boot = b"TRAFFIC k=0 p=2001 id=702 ext=0 rtr=0 dlc=1 data=0000000000000000 ok=1 exact=1 t=2000 bounds=0 lo=0 hi=0\n"
+        for command, reply in (("E2,100", config_reply()), ("J2,255", transmission_reply(2, 255))):
+            for old, new in ((b"admitted node=2", b"admitted node=1"),
+                             (b"data=82010000", b"data=81010000"),
+                             (b"ack=1", b"ack=0"), (b"st=3f", b"st=23"),
+                             (b"dir=1 outcome=0 ack=1", b"dir=1 outcome=0 ack=0"),
+                             (b"object=1a00:02", b"object=1a00:03"),
+                             (b"data=40001801", b"data=40001803"),
+                             (b"tail=0", b"tail=1"),
+                             (b"END PDO", boot + b"END PDO")):
+                with self.subTest(command=command, field=old):
+                    sent = pdo.encode(command)
+                    damaged = reply.replace(old, new, 1)
+                    self.assertNotEqual(damaged, reply)
+                    board = Board({sent: damaged}, pdo="8")
+                    code, meta, _ = self.session(board, [
+                        dict(CONFIG_STEPS[0], send=command), {"send": "r", "expect": "PDO record released"}])
+                    self.assertEqual((code, meta["reason"]), (1, "terminal_failed"))
+                    self.assertEqual(board.writes, [b"p", sent])
+
+    def test_retained_timer_and_type_records(self):
+        for folder, command in (("20261106T1614Z-pdo-p7-replay-b", "E2,100"),
+                                ("20261106T1616Z-pdo-p7-replay-d", "E2,0"),
+                                ("20261116-p51-type1-setting", "J1,1"),
+                                ("20261116-p51-restore", "J1,255")):
+            with self.subTest(folder=folder):
+                lines = (REPOSITORY / "docs" / "bench" / folder / "rx.bin").read_bytes().decode().splitlines()
+                first = next(i for i, line in enumerate(lines) if line.startswith("PDO_CONFIG admitted"))
+                last = next(i for i in range(first, len(lines)) if lines[i].startswith("END PDO"))
+                self.assertIsNone(pdo.terminal_problem({"send": command}, lines[first:last + 1]))
+
+    def test_compact_watch_during_write_distinguishes_boot_from_peer(self):
+        begin = b"PDOW admitted seconds=5\nPDOW_BEGIN n=0 t=100 seconds=5 ring=32 ids=16 compact=1 origin=100\n"
+        for node in (1, 2):
+            with self.subTest(node=node):
+                body = f"PC 1,70{node},10,0,44,00".encode()
+                frame = body + b",%04x\n" % binascii.crc_hqx(body, 0xffff)
+                reply = self.write_reply().replace(b"END raw", frame + b"END raw")
+                board = Board({b"P5,c\n": begin, b"W2,0,5,0,100\n": reply}, pdo="8")
+                code, meta, _ = self.session(board, [{"send": "P5,c", "expect": "PDOW admitted"},
+                    {"send": "W2,0,5,0,100", "expect": "PDO_WRITE admitted", "end": "END raw"}])
+                self.assertEqual((code, meta["reason"]), (0, "completed") if node == 1 else (1, "terminal_failed"))
 
     def test_a_failed_or_unconfirmed_configuration_stops_every_later_step(self):
         cases = ((config_reply(header={"failure": 3}), "pdo_failure_3"),  # SERVICE
@@ -521,10 +582,13 @@ def config_reply(node=2, raw=100, header=None, drop_result=None, outcome_at=None
         if drop_result == step:
             continue
         outcome = 3 if outcome_at == step else 0
-        lines.append("RESULT op=21 req=%d oreq=%d step=%d object=%s dir=%d outcome=%d ack=%d possible=1 "
+        # E uses the same two operations as J. The download starts step 1
+        # of the second operation, with one request ID through readback.
+        op, request, field = (21, step, step) if step <= 9 else (22, 22, step - 9)
+        lines.append("RESULT op=%d req=%d oreq=%d step=%d object=%s dir=%d outcome=%d ack=%d possible=1 "
                      "uncertain=0 abort=00000000 cleanup=0 size=%d data=%s admitted=%d completed=%d ne=1 reason=0 "
-                     "st=3f" % (step, step + 100, step, obj, direction, outcome, int(outcome == 0), size, data,
-                                1000 + 100 * step, 1050 + 100 * step))
+                     "st=3f" % (op, request, step + 100, field, obj, direction, outcome, int(outcome == 0),
+                                size, data, 1000 + 100 * step, 1050 + 100 * step))
     frames = []
     for step, (obj, size, data, direction) in enumerate(results, 1):
         index, sub = obj.split(":")
@@ -1342,10 +1406,12 @@ class AnalyzeTest(unittest.TestCase):
                   ("1801:05", 2, 100), ("1a01:00", 1, 2), ("1a01:01", 4, words[0]),
                   ("1a01:02", 4, words[1]), ("1a01:03", 4, 0), ("1a01:04", 4, 0)]
         return ["PDO_READ admitted node=1 dir=t set=1; nine uploads, no write",
-                "RAW id=9 node=1 failure=0 lost=0 terminals=9 traffic=0 tail=0 tailLost=0 gap=10",
+                "RAW id=9 node=1 failure=0 lost=0 terminals=9 traffic=9 tail=0 tailLost=0 gap=10",
                 *(full_result(step, obj, size, value.to_bytes(4, "little").hex(), op=9)
                   for step, (obj, size, value) in enumerate(fields, 1)),
-                "END raw terminals=9 traffic=0 tail=0 tailLost=0 lost=0; r=release"]
+                *(pdo_tx(1, "40" + mux + "00000000") for mux in
+                  ("011801", "011802", "011803", "011805", "011a00", "011a01", "011a02", "011a03", "011a04")),
+                "END raw terminals=9 traffic=9 tail=0 tailLost=0 lost=0; r=release"]
 
     def test_direction_and_slot_must_match_the_admitted_read(self):
         for direction, comm, mapping in (("t", "180", "1a0"), ("r", "140", "160")):
@@ -1353,6 +1419,8 @@ class AnalyzeTest(unittest.TestCase):
                 with self.subTest(direction=direction, slot=slot):
                     lines = [line.replace("dir=t set=1", f"dir={direction} set={slot}")
                              .replace("1801:", f"{comm}{slot}:").replace("1a01:", f"{mapping}{slot}:")
+                             .replace("data=400118", f"data=400{slot}{comm[:2]}")
+                             .replace("data=40011a", f"data=400{slot}{mapping[:2]}")
                              for line in self.map_read()]
                     step = {"send": f"R1,{direction},{slot}"}
                     self.assertIsNone(pdo.terminal_problem(step, lines))
@@ -1379,6 +1447,10 @@ class AnalyzeTest(unittest.TestCase):
                 self.assertNotIn("decoded_first", self.capture(broken + watch)["watches"][0]["ids"]["281"])
         boot = "TRAFFIC k=0 p=2001 id=701 ext=0 rtr=0 dlc=1 data=0000000000000000 ok=1 exact=1 t=2000 bounds=0 lo=0 hi=0"
         for interrupted in (old + ["S2_BENCH ready"], old[:-1] + [boot, old[-1]],
+                            old + watch[1:],  # Lost watch BEGIN.
+                            old[:-1] + [old[-1].replace("tailLost=0", "tailLost=1")],
+                            old[:-1] + [old[-1].replace("traffic=9", "traffic=1")],
+                            old[:-2] + [old[-2].replace("40011a04", "40011a03"), old[-1]],
                             old[:-1] + ["NMT admitted node=1 cmd=130; addressed", old[-1]],
                             old + [watch[0].replace("n=0", "n=5"), *watch[1:]],
                             old + watch[:-1] + [watch[-1].replace("frames=1", "frames=2")]):
@@ -1426,6 +1498,7 @@ class AnalyzeTest(unittest.TestCase):
                 for item in report["watches"]:
                     self.assertNotIn("decoded_first", item["ids"]["293"])
         slot_one = [line.replace("set=1", "set=0").replace("1801:", "1800:").replace("1a01:", "1a00:")
+                    .replace("data=4001", "data=4000")
                     for line in self.map_read(0x294)]
         other = frame % (2, 0x294, 0, 0, data)
         edits = ("PDO_CONFIG admitted node=1 raw=100; edit", "PDO admitted: node1 fixed TPDO1 status+position")

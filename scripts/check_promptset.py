@@ -188,6 +188,40 @@ def maintained_markdown(root):
             yield entry
 
 
+def markdown_details(content):
+    """Parse one document independently of its path and the current link targets."""
+    problems = []
+    if "\ufffd" in content:
+        problems.append("replacement character")
+    # UTF-8 punctuation decoded through a legacy code page starts with these pairs.
+    for mojibake in ("\u00c3\u00a2", "\u00e2\u20ac"):
+        if mojibake in content:
+            problems.append("mis-decoded UTF-8 text")
+    if len(re.findall(r"^```", content, flags=re.MULTILINE)) % 2:
+        problems.append("unmatched code fence")
+    # Ignore example text inside fenced code blocks when checking links.
+    prose = re.sub(r"^```[^\n]*\n.*?^```[^\n]*$", "", content, flags=re.MULTILINE | re.DOTALL)
+    table_columns = None
+    for line_number, line in enumerate(prose.splitlines(), 1):
+        if not line.startswith("|"):
+            table_columns = None
+            continue
+        columns = len(re.findall(r"(?<!\\)\|", line))
+        if table_columns is None:
+            table_columns = columns
+        elif columns != table_columns:
+            problems.append(f"inconsistent table row near prose line {line_number}")
+    links = []
+    for target in re.findall(r"\[[^\]\n]*\]\(([^)\n]+)\)", prose):
+        target = target.strip().strip("<>")
+        if re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", target) or target.startswith("#"):
+            continue
+        target = unquote(target.split("#", 1)[0])
+        if target:
+            links.append(target)
+    return tuple(problems), tuple(links)
+
+
 def ignored_paths(root, paths):
     """Ask Git once per manifest. A successful exit can mean only one path matched."""
     data = b"".join(path.encode("utf-8") + b"\0" for path in paths)
@@ -965,34 +999,9 @@ def check_plan(check_git_ref=None, check_live_baseline=False):
             continue
         counts["markdown_files"] += 1
         document = str(path.relative_to(root))
-        require("\ufffd" not in content, document + ": replacement character")
-        # UTF-8 punctuation decoded through a legacy code page starts with these pairs.
-        for mojibake in ("\u00c3\u00a2", "\u00e2\u20ac"):
-            require(mojibake not in content, document + ": mis-decoded UTF-8 text")
-        require(len(re.findall(r"^```", content, flags=re.MULTILINE)) % 2 == 0,
-                document + ": unmatched code fence")
-        # Ignore example text inside fenced code blocks when checking links.
-        prose = re.sub(r"^```[^\n]*\n.*?^```[^\n]*$", "", content,
-                       flags=re.MULTILINE | re.DOTALL)
-        table_columns = None
-        for line_number, line in enumerate(prose.splitlines(), 1):
-            if line.startswith("|"):
-                columns = len(re.findall(r"(?<!\\)\|", line))
-                if table_columns is not None:
-                    require(columns == table_columns,
-                            "{}: inconsistent table row near prose line {}".format(
-                                document, line_number))
-                else:
-                    table_columns = columns
-            else:
-                table_columns = None
-        for target in re.findall(r"\[[^\]\n]*\]\(([^)\n]+)\)", prose):
-            target = target.strip().strip("<>")
-            if re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", target) or target.startswith("#"):
-                continue
-            target = unquote(target.split("#", 1)[0])
-            if not target:
-                continue
+        problems, links = markdown_details(content)
+        errors.extend(document + ": " + problem for problem in problems)
+        for target in links:
             counts["local_links"] += 1
             linked = path.parent / target
             # Keep exact spelling (including case and ..) and scope the cache to this scan.

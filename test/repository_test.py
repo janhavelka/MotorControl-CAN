@@ -454,7 +454,10 @@ class RepositoryTests(unittest.TestCase):
         self.assert_failure("wrong Python command for test/bench_console_native_test.py", True)
 
     def test_missing_console_producer_has_useful_inventory_diagnostics(self):
-        (self.root / "test/probe_console_test.cpp").unlink()
+        producer = self.root / "test/probe_console_test.cpp"
+        producer.unlink()
+        self.assert_failure("missing required repository/package file: test/probe_console_test.cpp", True)
+        producer.mkdir()
         self.assert_failure("missing required repository/package file: test/probe_console_test.cpp", True)
 
     def test_duplicate_inventory_names_and_script_registrations_fail(self):
@@ -463,6 +466,8 @@ class RepositoryTests(unittest.TestCase):
         duplicate = copy.deepcopy(next(test for test in self.tests if test["name"] == "version_contract"))
         duplicate["name"] = "version_again"
         self.tests.append(duplicate)
+        self.assert_failure("exactly one registration for test/version_test.py", True)
+        duplicate["command"][1] = str(self.root / "scripts" / ".." / "test/version_test.py")
         self.assert_failure("exactly one registration for test/version_test.py", True)
 
     def test_failure_and_skip_bypasses_are_rejected(self):

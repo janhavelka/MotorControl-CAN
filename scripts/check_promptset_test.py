@@ -46,6 +46,11 @@ def checkout_value(method, path, *args, **kwargs):
     return method(path, *args, **kwargs)
 
 
+def checkout_documents(root, scan, rglob):
+    # Include the directory walker in the cache key for cases that replace it.
+    return tuple(scan(root))
+
+
 class PromptSequenceTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
@@ -71,6 +76,16 @@ class PromptSequenceTests(unittest.TestCase):
             found = {path.relative_to(root).as_posix() for path in CHECKER.maintained_markdown(root)}
             self.assertEqual(found, {"docs/build/page.md", "docs/reports/page.md"})
 
+    def test_markdown_links_and_format_follow_the_exact_text(self):
+        body = "[local](a%20b.md#part) [anchor](#part) [web](https://example.org)\n"
+        fenced = "```text\n[example](missing.md)\n```\n"
+        self.assertEqual(CHECKER.markdown_details(body + fenced), ((), ("a b.md",)))
+        broken = "| a | b |\n| c |\n\ufffd\n```\n"
+        errors, links = CHECKER.markdown_details(body + broken)
+        self.assertEqual(links, ("a b.md",))
+        self.assertEqual(errors, ("replacement character", "unmatched code fence",
+                                  "inconsistent table row near prose line 3"))
+
     def check_with(self, replacements=None, missing_files=(), arguments=(), present_files=None):
         """Run the checker with replaced text, hidden files and stand-in files (path -> bytes)."""
         replacements = replacements or {}
@@ -80,6 +95,18 @@ class PromptSequenceTests(unittest.TestCase):
         original_is_file = Path.is_file
         original_exists = Path.exists
         original_resolve = Path.resolve
+        scan = CHECKER.maintained_markdown
+        parse = CHECKER.markdown_details
+
+        def documents(root):
+            if root != ROOT:
+                return scan(root)
+            return checkout_value(checkout_documents, root, scan, Path.rglob)
+
+        def details(content):
+            # Reuse only parsing of identical text. Recheck every target under
+            # the case's own missing-file and reference retention rules.
+            return checkout_value(parse, content)
 
         # Windows path lookups dominate the repeated scans. Keep each mutation outside
         # the cache and include the actual method so outer fixture patches still apply.
@@ -108,7 +135,9 @@ class PromptSequenceTests(unittest.TestCase):
             return not (missing_files and key(path) in missing_files) and checkout_value(original_exists, path)
 
         output = io.StringIO()
-        with patch.object(Path, "read_text", read), patch.object(Path, "read_bytes", read_bytes), \
+        with patch.object(CHECKER, "maintained_markdown", documents), \
+                patch.object(CHECKER, "markdown_details", details), \
+                patch.object(Path, "read_text", read), patch.object(Path, "read_bytes", read_bytes), \
                 patch.object(Path, "resolve", key), \
                 patch.object(Path, "is_file", is_file), patch.object(Path, "exists", exists), \
                 patch.object(sys, "argv", ["check_promptset.py", *arguments]):

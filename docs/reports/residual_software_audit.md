@@ -3066,6 +3066,123 @@ check changes. Rechecked `src/devices/rs485_motor/Rs485MotorModule.cpp`.
 Keep `startMotor`'s unread-result refusal and `takeMotorResult`'s
 copy before release. Both sibling reviews were read-only.
 
+### Resumed independent review at d6cf89f6
+
+Reviewed `607c48e8475d7324f80f7ea03e72fb3f83d5eaba` through
+`d6cf89f65b778769c2a47e1f5162bffcd40e660f` on `main` and the working
+repairs below. The checkout was clean at intake, three commits ahead of
+the local `origin/main`. AgentCore owns synchronization. Local evidence
+for this review is in `.build/ac28/audit-d6/`.
+
+**PDO restoration and watch interruption.** At the checkpoint a fake
+timer change could proceed despite contradictory acknowledgements,
+admission or map data. A configuration restore could accept a crossed
+upload or a visible boot. A compact watch spanning a command lost its
+time origin. Missing watch starts and dropped diagnostic tails could
+leave earlier readbacks usable. See the 16 failing cases in
+`reproduced.log` and three further crossed request cases in
+`requests-before.log`.
+
+Checked the prints in `examples/s2_bench/main/main.cpp`, the raw and
+configuration producers and the public TPDO1 workflow. The S2 runner
+checks the selected node, operation and request sequence, success flags
+and exact copied SDO requests on `R`, `W`, `E` and `J`. The two typed
+changes require the nine original fields, the single requested download
+and all nine final fields. The runner retains the original admission for
+the local dump. An observed boot of the selected node stops the plan,
+including during a compact watch. A peer boot alone allows continuation.
+After a missing watch start the analyzer withholds map interpretation.
+Both typed changes used to accept a missing tail copy. The header now
+sets a lower bound because more copies can arrive while `dumpPdo`
+prints and `END PDO` carries no final count. See `tail-before.log` and
+`tail-after.log`. For raw records `END raw` supplies the final count.
+
+The stricter replay in `replay-pdo-final.log` accepts 26 raw reads, 12 raw
+writes, 14 transmission-type changes and two timer changes. This revises
+the earlier 13-write count. In `20261106T1303Z-pdo-node2-timing`,
+operation 24 (`W2,0,5,0,10`) retained the ACK and matching readback.
+The header had no lost tail, but `END raw` reported 16 tail copies and
+`tailLost=1`. The record is incomplete. Keep the write evidence and
+stop dependent work without replaying it.
+
+**Unchanged inputs.** `sources.log` and `replay.log` recheck the original
+manuals and EDS, the P7 counts and exclusions above, five 190-upload
+inventories, both 150-transfer input groups, B1 and final uploads,
+released-axis records and all 19 step 12 inputs. The paired log for
+161307 reports two observed stop members for operation 3. Rechecked
+the strict receiver, inhibited SYNC after local recovery, pressure and
+per-axis results, interrupted restore, O1–O4, B4, both selector orders,
+the four first-home refusals and the output, filter and tuning refusals.
+The installed example repeats its binding, session and interlock checks
+at promotion and retains independent outcomes for both slots.
+`stack.log` and `images.log` verify the pinned build inputs, five image
+hashes above, passive and opt-in configurations, RAM placement and stack
+analysis. The 55 bus files and 98 of 99 core files match the retained
+exports. Only the changelog changed. No linked firmware input changed.
+
+MotorControl-RS `5957f5d0cde1447ba99cf4003910b3473f0eafdf` had local
+bench and test edits at recheck. The reviewed functions were unchanged.
+Retain per-axis uncertainty from `examples/probe_cli/GroupApp.h`
+`startGroupStop` and `serviceGroupStop`, and the assignment and standstill
+checks in `src/profiles/ess_rs/DriverSettings.cpp` `prepareInputFunction`
+and `validatePriorSettingsAndStandstill`. As in the call from
+`examples/probe_cli/SimpleMotionApp.h` to `src/Axis.cpp` `preparePosition`,
+require the current generation. CAN also requires its own reference
+evidence. FieldCore-node advanced from `d7f596ca` to
+`a8c804842b20f37e7715cea984015d8871c8975b` with unrelated local settings,
+test and guide changes. Keep the unread-result refusal in `startMotor` and copy before
+release in `takeMotorResult` from
+`src/devices/rs485_motor/Rs485MotorModule.cpp`. Both reviews were read-only.
+
+**Local verification.** The previous interrupted verifier has no final
+verdict. The fresh `.build/driver-candidate/d6/` build passed registration.
+Its suite reached 600 s with `lichuan_operations_contract` outstanding.
+`repository_contract`, `planning_validator_contract` and `bench_probe_cli`
+had reached their individual limits under sustained CPU load. See
+`d6.log` and the retained CTest logs. The repository checker repeatedly
+resolved each Python test command for every script and checked required
+files individually. It now groups commands by resolved path and reads
+each required directory once per scan, with direct checks on misses.
+The read-only prompt fixtures reuse the directory list and parsing for
+identical Markdown text. They recheck changed text and each link target.
+The new regressions cover duplicate aliases, a directory in place of a
+file and changed Markdown. Test limits and workflow triggers are unchanged.
+
+The serial selection passed all 43 cases with the inventory and options
+above (`named-inventory.log` and `named.log`). With serial imports blocked,
+`bench_probe_cli` passed separately in 19.79 s against its 30 s limit (`cli.log`).
+The pause fixture again passed 10 cases normally and 10 under `-O`
+(`pause.log` and `pause-opt.log`). The offline `scripts/hil.py --plan`
+lists the nine handoff groups in `plan.log`.
+
+With `CTEST_PARALLEL_LEVEL=3`, ran
+`python -B scripts/verify.py --mode full --compiler gcc --jobs 8 --build-dir .build/driver-candidate/fixed`.
+All 214 CTest cases passed in 194 s, including the final missing-tail
+regressions. The run covered 80 PDO tests and 63 prompt validator cases.
+The repository, prompt validator and CLI tests took 41.52, 119.23 and
+16.01 s. The separate `python -B scripts/check_promptset_test.py` run
+passed all 63 cases (`planning-final.log`). The generated objects were
+current and the operation check reconciled 202 EDS entries, 53 manual
+obligations and 282 public overloads (`gen.log` and `ops.log`).
+See `.build/driver-candidate/fixed/20261229T200413420318Z-55504-3ji_hdpn/`.
+In `package/logs/43.log` the fault followed by a zero-code EMCY still
+blocked handoff and deferred submission. Each guard case on each axis
+recorded zero downloads. The deferred pair retained proof of no send.
+
+The full verifier passed all 19 steps. All 60 package commands met
+expectations, including nine rejection cases, relocated C++11 core and
+bus consumers, owner preview and the isolated two-axis application.
+Doxygen 1.13.2 passed with 58 headers, 7,322 members and 228 free
+functions. The final promptset and whitespace checks cover the report
+and progress edits.
+
+Step 29 is next for offline rehearsal. Keep all physical prerequisites
+and exclusions in the trial table, including Q27/Q28, M16 and Q11/Q14.
+No live preflight, port or hardware was used. Keep the integrated review
+and final candidate with 18–19 and attended measurements with 30.
+Remote CI remains deferred and unverified. The lead still needs the
+required exact-commit checks for merge and release.
+
 ## Bench grants
 
 The one-shot [S2 `m` handler](../../examples/s2_bench/main/main.cpp)

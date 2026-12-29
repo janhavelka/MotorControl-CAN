@@ -167,12 +167,14 @@ def nmt_plan(text):
 
 
 def line_problem(text):
-    """Why a D, K, H or N line is not one the firmware admits, or None. Checked before anything is sent:
+    """Why a checked line is not one the firmware admits, or None. Checked before anything is sent:
     an H line names prompt 38's one reviewed value, raw 1000, and no reverse transition exists."""
     if text[0] == "N" and nmt_plan(text) is None:
         return "%r is not N<1|2>,<o|s|p|r|c>" % text
     if text[0] in "RW" and not pdo_selection(text):
         return "invalid PDO selection %r" % text
+    if text[0] == "E" and text not in ("E1,0", "E1,100", "E2,0", "E2,100"):
+        return "invalid event timer selection %r" % text
     if text[0] == "D" and discovery_plan(text) is None:
         return "%r is not D<o|p|i>,<seconds 1..60>,<select 0..2>,<expect 0|1, 1 only with i>" % text
     if text[0] == "K" and text not in ("K1", "K2"):
@@ -422,6 +424,24 @@ def pdo_selection(text):
     return dict(node=node, set=slot, sub=sub, baseline=baseline, value=value)
 
 
+def captured_terminal(step, capture, start, end, admission=None):
+    lines = capture.lines[start:end + 1]
+    if admission is not None:
+        # A dump repeats the held record, without a new admission.
+        lines.insert(0, admission)
+    if any(line.startswith("PC ") for line in lines):
+        # The watch can span several records. A compact frame needs its own
+        # BEGIN origin even when the command started in the middle of it.
+        for i in range(start - 1, -1, -1):
+            line = capture.lines[i]
+            if line.startswith(("PDOW_END ", "S2_BENCH ready", "rst:0x")):
+                break
+            if line.startswith("PDOW_BEGIN "):
+                lines.insert(0, line)
+                break
+    return terminal_problem(step, lines)
+
+
 def terminal_problem(step, lines):
     """Check the firmware's own terminal for a step's work, parsed through the s2_evidence grammar.
 
@@ -431,10 +451,17 @@ def terminal_problem(step, lines):
     show the confirmed event-timer change itself (config_problem). Returns None when the work
     succeeded, otherwise why the plan must stop. An end marker alone never counts.
     """
-    records = [evidence.parse_line(number, text) for number, text in enumerate(lines, 1)]
+    records = list(evidence.iter_capture_records(line.encode("utf-8") for line in lines))
     parsed = [r for r in records if r.status == "parsed"]
     text = step["send"]
     command = text[0]
+    if command in "RWEJ":
+        if line_problem(text):
+            return "pdo_command_invalid"
+        # A reprint can recover a damaged header, never an intervening boot.
+        node = int(text[1:].partition(",")[0])
+        if any(r.kind != "ADMITTED" and record_breaks_map(r, node) for r in parsed):
+            return "pdo_record_interrupted"
     count = {"R": 9, "W": 3, "h": 3, "j": 3, "3": 26, "4": 26}.get(command)
     if count is not None:
         headers = [r for r in parsed if r.kind == "RAW"]
@@ -445,8 +472,6 @@ def terminal_problem(step, lines):
         header = headers[0].values
         if command in "RW":
             selection = pdo_selection(text)
-            if not selection:
-                return "pdo_command_invalid"
             node = selection["node"]
         else:
             node = 1 if text in "h3" else 2
@@ -462,9 +487,9 @@ def terminal_problem(step, lines):
             if len(groups) != 1 or groups[0]["values"] != selection:
                 return "pdo_admission_differs"
             return pdo_record_problem(groups[0])
-    if command == "J" and any(r.status == "malformed" for r in records):
-        return "pdo_terminal_unparsed"
     if command in ("E", "J"):
+        if any(r.status == "malformed" for r in records):
+            return "pdo_terminal_unparsed"
         return config_problem(text, parsed)
     if command == "C":
         return capture_problem(text, parsed)
@@ -490,6 +515,18 @@ def terminal_problem(step, lines):
 CONFIG_FIELDS = ("node", "transition", "raw", "lastStep", "effectStep", "failedStep")
 
 
+def sdo_request(index, sub, width=0, value=0):
+    """Expected expedited request bytes. A zero width denotes an upload."""
+    command = {0: 0x40, 1: 0x2f, 2: 0x2b, 4: 0x23}[width]
+    return (bytes([command]) + index.to_bytes(2, "little") + bytes([sub]) + value.to_bytes(4, "little")).hex()
+
+
+def sent_payload(frame, node):
+    if frame["id"] != 0x600 + node or frame["ext"] or frame["rtr"] or frame["dlc"] != 8 or not frame["ok"]:
+        return None
+    return frame["data"]
+
+
 def config_problem(text, parsed):
     """Check one E or J record: its PDO header, nineteen RESULTs and the sole wire write.
 
@@ -498,7 +535,7 @@ def config_problem(text, parsed):
     no uncertainty, write acknowledged (ackMask 01) and the epoch migrated, steps 1..10 confirmed
     and none failed; every RESULT successful, the tenth the 1800:05 download, the readback of
     1800:05 the literal, and exactly one non-upload frame to the node, 2B 00 18 05 then the literal.
-    J instead needs transition 3 and an exact 1800:02 U8 download. Its complete nine-field
+    J instead needs transition 3 and an exact 1800:02 U8 download. Both complete nine-field
     baseline and readback, operation/request/step identities and terminal evidence are checked;
     type 1 is still an experiment, never a sample-provenance or drive-effect qualification.
     """
@@ -509,6 +546,13 @@ def config_problem(text, parsed):
         return "pdo_terminal_unparsed"  # Includes an image whose record lacks the configuration fields.
     header = headers[0].values
     node, raw = (int(field) for field in text[1:].split(","))
+    admissions = [r for r in parsed if r.kind == "ADMITTED"]
+    if len(admissions) != 1 or not admissions[0].raw.startswith("PDO_CONFIG admitted") or \
+            admissions[0].values != dict(node=node, raw=raw):
+        return "pdo_admission_differs"
+    if not admissions[0].number < headers[0].number < ends[0].number or \
+            any(not headers[0].number < r.number < ends[0].number for r in results):
+        return "pdo_record_incomplete"
     transmission = text[0] == "J"
     subindex, width, transition = (2, 1, 3) if transmission else (5, 2, 2)
     if header["failure"] != 0 or header["lost"] != 0:
@@ -529,38 +573,50 @@ def config_problem(text, parsed):
     if len(readbacks) != 1 or readbacks[0]["size"] != width or \
             int.from_bytes(bytes.fromhex(readbacks[0]["data"])[:width], "little") != raw:
         return "pdo_readback_differs"
-    writes = [r.values["data"] for r in parsed if r.kind == "TRAFFIC" and r.values.get("k") == 1 and
-              r.values.get("id") == 0x600 + node and not r.values["data"].startswith("40")]
-    expected_write = (("2f001802" + raw.to_bytes(1, "little").hex() + "000000") if transmission else
-                      "2b001805" + raw.to_bytes(2, "little").hex() + "0000")
-    if writes != [expected_write]:
+    expected_write = sdo_request(0x1800, subindex, width, raw)
+    # dumpPdo can append tail copies while printing. END PDO does not
+    # repeat the counts, so the header gives only the minimum to expect.
+    if header["tailLost"] or not header["effects"] or sum(r.kind == "TAIL" for r in parsed) < header["tail"]:
+        return "pdo_evidence_incomplete"
+    traffic = [r.values for r in parsed if r.kind == "TRAFFIC"]
+    sent = [t for t in traffic if t["k"] == 1]
+    writes = [(t["id"], t["data"]) for t in sent if not t["data"].startswith("40")]
+    if writes != [(0x600 + node, expected_write)]:
         return "pdo_write_bytes_differ"
-    if transmission:
-        if header.get("tailLost") != 0 or header.get("effects") != 1:
-            return "pdo_evidence_incomplete"
-        traffic = [r.values for r in parsed if r.kind == "TRAFFIC" and r.values.get("k") == 1]
-        if any(t.get("ext") != 0 or t.get("rtr") != 0 or t.get("dlc") != 8 or t.get("ok") != 1
-               for t in traffic):
+    problem = config_snapshot_problem(node, raw, transmission, results)
+    if problem:
+        return problem
+    if len(traffic) != header["traffic"] or len(sent) != len(results):
+        return "pdo_evidence_incomplete"
+    for frame, result in zip(sent, results):
+        index, sub = result.values["object"]
+        expected = expected_write if result.values["dir"] else sdo_request(index, sub)
+        if sent_payload(frame, node) != expected:
             return "pdo_wire_evidence_differs"
-        all_writes = [(t["id"], t["data"]) for t in traffic if not t["data"].startswith("40")]
-        if all_writes != [(0x600 + node, expected_write)]:
-            return "pdo_write_bytes_differ"
-        return transmission_snapshot_problem(node, raw, results)
     return None
 
 
-def transmission_snapshot_problem(node, raw, results):
-    """The fixed J candidate: nine exact baseline uploads, one write, nine exact final uploads.
+def successful_stages(result):
+    # resultLine reports queued, possible TX and protocol ACK in bits 2, 3
+    # and 5. A local TX confirmation can arrive separately. Bits 6 and 7
+    # indicate uncertainty or cleanup and contradict an ordinary success.
+    return result.get("st", 0) & ~0x13 == 0x2c
+
+
+def config_snapshot_problem(node, raw, transmission, results):
+    """The E and J candidates: nine exact baseline uploads, one write, nine exact final uploads.
 
     This mirrors the public workflow's observable contract, including the opposite type at the
     baseline and unchanged map/timers. No default or stale RESULT can fill a missing field.
     """
     objects = ((0x1800, 1, 4), (0x1800, 2, 1), (0x1800, 3, 2), (0x1800, 5, 2),
                (0x1a00, 0, 1), (0x1a00, 1, 4), (0x1a00, 2, 4), (0x1a00, 3, 4), (0x1a00, 4, 4))
-    before = [0x180 + node, 255 if raw == 1 else 1, 100, 0, 3,
+    before = [0x180 + node, 255, 100, 0, 3,
               0x60410010, 0x60610008, 0x60640020, 0]
+    changed = 1 if transmission else 3
+    before[changed] = (255 if raw == 1 else 1) if transmission else (0 if raw == 100 else 100)
     after = before[:]
-    after[1] = raw
+    after[changed] = raw
     values = [r.values for r in results]
     operation = values[0].get("op", 0)
     epoch = values[0].get("ne", 0)
@@ -572,11 +628,12 @@ def transmission_snapshot_problem(node, raw, results):
         native_request = native_step if i < 9 else native_operation
         if not operation or not epoch or value.get("op") != native_operation or \
                 value.get("req") != native_request or value.get("step") != native_step or \
-                value.get("ne") != epoch or not value.get("oreq"):
+                value.get("ne") != epoch or not value.get("oreq") or value.get("node", node) != node:
             return "pdo_result_identity_differs"
         owner_requests.append(value["oreq"])
         if value.get("ack") != 1 or value.get("possible") != 1 or value.get("uncertain") != 0 or \
                 value.get("abort") != 0 or value.get("cleanup") != 0 or value.get("reason") != 0 or \
+                len(value["data"]) != 8 or not successful_stages(value) or \
                 value["admitted"] < previous_completed or value["completed"] < value["admitted"]:
             return "pdo_result_evidence_differs"
         previous_completed = value["completed"]
@@ -778,11 +835,8 @@ def redump(step, entry, capture, clock):
     if not found[1].startswith(end):
         item["outcome"] = "refused"
         return problem
-    lines = capture.lines[start:found[0] + 1]
-    if step["send"][0] in "RW":
-        # A dump repeats the held record, without a new admission.
-        lines = [entry["reply"], *lines]
-    problem = terminal_problem(step, lines)
+    admission = entry["reply"] if step["send"][0] in "RWEJ" else None
+    problem = captured_terminal(step, capture, start, found[0], admission)
     item["outcome"] = "unparsed" if problem and problem.endswith("_unparsed") else \
         "failed" if problem else "parsed"
     return problem
@@ -841,7 +895,7 @@ def run_steps(steps, capture, clock):
                     reason = "no_end"
                     break
                 entry.update(end=end[1], end_line=end[0] + 1)
-                problem = terminal_problem(step, capture.lines[index:end[0] + 1])
+                problem = captured_terminal(step, capture, index, end[0])
                 if problem and problem.endswith("_unparsed"):
                     # A damaged copy is no device result: the held record is printed once more.
                     entry["unparsed"] = problem
@@ -1044,6 +1098,7 @@ def _raw_records(records):
         if record.kind == "ADMITTED" and record.raw.startswith(("PDO_READ admitted", "PDO_WRITE admitted",
                                                                  "HEARTBEAT experiment admitted")):
             current = {"admitted": record.raw.partition(";")[0], "line": record.number, "results": [],
+                       "traffic_count": 0, "tail_count": 0, "requests": [],
                        "values": dict(record.values)}
             groups.append(current)
         elif record.kind == "RAW" and current is not None:
@@ -1054,6 +1109,10 @@ def _raw_records(records):
             v = record.values
             current["results"].append(dict(v, object="%04x:%02x" % tuple(v["object"]),
                                            abort="%08x" % v["abort"], epoch=v.get("ne", v.get("epoch"))))
+        elif record.kind in ("TRAFFIC", "TAIL") and current is not None and "header" in current:
+            current[record.kind.lower() + "_count"] += 1
+            if record.kind == "TRAFFIC" and record.values["k"] == 1 and "node" in current["values"]:
+                current["requests"].append(sent_payload(record.values, current["values"]["node"]))
         elif record.kind == "END" and record.raw.startswith("END raw") and current is not None:
             current["end"] = record.number
             current["end_values"] = record.values
@@ -1071,8 +1130,15 @@ def pdo_record_problem(group):
     results = group["results"]
     if group.get("interrupted") or group.get("duplicate_header") or len(results) != count or \
             not header.get("id") or header.get("node") != values["node"] or header.get("failure") != 0 or \
-            any(record.get("lost") != 0 or record.get("terminals") != count for record in (header, end)):
+            any(record.get("lost") != 0 or record.get("tailLost") != 0 or record.get("terminals") != count or
+                record.get("traffic") != group["traffic_count"] for record in (header, end)):
         return "pdo_record_incomplete"
+    # Tail capture continues while the record is printed. The final count
+    # can grow from the header's count, and must match the actual copies.
+    if not header["tail"] <= group["tail_count"] == end["tail"]:
+        return "pdo_record_incomplete"
+    if len(group["requests"]) != count:
+        return "pdo_wire_evidence_differs"
     comm = (0x1400 if values.get("dir") == "r" else 0x1800) + values["set"]
     if write:
         sub = values["sub"]
@@ -1098,9 +1164,11 @@ def pdo_record_problem(group):
                 r["outcome"] or not r["ack"] or not r["possible"] or r["uncertain"] or \
                 r["abort"] != "00000000" or r.get("cleanup") != 0 or r.get("reason") != 0:
             return "pdo_result_evidence_differs"
-        # resultLine packs ack, uncertainty and cleanup in the high three bits.
-        if "st" in r and r["st"] >> 5 != 1:
+        if not successful_stages(r):
             return "pdo_result_stages_differ"
+        request = sdo_request(*field, width, values["value"]) if download else sdo_request(*field)
+        if group["requests"][step - 1] != request:
+            return "pdo_wire_evidence_differs"
         if write and not download:
             expected = values["baseline" if step == 1 else "value"]
             if int.from_bytes(bytes.fromhex(r["data"])[:size], "little") != expected:
@@ -1336,6 +1404,8 @@ def analyze(directory):
             watches.append(current)
             continue
         if current is None:
+            # A missing BEGIN can also hide a boot before the first copy.
+            maps.clear()
             continue
         if v["n"] != current["next"]:
             current["gaps"].append((current["next"], v["n"]))

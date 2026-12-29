@@ -7,6 +7,7 @@ Pass CTest's JSON listing after configuring/building to also check real commands
 
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import sys
@@ -373,21 +374,33 @@ def inventory_checks(root, listing, build, errors):
     suffix = ".exe" if sys.platform == "win32" else ""
     binaries = {path.stem[:-5]: build / "test" / (path.stem + suffix) for path in native}
     binaries["canopen_service_fit"] = build / "test/fit_stack" / ("canopen_service_fit" + suffix)
+
+    def same_path(argument, expected):
+        # A literal match needs no filesystem walk. Resolve aliases when the
+        # spellings differ, including paths in relocated build directories.
+        return argument == str(expected) or Path(argument).resolve() == expected.resolve()
+
     for name, path in binaries.items():
         command = by_name.get(name, {}).get("command", [])
-        if len(command) != 1 or Path(command[0]).resolve() != path.resolve():
+        if len(command) != 1 or not same_path(command[0], path):
             errors.append(f"CTest inventory: missing or wrong native command for {name}: expected {path}")
 
     def python_command(test, script, arguments):
         command = test.get("command", [])
-        correct = (len(command) >= 2 and Path(command[0]).resolve() == Path(sys.executable).resolve()
-                   and Path(command[1]).resolve() == script.resolve())
+        correct = (len(command) >= 2 and same_path(command[0], Path(sys.executable))
+                   and same_path(command[1], script))
         if not correct or (arguments is not None and command[2:] != arguments):
             errors.append(f"CTest inventory: missing or wrong Python command for {script.relative_to(root).as_posix()}")
 
+    # Keep duplicate registrations visible without resolving every command
+    # again for each Python source.
+    by_script = {}
+    for test in tests:
+        command = test["command"]
+        if len(command) > 1:
+            by_script.setdefault(Path(command[1]).resolve(), []).append(test)
     for source in python:
-        matches = [test for test in tests if len(test["command"]) > 1 and
-                   Path(test["command"][1]).resolve() == source.resolve()]
+        matches = by_script.get(source.resolve(), [])
         if len(matches) != 1:
             errors.append(f"CTest inventory: expected exactly one registration for {source.relative_to(root).as_posix()}")
             continue
@@ -459,11 +472,34 @@ def conversion_api_checks(root, errors):
                               f"({name}); use LICHUAN_C::prepareAccelerationRamp")
 
 
+def missing_files(root):
+    """Read each required directory once per check, including after a fixture edit."""
+    directories = {}
+    for relative in REQUIRED:
+        directory, _, name = relative.rpartition("/")
+        directories.setdefault(directory, set()).add(name)
+    missing = []
+    for directory, names in directories.items():
+        parent = root / directory
+        try:
+            with os.scandir(parent) as entries:
+                for entry in entries:
+                    if entry.name in names and entry.is_file():
+                        names.remove(entry.name)
+        except OSError:
+            # A directory can be searchable without allowing enumeration.
+            pass
+        # Preserve the filesystem's case and symlink semantics on a miss.
+        for name in names:
+            if not (parent / name).is_file():
+                missing.append(f"{directory}/{name}" if directory else name)
+    return sorted(missing)
+
+
 def check(root, listing=None, build=None):
     """Return actionable diagnostics; never mutate source or generated output."""
     root = Path(root).resolve()
-    errors = [f"missing required repository/package file: {relative}"
-              for relative in sorted(REQUIRED) if not (root / relative).is_file()]
+    errors = [f"missing required repository/package file: {relative}" for relative in missing_files(root)]
     metadata_checks(root, errors)
     registration_checks(root, errors)
     record_api_checks(root, errors)
