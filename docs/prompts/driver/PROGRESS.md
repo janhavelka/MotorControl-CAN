@@ -9,7 +9,8 @@ through the [AgentCore handoff](../START_HERE.md#agentcore-in-vs-code) on
 `main` tracking `origin/main`. Use the
 [timing](../../reports/residual_software_audit.md#17),
 [drive](../../reports/residual_software_audit.md#27) and
-[bus and consumer](../../reports/residual_software_audit.md#28) handoffs.
+[bus and consumer](../../reports/residual_software_audit.md#28) handoffs,
+including the checked PDO restoration and watch interruption cases.
 Keep the rehearsal offline. The attended measurements remain with step 30.
 
 ## Host work
@@ -42,7 +43,7 @@ leaves the package's physical and CI requirements open.
 | 16 | [Check axis placement and retained data](16_storage.md) | COMPLETE | [Independent review at `5dba12b8`](../../reports/residual_software_audit.md#16) fixed paired admission when a placement callback reported success without an axis. Placement, guarded transfer, pending events, stop capacity and retention passed at 2/8 and 3/8. Loaded memory, service timing and remote CI remain unverified. |
 | 17 | [Measure service gaps and queue pressure](17_timing.md) | COMPLETE | [Independent review at `710d53a8`](../../reports/residual_software_audit.md#17) verified both capacities, matched position, soak settlement, compact watch replay and local validator timing. Fixed UART attribution, sequence bounds and the supplemental PDO guard fixture. S41 attribution, loaded image and real position timing, 3 Mbaud behavior and remote CI remain unverified. |
 | 27 | [Drive host closure](27_drive_host.md) | COMPLETE | [Independent review at `29193dfd`](../../reports/residual_software_audit.md#27) verified the four host exits, stop budgets and specimen accounting. Fixed persistence replay and restore backup checks. Physical cases and remote CI remain unverified. |
-| 28 | [Bus and consumer host closure](28_bus_host.md) | COMPLETE | [PDO, I/O and relocated consumer checks](../../reports/residual_software_audit.md#28) and compile-only image evidence. Retain the physical blockers and deferred CI. |
+| 28 | [Bus and consumer host closure](28_bus_host.md) | COMPLETE | [Independent review and nine trial groups](../../reports/residual_software_audit.md#28) cover the PDO restore and watch checks, P6 refusals and relocated consumer. Five compile-only images rechecked. Physical blockers remain and remote CI is deferred and unverified. |
 | 29 | [Campaign rehearsal](29_campaign_host.md) | Pending | Implement and exercise every trial offline after 17, 27 and 28. |
 | 18 | [Audit the integrated software independently](18_review.md) | Pending | Reconcile cross-module regressions, evidence and unresolved findings. |
 | 19 | [Prepare the scoped firmware handoff](19_candidate.md) | Pending | P8 work 4–5. Verify the supported subset and identify every deferred check. |

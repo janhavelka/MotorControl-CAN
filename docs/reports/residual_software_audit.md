@@ -2819,8 +2819,8 @@ and the working diff on `main`. The local `origin/main` reference is at
 `607c48e8`. At intake Git listed no staged, later tracked or accessible
 untracked changes. A pre-existing candidate directory was inaccessible to the
 sandbox. A status check with normal local access listed only the task edits.
-The source and fixture review was solo. The separate AgentCore review remains
-due. AgentCore owns Git writes and synchronization.
+The source and fixture review was solo. The independent review below
+covers both checkpoints. AgentCore owns Git writes and synchronization.
 
 ### Source and captured evidence
 
@@ -2920,7 +2920,7 @@ the first failed or uncertain terminal before settling any follow-up.
 | `P6-home` | S2 `home` refuses first attempts for 17, 18, 24 and 29. `homing`, `homing_owner` and `homing_action` check the qualified fake path including all five setup writes, interrupted triggers, correlated HALT and reference retirement. | Start with the [method-specific observation blockers](P6.md#first-observation-blockers). 17/18 need separate witnessed limit reversals, 24 needs a bounded origin window and 29 must witness active origin before leaving it. A first mode-6 enable and observation path with independent travel, time and cutoff is still required. Q14 requires witnessed coordinate preservation through setup including `607C`. Q11 requires released mode-6 exit and an independently rechecked reference in position mode. On interruption retain stop and motion results and invalidate the reference. |
 | `P6-limits` | S2 `move`/`velocity --travel-case` rehearses B4's inside, outside, inward, outward-velocity and crossing cases. `motion_limits`, `settings_owner`, `homing_owner` and `probe_settings_app` exercise each sign, held-limit refusal and both home/arm orders. The inclusive selector boundary accepts a qualified ACTUAL witness at write start and yields UNKNOWN for a later witness. Refusal leaves sends unchanged and the selector write preserves `607D`. | Establish actual travel direction against `2200` and independent hard bounds, position and cutoff before any first retreat. B4 is a host travel relation. Enforcement requires a separate Q05 coordinate/offset and reversible-window decision. Measure held limits, assertion, release and recovery for both signs and motion types. Compare selector and bounds after explicit restore and leave uncertain axes inhibited. |
 | `P6-outputs` | `io read outputs\|filters\|command`, `control read` and `tuning GROUP read` expose the typed observations. The output command/mask, filter and tuning write refusals leave CAN idle. The loop-selector writer covers `2500` only and confirms unchanged `2501`. | Establish one firmware map before connecting isolated loads. Measure actual levels against DOCOM, clarify functions 2/3 and command/mask order, and acquire independent filter response and motor limits. Preserve the two conflicting layouts and the current discrepancy until resolved. Any authorized loop experiment needs separate activation and full restoration observations. |
-| `P8-consumer` | The isolated `owner_preview` runs passive startup and explicit reads. The minimal SDK fake tests passive and opt-in startup. The two-axis consumer takes explicit `start-exclusive` and `mode AXIS`. Both slots exercise separate mode 1 position/release and mode 3 finite velocity admission, guard checks and independent stop outcomes against relocated exports. | Require independently identified bindings even with equal tuples, an approved consumer board, current reads and interlock, independently qualified ranges, cutoff and two shaft witnesses. Use separate mode-1 and mode-3 cases with fresh evidence after each explicit transition. Check releases, speed, faults, position and settings independently. The [compiled consumer](../../examples/two_axis_idf/README.md) is distinct from the retained S2 test board. |
+| `P8-consumer` | The isolated `owner_preview` explicitly runs two uploads on a synthetic server and observes passive EMCY traffic. The minimal SDK fake tests passive and opt-in startup. The two-axis consumer takes explicit `start-exclusive` and `mode AXIS`. Both slots exercise separate mode 1 position/release and mode 3 finite velocity admission, guard checks and independent stop outcomes against relocated exports. | Require independently identified bindings even with equal tuples, an approved consumer board, current reads and interlock, independently qualified ranges, cutoff and two shaft witnesses. Use separate mode-1 and mode-3 cases with fresh evidence after each explicit transition. Check releases, speed, faults, position and settings independently. The [compiled consumer](../../examples/two_axis_idf/README.md) is distinct from the retained S2 test board. |
 | `P8-interruption` | `two_axis_guard`, `two_axis_recovery`, installed TWAI and `sdo_reconciliation` exercise crossed bindings and transfer identity, fault/zero-code pair at handoff and deferral, proved unsent versus possible TX, stale reply and PDO rejection, unread-result pressure and preserved peer service. The [pause fixture](../bench/20261115-p48/host_pause_test.py) covers retained interruption and bounded cleanup. | Record independent route and specimen identity, wire ordering, peer service and physical effects. Distinguish dropped and possibly accepted work. Resolve/reopen explicitly under the verified exclusive and ordered server premises. Verify release, zero speed and settings, reacquire current inspection and reference, then permit a new request only under fresh approval. Keep the interrupted results and route inhibition where evidence is incomplete. |
 
 ### Compile-only consumer evidence
@@ -3004,6 +3004,67 @@ persistence, RPDO/SYNC motion and a shared stop in the installed image.
 Remote CI is deferred and unverified. Keep candidate review and freeze
 under 18–19, physical qualification under 30 and exact-commit merge and
 release verification with the lead.
+
+### Independent review at 78968efc
+
+Reviewed `607c48e8475d7324f80f7ea03e72fb3f83d5eaba` through
+`78968efcd432ff4b0af0afc4a3a277ba5dfee2a3` on `main` and tested the
+working repairs below. The checkpoint included the decoder, lost restore
+reply, console refusals and repository fixture. There were no intervening
+tracked edits. The review used the existing fakes and captured bytes only.
+
+**PDO records.** Two new regression tests reproduced 20 failures at the
+checkpoint. A fake `W2,0,5,0,100` could report a different original word
+or an uncertain transfer and still reach release and the next NMT command.
+A watch could decode through mismatched operations, a boot or reset inside
+a readback, or inconsistent frame counts. See `.build/ac28/review/before.log`.
+Compared `RawEvidence.cpp`, `main.cpp::resultLine` and `PdoWatch.h` with
+the runner and decoder. They now correlate admission, node epoch, operation,
+ordered owner requests, fields, directions, sizes, times and terminal
+evidence. The write requires the exact original word, an acknowledged
+download and the requested readback. A contradictory result holds the
+record and stops the plan. A local reprint uses the original admission.
+A broken watch discards its map evidence. Raw bytes remain available.
+
+The ten focused tests passed, including all eight direction/slot
+combinations and the held dump. Replaying all complete successful raw PDO
+records in the retained S2 sessions accepted 26 reads and 13 writes.
+See `.build/ac28/review/focused.log` and `raw.log`. Offline interpretation
+does not qualify a live sample or authorize a write.
+
+**Source and trial review.** Rechecked all 89 P4 and 73 P6 entry fields
+against their original EDS sections, the four reserved exclusions and the
+22 P6 manual keys. Reviewed the EN86, ZH86 and OP86 pages cited above.
+The 8 A figure and the mA unit come from EN86 pp. 3 and 19. The raw
+8400 comes from the specimen read of `2502`. The output layout and
+current conflicts remain open. The repeated byte comparisons in
+`.build/ac28/review/sources.log`, `replay.log` and `retained-stack.log`
+support the inventories and image limits above. The strict receiver, lost
+SYNC member, per-member stop and interrupted restore checks preserve
+Q27/Q28 and M16. Reviewed O1–O4, B4, the four first-home refusals,
+selector orders and no-send cases against [09](P6.md#09). Q11 and Q14
+still require the separate physical evidence there.
+
+All 19 [step 12](P8.md#12) inputs matched. For the step 19 guide, retain
+the [two-axis usage and exclusions](../../examples/two_axis_idf/README.md).
+The example repeats its own session and fault checks at promotion. The
+adapter alone cannot provide that application guard. Both slots need
+separate evidence for each mode and independent identification on reuse.
+Rechecked the five image hashes above, all 33 SDK hashes, compile databases,
+internal RAM placement and stack analysis from 51 file pairs. All 55 bus
+members and all core members except `CHANGELOG.md` match new exports.
+See `.build/ac28/review/firmware.log`. No firmware inputs changed.
+
+MotorControl-RS remained at `e3cb2f988aba1c0e1b2cf41949a383e815f3da5b`
+with local campaign, test and report changes. Rechecked the settings and
+group-stop functions above. In `examples/probe_cli/SimpleMotionApp.h`,
+the caller supplies the current generation to `src/Axis.cpp`
+`preparePosition`. Keep that check and require independent CAN reference
+evidence. FieldCore-node advanced to
+`3d37dbb01b128ad613ceaf7d86de0aab0bbb8ad8` with local test and image
+check changes. Rechecked `src/devices/rs485_motor/Rs485MotorModule.cpp`.
+Keep `startMotor`'s unread-result refusal and `takeMotorResult`'s
+copy before release. Both sibling reviews were read-only.
 
 ## Bench grants
 

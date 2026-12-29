@@ -171,6 +171,8 @@ def line_problem(text):
     an H line names prompt 38's one reviewed value, raw 1000, and no reverse transition exists."""
     if text[0] == "N" and nmt_plan(text) is None:
         return "%r is not N<1|2>,<o|s|p|r|c>" % text
+    if text[0] in "RW" and not pdo_selection(text):
+        return "invalid PDO selection %r" % text
     if text[0] == "D" and discovery_plan(text) is None:
         return "%r is not D<o|p|i>,<seconds 1..60>,<select 0..2>,<expect 0|1, 1 only with i>" % text
     if text[0] == "K" and text not in ("K1", "K2"):
@@ -400,6 +402,26 @@ def watch_running(lines):
     return running
 
 
+def pdo_selection(text):
+    """Fields echoed on admission by the S2 R and W commands."""
+    parts = text[1:].split(",")
+    read = text[0] == "R"
+    if len(parts) != (3 if read else 5) or (read and parts[1] not in ("r", "t")):
+        return None
+    fields = [parts[0], parts[2]] if read else parts
+    if any(not p.isascii() or not p.isdigit() or len(p) > 10 for p in fields):
+        return None
+    node, slot, *edit = map(int, fields)
+    if node not in (1, 2) or slot > 3 or any(value > 0xffffffff for value in edit):
+        return None
+    if read:
+        return dict(node=node, dir=parts[1], set=slot)
+    sub, baseline, value = edit
+    if sub not in (1, 2, 3, 5):
+        return None
+    return dict(node=node, set=slot, sub=sub, baseline=baseline, value=value)
+
+
 def terminal_problem(step, lines):
     """Check the firmware's own terminal for a step's work, parsed through the s2_evidence grammar.
 
@@ -421,7 +443,13 @@ def terminal_problem(step, lines):
         if len(headers) != 1 or len(ends) != 1:
             return "raw_terminal_unparsed"
         header = headers[0].values
-        node = int(text[1]) if text[0] in "RW" else 1 if text in "h3" else 2 if text in "j4" else None
+        if command in "RW":
+            selection = pdo_selection(text)
+            if not selection:
+                return "pdo_command_invalid"
+            node = selection["node"]
+        else:
+            node = 1 if text in "h3" else 2
         if header.get("failure") != 0 or header.get("lost") != 0 or ends[0].values.get("lost") != 0:
             return "raw_failure_%s" % header.get("failure")
         if node is not None and header.get("node") != node:
@@ -429,13 +457,11 @@ def terminal_problem(step, lines):
         if len(results) != count or header.get("terminals") != count or \
                 any(r.values.get("outcome") != 0 for r in results):
             return "raw_results_incomplete"
-        if command == "W":
-            _, pdo_set, subindex, _, value = (int(field) for field in text[1:].split(","))
-            wanted = [0x1800 + pdo_set, subindex]
-            last = results[-1].values
-            if any(r.values.get("object") != wanted for r in results) or \
-                    int.from_bytes(bytes.fromhex(last["data"])[:last["size"]], "little") != value:
-                return "write_readback_differs"
+        if command in "RW":
+            groups = _raw_records(records)
+            if len(groups) != 1 or groups[0]["values"] != selection:
+                return "pdo_admission_differs"
+            return pdo_record_problem(groups[0])
     if command == "J" and any(r.status == "malformed" for r in records):
         return "pdo_terminal_unparsed"
     if command in ("E", "J"):
@@ -752,7 +778,11 @@ def redump(step, entry, capture, clock):
     if not found[1].startswith(end):
         item["outcome"] = "refused"
         return problem
-    problem = terminal_problem(step, capture.lines[start:found[0] + 1])
+    lines = capture.lines[start:found[0] + 1]
+    if step["send"][0] in "RW":
+        # A dump repeats the held record, without a new admission.
+        lines = [entry["reply"], *lines]
+    problem = terminal_problem(step, lines)
     item["outcome"] = "unparsed" if problem and problem.endswith("_unparsed") else \
         "failed" if problem else "parsed"
     return problem
@@ -1006,6 +1036,9 @@ def _raw_records(records):
     """Group RAW headers with their RESULT terminals, in capture order."""
     groups, current = [], None
     for record in records:
+        if current is not None and "node" in current["values"] and \
+                record_breaks_map(record, current["values"]["node"]):
+            current["interrupted"] = True
         if record.status != "parsed":
             continue
         if record.kind == "ADMITTED" and record.raw.startswith(("PDO_READ admitted", "PDO_WRITE admitted",
@@ -1019,11 +1052,8 @@ def _raw_records(records):
             current["header"] = dict(record.values)
         elif record.kind == "RESULT" and current is not None and "header" in current and "end" not in current:
             v = record.values
-            current["results"].append({
-                "object": "%04x:%02x" % tuple(v["object"]), "dir": v.get("dir"), "outcome": v["outcome"],
-                "step": v["step"], "ack": v["ack"], "uncertain": v["uncertain"],
-                "node": v.get("node"), "op": v.get("op"), "epoch": v.get("ne", v.get("epoch")),
-                "abort": "%08x" % v["abort"], "size": v["size"], "data": v["data"], "completed": v["completed"]})
+            current["results"].append(dict(v, object="%04x:%02x" % tuple(v["object"]),
+                                           abort="%08x" % v["abort"], epoch=v.get("ne", v.get("epoch"))))
         elif record.kind == "END" and record.raw.startswith("END raw") and current is not None:
             current["end"] = record.number
             current["end_values"] = record.values
@@ -1031,30 +1061,61 @@ def _raw_records(records):
     return groups
 
 
-def tpdo_readback(group):
-    """Return the standard enabled identifier and layout from a complete R reply."""
+def pdo_record_problem(group):
+    """Correlate RawEvidence's operation, owner requests and exact ordered R/W fields."""
     values = group["values"]
     header = group.get("header", {})
     end = group.get("end_values", {})
-    if not group["admitted"].startswith("PDO_READ") or values.get("dir") != "t" or \
-            not 1 <= values["node"] <= 127 or not 0 <= values["set"] < 4 or \
-            group.get("duplicate_header") or \
-            header.get("node") != values["node"] or header.get("failure") != 0 or \
-            any(record.get("lost") != 0 or record.get("terminals") != 9 for record in (header, end)):
-        return None
-    comm, mapping = 0x1800 + values["set"], 0x1a00 + values["set"]
-    fields = [(comm, 1, 4), (comm, 2, 1), (comm, 3, 2), (comm, 5, 2), (mapping, 0, 1)]
-    fields.extend((mapping, sub, 4) for sub in range(1, 5))
+    write = group["admitted"].startswith("PDO_WRITE")
+    count = 3 if write else 9
     results = group["results"]
-    if len(results) != len(fields) or any(
-        r["object"] != "%04x:%02x" % (index, sub) or r["size"] != size or len(r["data"]) != 8 or
-        r["outcome"] != 0 or r["dir"] not in (0, None) or r["step"] != step or
-        r["node"] not in (None, values["node"]) or r["ack"] != 1 or r["uncertain"] or r["abort"] != "00000000"
-        for step, (r, (index, sub, size)) in enumerate(zip(results, fields), 1)
-    ):
+    if group.get("interrupted") or group.get("duplicate_header") or len(results) != count or \
+            not header.get("id") or header.get("node") != values["node"] or header.get("failure") != 0 or \
+            any(record.get("lost") != 0 or record.get("terminals") != count for record in (header, end)):
+        return "pdo_record_incomplete"
+    comm = (0x1400 if values.get("dir") == "r" else 0x1800) + values["set"]
+    if write:
+        sub = values["sub"]
+        width = {1: 4, 2: 1, 3: 2, 5: 2}[sub]
+        fields = [(comm, sub)] * 3
+        sizes = (width, 0, width)
+    else:
+        fields = [(comm, sub) for sub in (1, 2, 3, 5)] + [(comm + 0x200, sub) for sub in range(5)]
+        # R records server-indicated widths. Preserve any mismatch in the raw
+        # report but do not use that record for decoding or a dependent edit.
+        sizes = (4, 1, 2, 2, 1, 4, 4, 4, 4)
+    previous_request = previous_end = 0
+    epoch = results[0]["epoch"]
+    for step, (r, field, size) in enumerate(zip(results, fields, sizes), 1):
+        if r.get("op") != header["id"] or not epoch or r["epoch"] != epoch or \
+                r.get("node", values["node"]) != values["node"] or r.get("req") != step or \
+                r["step"] != step or r.get("oreq", 0) <= previous_request:
+            return "pdo_result_identity_differs"
+        download = write and step == 2
+        if r["object"] != "%04x:%02x" % field or r.get("dir") != int(download) or \
+                len(r["data"]) != 8 or r["size"] != size or \
+                r["admitted"] < previous_end or r["completed"] < r["admitted"] or \
+                r["outcome"] or not r["ack"] or not r["possible"] or r["uncertain"] or \
+                r["abort"] != "00000000" or r.get("cleanup") != 0 or r.get("reason") != 0:
+            return "pdo_result_evidence_differs"
+        # resultLine packs ack, uncertainty and cleanup in the high three bits.
+        if "st" in r and r["st"] >> 5 != 1:
+            return "pdo_result_stages_differ"
+        if write and not download:
+            expected = values["baseline" if step == 1 else "value"]
+            if int.from_bytes(bytes.fromhex(r["data"])[:size], "little") != expected:
+                return "write_readback_differs"
+        previous_request, previous_end = r["oreq"], r["completed"]
+    return None
+
+
+def tpdo_readback(group):
+    """Return the standard enabled identifier and layout from a complete R reply."""
+    values = group["values"]
+    if not group["admitted"].startswith("PDO_READ") or values.get("dir") != "t" or \
+            not 1 <= values["node"] <= 127 or not 0 <= values["set"] < 4 or pdo_record_problem(group):
         return None
-    if len({(r["op"], r["epoch"]) for r in results}) != 1:
-        return None
+    results = group["results"]
     data = [int.from_bytes(bytes.fromhex(r["data"])[:r["size"]], "little") for r in results]
     cob_id, _, _, _, count, *words = data
     # Bit 30 governs RTR and does not change the standard data identifier.
@@ -1067,8 +1128,21 @@ def tpdo_readback(group):
     return (values["node"], values["set"]), ("%03x" % (cob_id & 0x7ff), entries)
 
 
+def record_breaks_map(record, node):
+    """A read already under way cannot establish a map across an interruption."""
+    if record.status == "malformed" and record.kind in ("RESULT", "RAW", "END"):
+        return True
+    boundary = map_invalidation(record)
+    return boundary is not None and boundary[0] in (0, node)
+
+
 def map_invalidation(record):
     """Routes whose map can no longer explain samples after a visible change."""
+    if record.role == "boot" or (record.status == "malformed" and record.kind in (
+            "ADMITTED", "NMT", "PDOW_BEGIN", "PDOW_F", "PDOW_END", "CORRUPT")):
+        return 0, None
+    if record.status != "parsed":
+        return None
     v = record.values
     if record.kind == "ADMITTED":
         if record.raw.startswith("PDO_WRITE admitted") or (
@@ -1083,8 +1157,10 @@ def map_invalidation(record):
             return v["node"], None
     if record.kind == "NMT" and v["cmd"] in RESET_COMMANDS and v["possible"]:
         return v["target"], None
-    if record.kind == "PDOW_F" and not (v["ext"] or v["rtr"]) and 0x701 <= v["id"] <= 0x77f and \
-            v["dlc"] == 1 and v["data"] == "00":
+    # Raw traffic records pad to eight bytes, unlike a watch's DLC-sized copy.
+    received = record.kind == "PDOW_F" or (record.kind in ("TRAFFIC", "TAIL") and v["k"] == 0)
+    if received and not (v["ext"] or v["rtr"]) and 0x701 <= v["id"] <= 0x77f and \
+            v["dlc"] == 1 and v["data"][:2] == "00":
         return v["id"] - 0x700, None
     return None
 
@@ -1230,8 +1306,6 @@ def analyze(directory):
     # if this capture shows a change. The printed frame could have been queued earlier.
     watches, current = [], None
     for record in records:
-        if record.status != "parsed":
-            continue
         invalidated = map_invalidation(record)
         if invalidated is not None:
             node, slot = invalidated
@@ -1251,7 +1325,7 @@ def analyze(directory):
                 for other, (observed, _) in list(current["maps"].items()):
                     if observed == identifier:
                         del current["maps"][other]
-        if record.role != "watch":
+        if record.status != "parsed" or record.role != "watch":
             continue
         v = record.values
         if record.kind == "PDOW_BEGIN":
@@ -1276,8 +1350,8 @@ def analyze(directory):
         elif record.kind == "PDOW_END":
             current["end"] = v
             printed = sum(len(frames) for frames in current["frames"].values())
-            current["complete"] = not (current["gaps"] or v["unprinted"] or v["tapDropped"] or
-                                       v["printed"] != printed)
+            current["complete"] = not (current["begin"]["n"] or current["gaps"] or v["unprinted"] or
+                                       v["tapDropped"] or v["printed"] != printed or v["frames"] != printed)
             if not current["complete"]:
                 maps.clear()
             current = None
