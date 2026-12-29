@@ -1531,15 +1531,18 @@ void testTwoArmedAxes() {
     E::RecordSlot slot;
     L::RecordRefusal refusal;
     CHECK(r->axis1.motion.loadRecord(fakePositionRecord(), refusal, slot));
+    const size_t beforePlacement = r->driver.requests.size();
     CHECK(!r->console.placeAxis(2, r->two, r->route.enableFaultHold(2), allocator));
     CHECK(!r->console.hasAxis(2) && !heap.largeHeld && !heap.mediumHeld && !heap.smallHeld && heap.releases == 2);
-    CHECK(r->axis1.armedTrial == firstTrial && r->axis1.armedState.servicedUs == firstReadUs);
+    E::RecordView view;
+    CHECK(r->axis1.motion.showRecord(slot, view) && view.record.position.maximumDistance == 100);
+    CHECK(r->axis1.armedTrial == firstTrial && r->axis1.armedState.servicedUs == firstReadUs &&
+          r->console.console().motionForAxis(1) == &r->axis1.motion && r->driver.requests.size() == beforePlacement);
     heap.allowSmall = true;
     E::BenchAxis* second = r->console.placeAxis(2, r->two, r->route.enableFaultHold(2), allocator);
     CHECK(second && heap.largeHeld && heap.mediumHeld && heap.smallHeld && heap.calls == 6);
     CHECK(r->console.placeAxis(2, r->two, r->route.enableFaultHold(2), allocator) == second && heap.calls == 6);
     CHECK(!r->console.placeAxis(2, r->one, r->route.enableFaultHold(1), allocator) && heap.calls == 6);
-    E::RecordView view;
     CHECK(!second->motion.showRecord(slot, view));
     auto peerRecord = fakePositionRecord();
     peerRecord.position.maximumDistance = 80;
@@ -3017,9 +3020,13 @@ struct PoolHeap {
     std::vector<unsigned char> pool;
     std::map<size_t, size_t> free; // Offset to size.
     std::map<size_t, size_t> used;
+    bool refuse = false;
+    unsigned granted = 0, released = 0;
     explicit PoolHeap(size_t bytes) : pool(bytes) { free[0] = bytes; }
     uintptr_t base() const { return reinterpret_cast<uintptr_t>(pool.data()); }
     void* allocate(size_t alignment, size_t size) {
+        if (refuse)
+            return nullptr;
         for (auto it = free.begin(); it != free.end(); ++it) {
             const uintptr_t at = base() + it->first;
             const uintptr_t start = (at + alignment - 1) & ~uintptr_t(alignment - 1);
@@ -3033,6 +3040,7 @@ struct PoolHeap {
             if (extent > pad + size)
                 free[offset + pad + size] = extent - pad - size;
             used[offset + pad] = size;
+            ++granted;
             return reinterpret_cast<void*>(start);
         }
         return nullptr;
@@ -3043,6 +3051,7 @@ struct PoolHeap {
         CHECK(block != used.end()); // Only a granted block, once.
         auto it = free.emplace(offset, block->second).first;
         used.erase(block);
+        ++released;
         const auto next = std::next(it);
         if (next != free.end() && it->first + it->second == next->first) {
             it->second += next->second;
@@ -3084,6 +3093,57 @@ struct PoolHeap {
         return block != nullptr;
     }
 };
+
+void testPairPlacementFailure() {
+    scenario = "paired placement fails before route admission";
+    std::unique_ptr<Rig> r(new Rig(false));
+    r->open();
+    uint32_t trial = 0;
+    for (auto& drive : r->driver.drives)
+        drive.statusBits = true;
+    enabled(*r, trial, 1);
+    enabled(*r, trial, 2);
+    CHECK(has(r->command("@1 host 0", 20), "\"ok\":true"));
+    struct Placement {
+        Rig& rig;
+        PoolHeap heap;
+        E::BenchAxis* first = nullptr;
+        size_t remaining = 0;
+        unsigned attempts = 0;
+        explicit Placement(Rig& r) : rig(r), heap(2 * sizeof(E::ProbeMotion) + sizeof(E::BenchAxis) +
+                                                   sizeof(E::AxisRecords) + 128) {}
+    } state(*r);
+    E::AxisPlacement placement;
+    placement.context = &state;
+    placement.place = [](void* context, unsigned node) {
+        auto& p = *static_cast<Placement*>(context);
+        CHECK(node == ++p.attempts);
+        auto& session = node == 1 ? p.rig.one : p.rig.two;
+        E::BenchAxis* axis = p.rig.console.placeAxis(node, session, p.rig.route.enableFaultHold(node), p.heap.allocator());
+        if (node == 1) {
+            p.first = axis;
+            p.remaining = p.heap.freeBytes();
+        }
+        return axis != nullptr;
+    };
+    E::RoutePlan plan;
+    ArmSpec spec;
+    spec.rel = 0;
+    const std::string line = pairMove(trial, spec, 0);
+    CHECK(E::parseRouteCommand(line.data(), line.size(), plan));
+    primeLimits(r->route, r->services, r->driver.drives[0], 1, r->uart.now);
+    primeLimits(r->route, r->services, r->driver.drives[1], 2, r->uart.now);
+    const size_t sent = r->driver.requests.size();
+    const char* refused = r->console.beginRoute(r->route, plan, placement, r->uart.now);
+    CHECK(refused && std::strcmp(refused, "memory") == 0 && state.attempts == 2);
+    r->turns(20);
+    CHECK(!r->route.active() && !r->route.record() && r->driver.requests.size() == sent);
+    CHECK(state.first && r->console.hasAxis(1) && !r->console.hasAxis(2) && !state.first->armedTrial &&
+          !r->console.console().motionForAxis(1));
+    CHECK(state.heap.granted == 4 && state.heap.released == 1 && state.heap.used.size() == 3 &&
+          state.heap.freeBytes() == state.remaining);
+    CHECK(!r->console.disarmAxis(1) && state.heap.used.empty());
+}
 // 2026-12-10 (.build/c1210): after a console session the S2 heap kept every arming's three blocks (motion, arming
 // state, record slots: about 12 KB a node) for the rest of the boot, and every route that needs RouteWork was refused
 // reason=memory. `u` (BenchConsole::disarmAxis) gives an axis that holds nothing back: open, arm, release, disarm
@@ -3332,6 +3392,7 @@ struct StartupAxes {
     E::BenchAllocator allocator;
     E::BenchAxis* axes[2] = {}; // The last axis placed for each slot.
     unsigned placements = 0, refusals = 0;
+    unsigned failNode = 0;
     // One node's axis blocks with alignment slack; main.cpp's S2 heap holds about one beside the recipe.
     static size_t axisBytes() { return sizeof(E::ProbeMotion) + sizeof(E::BenchAxis) + sizeof(E::AxisRecords) + 3 * 64; }
     explicit StartupAxes(Rig& rig, unsigned axesThatFit = 2)
@@ -3361,7 +3422,9 @@ struct StartupAxes {
         StartupAxes& s = *static_cast<StartupAxes*>(context);
         const unsigned slot = s.r.live->slotFor(node);
         E::AxisSession& session = slot ? s.r.two : s.r.one;
+        s.heap.refuse = node == s.failNode;
         E::BenchAxis* axis = s.r.live->placeAxis(node, session, s.r.route.enableFaultHold(node), s.allocator);
+        s.heap.refuse = false;
         ++s.placements;
         if (!axis)
             ++s.refusals;
@@ -3370,7 +3433,7 @@ struct StartupAxes {
         return axis != nullptr;
     }
     void follow(uint64_t now) {
-        E::StartupPlacement placement;
+        E::AxisPlacement placement;
         placement.context = this;
         placement.place = place;
         r.live->followStartupAxes(placement, now);
@@ -3385,11 +3448,13 @@ struct StartupAxes {
 };
 // `release OPERATION_ID` of a terminal's retained result: the console keeps every ordinary motion result, and a
 // retained one holds the axis (startupAxisRefusal "held") until it is released.
-void freeResult(Rig& r, const std::string& reply, unsigned id) {
+std::string startupResultId(const std::string& reply) {
     const size_t operation = reply.find("\"operation_id\":");
     CHECK(operation != std::string::npos);
-    const std::string held = reply.substr(operation + 15, reply.find_first_of(",}", operation) - operation - 15);
-    const std::string freed = r.command("@" + std::to_string(id) + " release " + held, 20);
+    return reply.substr(operation + 15, reply.find_first_of(",}", operation) - operation - 15);
+}
+void freeResult(Rig& r, const std::string& reply, unsigned id) {
+    const std::string freed = r.command("@" + std::to_string(id) + " release " + startupResultId(reply), 20);
     if (!has(freed, "\"ok\":true"))
         std::fprintf(stderr, "%s\n---\n%s\n", reply.c_str(), freed.c_str());
     CHECK(has(freed, "\"ok\":true"));
@@ -3597,7 +3662,7 @@ void testStartupAxisSelection() {
           has(r->notices, "CONSOLE startup axis node=2 lane=1 attached; motion_allowed=1, nothing sent"));
     CHECK(!r->console.hasAxis(1) && r->console.hasAxis(2) && !r->live->console().motionForAxis(1) &&
           r->live->console().motionForAxis(2) == &s->axes[1]->motion);
-    CHECK(r->downloadsFrom(beforeSelect) == 0 && s->heap.used.size() == 3);
+    CHECK(r->driver.requests.size() == beforeSelect && s->heap.used.size() == 3);
     // Node 2 is released from its power-up report; node 1 has no axis now, and its retries stay quiet.
     releaseFromPowerUp(*r, 10);
     r->notices.clear();
@@ -3612,13 +3677,132 @@ void testStartupAxisSelection() {
     CHECK(has(r->command("@22 useaddr 1", 20), "\"ok\":true"));
     r->turns(20);
     CHECK(count(r->notices, "CONSOLE startup axis node=1 refused reason=memory; nothing sent\n") == 1);
-    CHECK(r->console.hasAxis(2) && !r->console.hasAxis(1) && r->downloadsFrom(beforeHeld) == 0);
+    CHECK(r->console.hasAxis(2) && !r->console.hasAxis(1) && r->driver.requests.size() == beforeHeld);
+    CHECK(has(r->command("@24 result " + startupResultId(reply), 20), "\"outcome\":\"OBSERVED\"") &&
+          r->console.hasAxis(2) && r->driver.requests.size() == beforeHeld);
     freeResult(*r, reply, 23);
     r->turns(1100); // The refused node's next try, a second later.
     CHECK(has(r->notices, "CONSOLE startup axis node=2 detached for node=1 reason=memory; nothing sent\n") &&
           has(r->notices, "CONSOLE startup axis node=1 lane=0 attached; motion_allowed=1, nothing sent"));
-    CHECK(r->console.hasAxis(1) && !r->console.hasAxis(2) && r->downloadsFrom(beforeHeld) == 0);
+    CHECK(r->console.hasAxis(1) && !r->console.hasAxis(2) && r->driver.requests.size() == beforeHeld);
     wholeLines(r->uart.output);
+}
+
+void testFailedStartupReplacement() {
+    scenario = "pre-existing placement and failed startup replacement";
+    std::unique_ptr<Rig> r(new Rig(false));
+    std::unique_ptr<RuntimeLanes> lanes(new RuntimeLanes(*r));
+    r->open();
+    std::unique_ptr<StartupAxes> s(new StartupAxes(*r, 1));
+    for (auto& drive : r->driver.drives) {
+        drive.mode = 1;
+        drive.status = 0x8050;
+        drive.monitor |= L::MONITOR_RELEASED;
+    }
+    CHECK(s->place(s.get(), 1));
+    E::BenchAxis* const preexisting = s->axes[0];
+    CHECK(has(r->command("@1 startup start continue", 20), "\"ok\":true"));
+    s->settle();
+    CHECK(s->recipe.allReleased() && !r->console.hasAxis(2));
+    const size_t beforeEnd = r->driver.requests.size();
+    CHECK(has(r->command("@2 startup end", 60), "\"ok\":true"));
+    CHECK(r->console.hasAxis(1) && s->heap.used.size() == 3 && r->driver.requests.size() == beforeEnd);
+    CHECK(r->console.console().motionForAxis(1) == &preexisting->motion);
+
+    CHECK(has(r->command("@3 startup start continue", 20), "\"ok\":true"));
+    s->settle();
+    s->failNode = 2;
+    r->notices.clear();
+    const size_t before = r->driver.requests.size();
+    const unsigned attempts = s->placements, released = s->heap.released;
+    CHECK(has(r->command("@4 useaddr 2", 40), "\"ok\":true"));
+    CHECK(has(r->notices, "CONSOLE startup axis node=2 refused reason=memory; node=1 detached, nothing sent\n"));
+    CHECK(s->placements == attempts + 2 && s->heap.released == released + 3 && s->heap.used.empty());
+    CHECK(!r->console.hasAxis(1) && !r->console.hasAxis(2) && !r->console.console().motionForAxis(1) &&
+          !r->console.console().motionForAxis(2) && r->driver.requests.size() == before);
+
+    // The old node can place again after its backoff. The failed selection may retry, but it may not yield it twice.
+    r->notices.clear();
+    const unsigned refused = s->refusals;
+    r->turns(3200);
+    CHECK(r->console.hasAxis(1) && !r->console.hasAxis(2) && s->heap.used.size() == 3 &&
+          s->refusals > refused && s->heap.released == released + 3 && !has(r->notices, "detached") &&
+          r->driver.requests.size() == before);
+    s->failNode = 0;
+    CHECK(has(r->command("@5 useaddr 1", 30), "\"ok\":true"));
+    CHECK(has(r->command("@6 useaddr 2", 60), "\"ok\":true"));
+    CHECK(!r->console.hasAxis(1) && r->console.console().motionForAxis(2) == &s->axes[1]->motion &&
+          r->driver.requests.size() == before);
+    wholeLines(r->uart.output);
+}
+
+void testStartupTransferGuards() {
+    enum class Guard { FIXED, RECORD, ARMED, NAMED_STOP, BUSY };
+    for (const Guard guard : {Guard::FIXED, Guard::RECORD, Guard::ARMED, Guard::NAMED_STOP, Guard::BUSY}) {
+        scenario = "startup transfer guard";
+        std::unique_ptr<Rig> r(new Rig(false));
+        std::unique_ptr<RuntimeLanes> lanes(new RuntimeLanes(*r));
+        r->open();
+        std::unique_ptr<StartupAxes> s(new StartupAxes(*r, 1));
+        uint32_t trial = 0;
+        if (guard == Guard::FIXED) {
+            CHECK(r->console.attachAxis(1, r->axis1));
+            s->failNode = 2;
+        }
+        if (guard == Guard::NAMED_STOP) {
+            r->driver.drives[0].statusBits = true;
+            enabled(*r, trial);
+        }
+        CHECK(has(r->command("@1 startup start continue", 20), "\"ok\":true"));
+        s->settle();
+        CHECK(r->console.hasAxis(1) && !r->console.hasAxis(2));
+        E::BenchAxis* const first = s->axes[0];
+        E::RecordSlot slot;
+        L::RecordRefusal recordRefusal;
+        if (guard == Guard::RECORD)
+            CHECK(first->motion.loadRecord(fakePositionRecord(), recordRefusal, slot));
+        if (guard == Guard::ARMED)
+            first->armedTrial = 123; // Isolate this guard from the separately tested named stop budget.
+        if (guard == Guard::NAMED_STOP) {
+            CHECK(has(r->command("@2 host 0", 40), "\"ok\":true"));
+            armed(*r, trial);
+            r->release();
+            CHECK(first->armedTrial);
+            first->armedTrial = 0; // Leave the stop budget named while withdrawing motion evidence.
+        }
+        const unsigned released = s->heap.released, refused = s->refusals;
+        const size_t sent = r->driver.requests.size();
+        if (guard == Guard::BUSY) {
+            L::ReadTarget selected, current;
+            CHECK(r->live->device().target(1, selected) && r->firmware.app().select(selected));
+            CHECK(r->live->device().target(0, current));
+            C::SdoTransfer transfer;
+            transfer.channel = current.channel;
+            transfer.deadlineUs = r->uart.now + 100000;
+            transfer.operation = transfer.request = r->one.beginOperation(transfer.deadlineUs, r->uart.now);
+            transfer.step = 1;
+            transfer.index = 0x2100;
+            transfer.direction = C::SdoDirection::UPLOAD;
+            transfer.size = 2;
+            transfer.responseTimeoutUs = 10000;
+            CHECK(transfer.operation && r->one.admitPrepared(transfer, r->uart.now) == O::BusAdmission::ACCEPTED);
+            CHECK(r->one.busy() && r->console.axisHeld(1));
+            // Placement runs before this pending upload is serviced.
+            s->follow(r->uart.now);
+        } else {
+            CHECK(has(r->command("@3 useaddr 2", 40), "\"ok\":true"));
+        }
+        CHECK(s->refusals == refused + 1 && s->heap.released == released && r->console.hasAxis(1) &&
+              !r->console.hasAxis(2) && r->driver.requests.size() == sent);
+        if (guard == Guard::RECORD) {
+            E::RecordView view;
+            CHECK(first->motion.showRecord(slot, view) && view.record.position.maximumDistance == 100);
+        }
+        if (guard == Guard::NAMED_STOP) {
+            CHECK(has(r->command("@4 stop 1 normal", 4000), "\"command\":\"stop\",\"ok\":true"));
+            CHECK(sentFrom(*r, sent, HALT_WORD) == 1);
+        }
+    }
 }
 // 2026-12-14 (image S, c72ffd33, backlog S69): after `startup start continue`, `mode 2 1` was admitted and about
 // 110 ms later ended INVALIDATED, "the owner refused a prerequisite read", with nothing sent. `mode 2 1` again and,
@@ -4291,6 +4475,10 @@ void testCloseWithControllerEpisode() {
     E::BenchConsole* const first = r->live;
     CHECK(owner.receiveOverflow(r->uart.now));
     CHECK(!recovery.controller().episode && recovery.restartOwed());
+    const size_t freeBefore = heap.freeBytes();
+    CHECK(!r->live->placeAxis(2, r->two, r->route.enableFaultHold(2), allocator));
+    CHECK(!r->live->hasAxis(2) && heap.freeBytes() == freeBefore && heap.used.size() == 3 &&
+          owner.pendingRecoveryCauses().receiveLost && recovery.restartOwed() && r->driver.requests.empty());
     const char* refusal = E::BenchConsole::close(r->live);
     CHECK(refusal && !std::strcmp(refusal, "runtime") && r->live == first);
     r->turn();
@@ -4332,10 +4520,13 @@ int main() {
     testSnapshotGuardInputs();
     testMissingSnapshot();
     testArmingAfterRouteWorkRelease();
+    testPairPlacementFailure();
     testDisarmGivesHeapBack();
     testCloseGivesConsoleBack();
     testStartupAxes();
     testStartupAxisSelection();
+    testFailedStartupReplacement();
+    testStartupTransferGuards();
     testStartupAxisModeLateInHeartbeat();
     testStartupEnd();
     testStartupWaitNamesRetainedRead();

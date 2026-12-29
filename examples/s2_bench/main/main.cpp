@@ -913,7 +913,7 @@ void followStartupAxes(E::FirmwareProbe& firmware, C::SdoClient& services, E::Id
         E::BenchRoute*& route;
         E::BenchConsole& console;
     } storage{firmware, services, driver, route, console};
-    E::StartupPlacement placement;
+    E::AxisPlacement placement;
     placement.context = &storage;
     placement.place = [](void* context, unsigned node) {
         Storage& s = *static_cast<Storage*>(context);
@@ -978,17 +978,20 @@ const char* startRoute(E::FirmwareProbe& firmware, C::SdoClient& services, E::Id
         return "memory";
     // An arming hands its reads to the shared console (BenchConsole.h): it needs the console (`o`) and
     // that node's motion attachment first, so that a successful record is never left unconsumed.
-    const bool arming = E::isArming(plan.kind);
-    if (arming && !console)
-        return "console";
-    if (console)
-        console->attachRoute(*route);
-    if (arming && (!axisStorage(firmware, *console, *route, plan.node) ||
-                   (pair && !axisStorage(firmware, *console, *route, partner))))
-        return "memory";
-    // The console's commissioning helper is not placed here: a commissioning line places it in the record
-    // arena when it arrives (BenchConsole::setCommissioningPlacement and the owner loop's placement).
-    return route->begin(plan, now);
+    if (!console)
+        return E::isArming(plan.kind) ? "console" : route->begin(plan, now);
+    struct Storage {
+        E::FirmwareProbe& firmware;
+        E::BenchConsole& console;
+        E::BenchRoute& route;
+    } storage{firmware, *console, *route};
+    E::AxisPlacement placement;
+    placement.context = &storage;
+    placement.place = [](void* context, unsigned node) {
+        auto& s = *static_cast<Storage*>(context);
+        return axisStorage(s.firmware, s.console, s.route, node);
+    };
+    return console->beginRoute(*route, plan, placement, now);
 }
 // One record line per turn, only when it fits the output queue whole.
 template<class Record> bool dumpTrial(E::FirmwareProbe& firmware, const Record& route, unsigned& cursor) {

@@ -103,10 +103,8 @@ const char* dumpRefusal(const BenchHolds& holds, bool terminal) noexcept;
  * @return "startup-policy" when refused, null otherwise. Bytes allowed while engaged: `p`, `s`, `L`,
  * `o`, CR, LF, and the first byte of a `T` line (the complete line is then refused). Pure. */
 const char* startupBenchRefusal(bool engaged, uint8_t command, bool line = false) noexcept;
-/** Checked startup: how the firmware places one startup-table node's route session and console axis for
- * BenchConsole::followStartupAxes (main.cpp: the route and session reservations, attachRoute and placeAxis
- * over the internal heap). */
-struct StartupPlacement {
+/** Local placement of one node's console axis and any required route session. */
+struct AxisPlacement {
     void* context = nullptr; ///< Passed back unchanged.
     /** Place the node's route, session and axis blocks. Sends nothing.
      * @return False when a block was refused; every block placed for the axis is then given back. */
@@ -232,6 +230,15 @@ class BenchConsole {
     /** Borrow the bench's route object, whose arming records this console consumes.
      * @param route Stationary, outliving this object. @return False for a different one. */
     bool attachRoute(BenchRoute& route) noexcept;
+    /** Begin a prepared bench route after placing all of its arming axes. No route work is
+     * admitted on placement failure. A first axis already placed stays available without new arming evidence.
+     * @param route Route with record storage, sessions and any required work already placed.
+     * @param plan Parsed route to admit.
+     * @param placement Caller-owned local placement callbacks, borrowed during this call.
+     * @param nowUs Owner time in microseconds.
+     * @return Null on admission, or a console, memory or route refusal. */
+    const char* beginRoute(BenchRoute& route, const RoutePlan& plan, const AxisPlacement& placement,
+                           uint64_t nowUs) noexcept;
     /** Borrow one node's motion attachment, once. @param node 1 or 2. @param axis Stationary, over
      * that node's route session. @return False for an invalid node or a second attachment. */
     bool attachAxis(unsigned node, BenchAxis& axis) noexcept;
@@ -329,7 +336,7 @@ class BenchConsole {
      * @param placement main.cpp's storage; nothing happens without its function. The end of startup is
      * followed without it.
      * @param nowUs Supplied time, at least owner time. */
-    void followStartupAxes(const StartupPlacement& placement, uint64_t nowUs) noexcept;
+    void followStartupAxes(const AxisPlacement& placement, uint64_t nowUs) noexcept;
     /** Checked startup: give back another node's startup axis blocks so that @p node can be placed. Only an
      * axis that no arming named (no arming copy and no stop budgets, so no stop path is lost) and that
      * disarmAxis admits (nothing retained, held, loaded or referred to) is given back. Sends nothing and changes

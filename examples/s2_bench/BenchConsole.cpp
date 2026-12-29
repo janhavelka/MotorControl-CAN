@@ -401,6 +401,16 @@ bool BenchConsole::attachCommissioning(unsigned node, ProbeCommissioning& commis
     }
     return true;
 }
+const char* BenchConsole::beginRoute(BenchRoute& route, const RoutePlan& plan, const AxisPlacement& placement,
+                                     uint64_t now) noexcept {
+    if (!attachRoute(route))
+        return "console";
+    if (isArming(plan.kind) &&
+        (!placement.place || !placement.place(placement.context, plan.node) ||
+         (isArmingPair(plan.kind) && !placement.place(placement.context, route.pairNode(plan.node)))))
+        return "memory";
+    return route.begin(plan, now);
+}
 bool BenchConsole::attachAxis(unsigned node, BenchAxis& axis) noexcept {
     if (slotFor(node) >= BENCH_ROUTE_SLOTS || axes_[slotFor(node)] || !axis.motion.matches(firmware_.app(), firmware_.owner()))
         return false;
@@ -580,7 +590,7 @@ BENCH_CONSOLE_NOINLINE const char* BenchConsole::followStartupAxis(unsigned node
                   unsigned(lane - 1), unsigned(console_.startupMotionAllowed(live.channel.binding)));
     return nullptr;
 }
-BENCH_CONSOLE_NOINLINE void BenchConsole::followStartupAxes(const StartupPlacement& placement, uint64_t now) noexcept {
+BENCH_CONSOLE_NOINLINE void BenchConsole::followStartupAxes(const AxisPlacement& placement, uint64_t now) noexcept {
     if (!console_.startupEngaged()) {
         endStartupAxes();
         return;

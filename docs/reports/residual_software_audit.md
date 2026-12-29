@@ -22,7 +22,7 @@ have different scopes.
 | [S50 and S51](#03) | Checked probe eligibility and rejected stale presence, faults and return notifications | Replug, independent CAN ordering and probe policy |
 | [S61 and S62](#03) | Verified local discard. Fixed stale arming and snapshot reuse, velocity age and runner checks | Attended pause005 cleanup and refresh after resync or TPDO changes |
 | [S31, S32, S35, S59 and S74](#02) | Added lane and worker diagnostics and fixed a missed peer stop during a queued recheck | Original stalls, unexpected restarts, bus silence and watchdog reset classification |
-| [B04–B06 and S65](#15) | Rechecked size, alignment and static stack limits using each image's actual capacity | [Step 16](../prompts/driver/16_storage.md) tests placement and lifetimes at equal capacity. Loaded heap, stack and service gaps remain open. |
+| [B04–B06 and S65](#16) | Rechecked image-specific sizes and static stack limits. Verified placement under pressure and retained evidence in host fixtures. | Loaded heap, stack and service gaps remain open. |
 
 The independent reviews found the queued release, malformed deadline,
 unread startup notifications and stale lifecycle evidence while checking
@@ -2130,6 +2130,99 @@ Loaded memory, timing and physical qualification
 remain unverified. Step 16 is next.
 Step 12 remains partial. Remote CI is deferred and unverified. Final
 merge and release checks on the exact commit remain required.
+
+## 16
+
+Started from `87042601`, the independent step 15 review on `main`.
+The tracking ref `origin/main` matched at entry. The changes from `ddc65f41`
+repair image selection, command validation and completeness of consumer evidence.
+Both reviewed compile database hashes matched. The covered firmware inputs for
+S3 were unchanged. The S2 console source, header and entry point changed here,
+so the S2 artifact and the shared strict stack comparison were refreshed.
+Git could not inspect the existing `.lichuan-candidate-yzxfkyzk/` directory.
+
+MotorControl-RS `74d05c4` and FieldCore-node `4745f1a6` had concurrent edits
+outside the ownership seam. The source matched step 15. In RS
+`examples/common/RtuBusOwner.cpp`, `BusOwner::result` retains the exact READY
+ticket until `release`. In FieldCore-node
+`src/devices/rs485_motor/Rs485MotorModule.cpp`, `startMotor` preserves an unread
+result and `takeMotorResult` copies it before release. Keep those lifetimes in
+the CAN console and trace. No vendor object, timing or device behavior changed.
+
+### Placement and transfer
+
+`reserveBenchHeap` requests separate blocks largest-first for the record arena,
+route, and up to two sessions. `startRoute` still ensures the bindings and places
+record storage, sessions and route work. Its final arming gate now calls
+`BenchConsole::beginRoute`, which shares the firmware path with the host console
+fixture. A failed placement returns before `BenchRoute::begin`. Local axis
+placement returns the partial blocks for the failed axis. An axis already placed
+keeps its storage and existing evidence. The route and session reservations
+are separate from those axis blocks and keep their current lifetimes. See the
+[placement report](prompt_53_storage.md#b02-record-sharing) and the
+[console fixture](../../test/bench_console_test.cpp).
+
+| Host case | Checked result |
+| --- | --- |
+| Fragmented second axis | Refusal on its record block returned both partial grants. The first motion attachment, arming time and trial, and loaded record still matched. No simulated frame was sent by placement. |
+| Failed paired arming placement | The first axis obtained all three blocks. The allocator granted one block of the second axis, refused the remaining blocks and recovered the partial allocation. The route stayed idle with no record or traffic. The first axis had no armed trial or motion attachment from the pair. |
+| Startup-owned and pre-existing storage | Startup end returned its own eligible axes in the existing cleanup case. A separate case placed an axis before startup and verified that startup end kept it. A later explicit selection could yield that pre-existing idle axis after the target placement failed. |
+| Selection and held work | A pool sized for one axis checked transfer after failed placement and attachment of the selected motion. A retained terminal stayed readable and blocked transfer until explicit `release`. Fixed attachment, loaded record, armed trial, named stop with `armedTrial` cleared, and a busy session with an admitted upload each refused transfer. The guard cases sent no traffic from placement. |
+| Failed retry after detachment | The refusal named requested node 2 and detached node 1. Neither motion was attached at the failure boundary. The old node could place again after backoff, and the same selection retried without yielding again. A new selection could transfer the blocks. No simulated frame came from the transfer or retries. |
+| Pending events and stop capacity | A failed placement under console heap pressure preserved the owner's pending receive-loss cause and the scheduled recovery obligation. The named stop guard kept the ordinary halt path available under pressure. `group_stop` also stopped both simulated members with all ordinary result slots retained, then verified the ordinary results were still owned. |
+| B04 and B05 | `can_bus_health::traceAfterResultSlotReuse` verified both terminal payloads, result and sequence identities, and step numbers after result and sequence release and slot reuse. `drive_state::rejectionAndPartialHistory` rejected stale per-field generation and timestamp evidence and preserved the read context and output byte-for-byte. |
+
+### Layout decision and handoff
+
+Keep the reviewed layouts. The completion in a diagnostic remains readable
+after the originating result is released. Field provenance retains the binding,
+generation and time needed to reject stale history, even when enclosing evidence
+looks current. The S2 arena already shares mutually exclusive records. There was
+no demonstrated equal-load duplication to remove without changing those lifetime
+contracts. Queue counts, route capacity, storage layout and PSRAM policy did not
+change. The [stage 15 measurements](#15) still describe the storage sizes.
+
+The seven required CTest cases are `bench_heap`, `bench_console`, `axis_storage`,
+`storage_placement`, `group_stop`, `can_bus_health` and `drive_state`. Built their
+`_test` targets with `cmake --build BUILD --parallel 6 --target ...` and ran
+`ctest --test-dir BUILD -R '^(bench_heap|bench_console|axis_storage|storage_placement|group_stop|can_bus_health|drive_state)$'
+--no-tests=error --output-on-failure`. The default MinGW Release build is
+`.build/ac11/native-make` (2 channels, 8 routes). The second build is
+`.build/ac16/n3` with `-DMOTORCONTROLCAN_SDO_CHANNELS=3`
+and `-DMOTORCONTROLCAN_PDO_ROUTES=8`. The initial new startup fixture lacked
+its runtime attachment. The console test exposed the missing setup and the
+fixture now uses the same executor setup as the existing startup cases.
+All seven cases passed on both capacities. See `default-verified-ctest.log`
+and `n3-verified-ctest.log` under `.build/ac16/`. The `s2_bench_console_contract`
+and `stack_check_contract` also passed with console Python 3.12.10. Repository
+and CTest registration checks, version and generated objects, and the Lichuan
+operation inventory passed. Promptset integrity, all 62 promptset fixtures and
+`git diff --check` passed. A separate AgentCore review follows this handoff.
+
+The S2 compile-only gate used `python .build/ac14/run_console.py
+scripts/check_firmware.py --target s2 --build-dir .build/ac16/firmware
+--temporary-root .build/ac16/tmp` with the reviewed ESP-IDF 5.5.5 Windows
+environment and console interpreter. It verified 43 SDK source hashes and
+588 compile entries. The retained build is under
+`.build/ac16/firmware/20261229T000839115769Z-60784-kxb2pwmy/s2`.
+Its binary SHA-256 is `34f9c3e093a89f13a53fe3517f5f01cadd7b1e60f36cf8969db4165466465581`.
+The strict stack check used that database and the unchanged stage 15 reviewed
+S3 database at `-Os` and `-Og`. The command follows the step 15 invocation,
+with `.build/ac16/stack` as its output and only the S2 database replaced.
+Both targets passed with zero breaches and the same highest frames and known
+chains as stage 15. The known chain totals remain lower bounds. All 247
+stack source hashes rechecked and the size and alignment tables matched.
+Linked S2 DWARF also matched the reviewed ELF for `BenchConsole` (7528 bytes),
+`BenchAxis` (3104), `AxisRecords` (1408), `ProbeMotion` (7520),
+`AxisSession` (42,904) and `BenchRoute` (10,768). See `stack/report.json`
+and `storage-comparison.log`.
+
+Use S2 3/8 and S3 2/8 for stage 17, together with the workload and settlement
+evidence from stages 13–14. The December one-axis checked startup and
+two stationary witnesses with 1784 bytes free still leave total free heap,
+largest internal block, stack high-water and service gaps under load to attend
+and measure. Step 12 remains partial. Remote CI is deferred and unverified.
+Exact-commit merge and release requirements remain in force.
 
 ## Bench grants
 
