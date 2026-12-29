@@ -819,14 +819,27 @@ class ReviewRegressions(Runner):
         self.assertEqual((item["suspect"], item["parser_damage"]["external_receiver_errors"]), ("external_capture", 1))
         self.assertEqual(report["inputs"]["external"]["times"]["receiver_errors"], 1)
 
-    def test_damage_present_in_both_captures_was_on_the_wire(self):
+    def test_shared_damage_does_not_localize_loss(self):
         data = stream()
         cut = line_start(data, 12) + 30
         damaged = data[:cut] + data[cut + 64:]
         status, report, text, _ = self.run_tool(damaged, damaged)
         self.assertEqual(status, compare.IDENTICAL)
         self.assertEqual(report["parser"]["external_damage_in_identical_regions"], {"count": 2, "lines": [12, 13]})
-        self.assertIn("damage on the wire", text)
+        self.assertIn("parser damage in identical bytes", text)
+        self.assertIn("location of loss is unverified", text)
+
+    def test_out_of_range_watch_sequence_stays_visible_as_damage(self):
+        prefix = b"PDOW_BEGIN n="
+        rest = b" t=100 seconds=1 ring=32 ids=16 compact=1 origin=100\n"
+        capture = prefix + b"4294967295" + rest
+        capture += prefix + b"4294967296" + rest
+        capture += prefix + b"9223372036854775808" + rest
+        status, report, _, _ = self.run_tool(capture, capture)
+        self.assertEqual(status, compare.IDENTICAL)
+        side = report["parser"]["host"]
+        self.assertEqual((side["parsed"], side["malformed"]), (1, 2))
+        self.assertEqual([row["line"] for row in side["corrupt"]], [2, 3])
 
     def test_host_damage_stays_a_divergence(self):
         external = stream()

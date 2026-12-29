@@ -2383,8 +2383,8 @@ capture. Historical pass and cache measurements remain scoped to their
 Run [033](../bench/20261208-attended/sync-033.zip) contains 18,621,214 bytes.
 Its 102-byte partial line matches `partial_line_hex` byte for byte in the
 [summary archive](../bench/20261208-attended/runs.zip). It starts `TIMING pass`
-after `PDOW_END` and `STATS`. The summary reports 180,000 local completions
-and zero watch capture gaps. This is completion of the 2 Mbaud watch, with
+after `PDOW_END` and `STATS`. The summary reports 180,000 expected sends,
+`local_tx_complete=true` and zero watch capture gaps. This is completion of the 2 Mbaud watch, with
 no attribution for the incomplete post-watch line.
 
 `python .build/ac17/uart_tail_final.py` called `scripts/s2_uart_compare.py
@@ -2443,7 +2443,7 @@ is in that base. `resume-image-inputs.log` rechecked the 247 current source
 hashes, SDK source pins, both databases and response files, configurations,
 compilers, artifacts and layout evidence with the step 16 verifier. S2 3/8
 and S3 2/8 remain the intended image settings. Work and local review were
-solo. The separate review is pending with AgentCore.
+solo. The independent review below rechecked these inputs.
 
 Reproduce the resumed test runs from a configured MinGW tree with console
 Python 3.12.10. The default tree is `.build/ac11/native-make` (2/8). The
@@ -2503,9 +2503,8 @@ error at `scripts/s2_pdo_test.py:1287`. `FirmwareTextTest` still searches for
 the literal `soakActive || trialHeld || commissionHeld`. Step 14 changed the
 production guard to `soakHeld` and moved the soak line through
 `soakLineRefusal`. Both the test and the call site match the stage 17 base.
-`pdo-text-baseline.log` reproduces the failure directly. Step 28 owns PDO host
-closure. It needs the fixture updated against the current held-record gates
-for single-byte, soak and collected commands and a rerun of the PDO suite.
+`pdo-text-baseline.log` reproduces the failure directly. The independent
+review below repairs this fixture. Step 28 retains PDO host closure.
 
 Step 27 is next. Step 29 can reuse the host timing and failure cases for
 rehearsal. Keep S41 attribution, comparable loaded image service gaps and
@@ -2513,6 +2512,67 @@ position timing, 3 Mbaud behavior, and representative CI durations open.
 An owner timeout, a controller loss and a serial gap need separate evidence.
 The step 12 package rerun remains open before 28. Remote CI is deferred and
 unverified. Exact-commit merge and release requirements remain in force.
+
+### Independent review at `710d53a8`
+
+Reviewed `2f72828b381be25e0805c1b98a95129dd40b2668` through
+`710d53a8b249607c2f1f25cf74b233725fab822f` and the local repairs on `main`.
+No later commits or unrelated edits were visible. The existing inaccessible
+directory was untouched. The local tracking ref remained at `2f72828b`.
+The review was solo with the available model. The two sibling revisions
+above were unchanged. Both had edits outside the reviewed ownership functions.
+The RS owner still distinguishes the queued cutoff from the dispatched
+transaction. FieldCore-node still preserves unread motor results.
+
+Two comparator tests reproduced defects at the checkpoint. Identical copies
+with known damage printed a wire-loss attribution, and a damaged decimal
+`n` field above the signed 64-bit index range raised `OverflowError`.
+The comparator now reports parser damage in identical bytes with loss
+location unverified. The evidence parser validates the uint32 watch and soak
+sequence width before publishing a record. The valid uint32 maximum stays
+parseable. See `comparator-red.log` and `comparator-focused.log` under
+`.build/ac17/review`. The PDO fixture reproduced its missing substring and
+now checks the held-soak gate, the collected command guard and the shared
+record refusal used before `startSoak` (`pdo-red.log`, `pdo-focused.log`).
+The gate code and registered tests stayed in place.
+
+The replay under `.build/ac17/review/replay.py` verified the archived bytes
+and summary, then ran six comparisons through the public offline CLI.
+The full intact copy had 366,317 parsed lines, 1,981 unknown lines and zero
+malformed lines or gaps. The synthetic 64-byte deletion was found at
+18,616,744 in the full capture and 12,345 in the excerpt. Identical damaged
+copies agreed and the report left loss location open. The actual full capture
+with no external input returned 4 and reported just one malformed record,
+the 102-byte unterminated tail. The excerpt has no watch origin, so its
+compact rows cannot be decoded even where the comparison aligns bytes.
+See `replay.log` and `uart-final/`.
+
+The native commands above were repeated with `s2_pdo_contract` included
+in the default selection and the validator run separately. All 19 default
+and four 3/8 checks passed. Both capacities reproduced the TWAI boundaries
+above. The position test again completed in 228,000 simulated µs with 27 TX
+frames, 50 peer heartbeats and a 1,000 µs sampled gap. Host wall measurements
+were 682/936 µs (trace off/on) at 2/8 and 563/728 µs at 3/8. See
+`default-ctest.log`, `n3-ctest.log` and the matching `*-LastTest.log` files.
+The archived S41 raw streams independently confirmed the timeout, local
+end and deferral totals, including zero owner queue expiries (`s41.log`).
+
+The two independent validator runs used the serial CTest command above
+and `.build/ac17/review/validator_load.py` on the same 32-logical-processor
+Windows host. Both passed all 62 fixtures. CTest measured 82.20 and 84.21 s.
+System CPU was 42.16% and 40.10% before launch, averaged 52.15% and 66.09%
+during the sampled windows, and peaked at 80.69% and 100.00% over
+two-second samples. See `validator/validator-load.json` and the CTest logs.
+Keep the 240 s timeout pending representative CI measurements.
+
+The step 16 verifier rechecked the 247 current source hashes, both compiled
+images, databases, toolchain inputs and storage comparisons
+(`image-inputs.log`). Stage 17's diff contains no production firmware or
+board settings changes. Repository and CTest registration checks, generated
+files, Lichuan operation inventory, promptset integrity and whitespace passed.
+Step 27 remains next. The step 12 package rerun stays open before 28. Loaded
+service gaps, real position timing, S41 cause, 3 Mbaud behavior and remote
+CI remain unverified. Keep exact-commit merge and release requirements.
 
 ## Bench grants
 

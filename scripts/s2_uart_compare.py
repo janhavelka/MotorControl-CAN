@@ -984,8 +984,7 @@ def qualify_damage(items, host, ext):
 
 
 def shared_damage(items, side, coordinate):
-    """Damaged lines of one side that lie wholly in identical regions: the other capture holds
-    the same bytes there, so the damage was already on the wire."""
+    """Parser damage in ranges where both inputs hold the same bytes."""
     starts = [item[coordinate + "1"] for item in items]
     found, total = [], 0
     for line in range(len(side.lines)):
@@ -1337,8 +1336,8 @@ def render(report):
                                             cover["findings_suspect_external_capture"]))
     shared = report["parser"]["external_damage_in_identical_regions"]
     if shared["count"]:
-        out.append("damage on the wire: %d external damaged line(s) lie in identical regions (the host holds the "
-                   "same bytes): %s" % (shared["count"], shared["lines"][:10]))
+        out.append("%d external line(s) show parser damage in identical bytes %s. The location of loss is unverified." %
+                   (shared["count"], shared["lines"][:10]))
     if report["limits"]["hit"] or report["limits"]["stopped_at_max_items"]:
         out.append("limits reached: %s%s" % (report["limits"]["hit"],
                                               "; stopped at max items" if report["limits"]["stopped_at_max_items"]

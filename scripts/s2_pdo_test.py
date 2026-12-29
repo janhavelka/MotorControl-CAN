@@ -1269,7 +1269,9 @@ class FirmwareTextTest(unittest.TestCase):
         soak_start = main.index("} else if (soakCollecting) {")
         trial = main[main.index("if (trialCollecting) {"):lines_start]
         collected = main[lines_start:soak_start]
-        single = main[soak_start:]
+        single_start = main.index("} else if (route && route->inputReviewNode()", soak_start)
+        soak = main[soak_start:single_start]
+        single = main[single_start:]
         # The T line's gate is BenchConsole.h's trialLineRefusal over main.cpp's holds (route protocol 16), whose
         # records field carries the D, K and H records.
         self.assertIn("E::BenchHolds scope = holds;", trial)
@@ -1284,10 +1286,14 @@ class FirmwareTextTest(unittest.TestCase):
         capture = collected[collected.index("parsed.kind == E::PdoCommandKind::CAPTURE) {"):
                             collected.index("} else if (captureBlock) {")]
         self.assertIn("!commissionHeld", capture)
-        guard = collected.index("} else if (soakActive || trialHeld || commissionHeld) {")
+        self.assertIn("const bool soakHeld = soak && !soak->settled();", main)
+        guard = collected.index("} else if (soakHeld || trialHeld || commissionHeld) {")
         for kind in ("CONFIGURE", "NMT", "DISCOVER", "COMMUNICATION"):
             self.assertLess(guard, collected.index("parsed.kind == E::PdoCommandKind::%s" % kind), kind)
-        self.assertIn("!commissionHeld", single[:single.index("} else if (command == 'X') {")])  # The soak.
+        self.assertIn("holds.soak = soakHeld;", main)
+        self.assertLess(soak.index("E::soakLineRefusal(holds, commissioningPinned())"), soak.index("startSoak("))
+        soak_gate = gate[gate.index("const char* soakLineRefusal("):]
+        self.assertIn("trialLineRefusal(h)", soak_gate)
         accepted = re.findall(r"const bool accepted =(.*?);", single, re.S)
         self.assertEqual(len(accepted), 5)  # v/b, m, h/j, q/w and 1..4.
         for expression in accepted:

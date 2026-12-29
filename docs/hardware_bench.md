@@ -1859,5 +1859,6 @@ The rate trial takes two full dumps of the same retained long record and compare
 Offline accounting and UART comparison report the baud and its source. For a standalone capture without rate metadata, supply `--baud` when the recording differs from the reported 115200-baud assumption.
 Keep `PDOW_BEGIN` with a compact watch capture so the comparator can decode
 frame times and check sequence numbers. Byte differences can still be located
-in a shorter excerpt. Locating actual loss relative to the UART tap requires
-an independent capture of the same transmission.
+in a shorter excerpt. Identical bytes can contain parser errors or sequence
+gaps. Locating actual loss relative to the UART tap requires an independent
+capture of the same transmission.

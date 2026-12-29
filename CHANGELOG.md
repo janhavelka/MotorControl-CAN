@@ -114,7 +114,9 @@ distinguishes host checks from physical observations.
 
 - The offline UART comparator keeps compact PDO watch context and sequence
   numbers across large captures. Unrecognized diagnostic lines still appear
-  in the report without counting as capture damage.
+  in the report without counting as capture damage. Oversized sequence fields
+  are reported as malformed. Byte agreement alone leaves the location of loss
+  unverified.
 
 - Use each firmware image's SDO, PDO and owner capacity in its stack and
   storage checks. Keep the compiler response files with the retained databases.

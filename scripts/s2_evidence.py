@@ -1036,6 +1036,9 @@ def parse_line(number, text, compact_origin=None):
         values, extra, reason = _fit(row, text)
         if values is None:
             continue
+        if row.role in ("soak", "watch") and values.get("n", 0) > 0xffffffff:
+            reason = "sequence exceeds uint32"
+            continue
         record.kind, record.role, record.row = row.kind, row.role, row
         record.status, record.values, record.extra = "parsed", values, extra
         return record
