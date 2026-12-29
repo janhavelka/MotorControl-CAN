@@ -18,8 +18,13 @@ For an isolated build, place the extracted core and bus packages under
 gate does this outside the checkout with reviewed ESP-IDF 5.5.5.
 
 ```sh
-python scripts/check_bus_firmware.py --target idf --build-dir .build/p8b-bus-idf
+python scripts/check_bus_firmware.py --target idf --build-dir .build/firmware-bus-idf
 ```
+
+The gate builds this passive two-axis image and two separate single-axis
+minimal images, one passive and one with an opt-in mode read. The opt-in
+node, pins and bitrate are compile-fixture inputs. Confirm the actual board
+and wiring independently before using any of the examples on a controller.
 
 The example owns its stationary storage and takes monotonic microseconds
 from its caller. The board layer supplies an interlock and one-use
@@ -66,8 +71,9 @@ that the host fake exercises.
   Standstill acknowledgement is explicit. Submit a new request only with
   the new prerequisites. Keep earlier uncertain results as history.
 
-The host and image evidence, missing physical inputs, and attended tests are
-listed in [P8 stage 12](../../docs/reports/P8.md#12). The example uses a
+The [P8 host exit](../../docs/reports/P8.md#12) and the
+[integrated host audit](../../docs/reports/residual_software_audit.md#28)
+record the fake coverage, compiled images and remaining physical tests. The example uses a
 16 KiB main task stack. The static check covers known compiled edges and
 reports the remaining SDK and indirect-call gaps. Measure heap, stack and
 service gaps under load on the actual board. The console uses nonblocking

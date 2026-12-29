@@ -31,6 +31,9 @@ emergency evidence at owner handoff and deferred SDK submission, peer service
 and both best-effort stop outcomes with host fakes. The [two-axis example](reports/P8.md#12)
 checks the same boundaries on its command path and exercises record admission,
 peer dispatch and reacquisition through the installed package.
+The [step 28 host audit](reports/residual_software_audit.md#28) adds
+interrupted PDO restoration and delayed-copy decoder coverage and records
+the fresh passive, opt-in and two-axis compile-only images.
 
 [Prompt 68](reports/prompt_68.md) covers the common one-axis example, retained runtime commands,
 urgent stop and recovery, queue measurements, headless job steps and console integration. Its

@@ -120,6 +120,10 @@ distinguishes host checks from physical observations.
 
 ### Fixed
 
+- The offline S2 PDO analyzer uses the COB-ID from the preceding TPDO
+  readback. It withholds decoded values across ambiguous route reuse and
+  incomplete watches while retaining the raw capture statistics.
+
 - The offline UART comparator keeps compact PDO watch context and sequence
   numbers across large captures. Unrecognized diagnostic lines still appear
   in the report without counting as capture damage. Oversized sequence fields

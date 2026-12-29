@@ -1347,6 +1347,13 @@ void sampledAssignmentsUseTheSelectedFirmwareAxis() {
         fixture.record(1, "DO_write_gated_terminal_check_function_addresses_and_codes");
         fixture.record(2, "60FE_write_gated_terminal_check_function_addresses_value_and_mask");
         fixture.record(3, "\"ok\":false");
+        fixture.command("@30 io filters set 2");
+        fixture.drain();
+        fixture.record(30, "invalid_complete_settings_candidate");
+        fixture.command("@31 tuning set 8400");
+        fixture.drain();
+        fixture.record(31, "invalid_complete_settings_candidate");
+        CHECK(rig.wire.sentCount == beforeRefusals);
         CHECK(!rig.drive.downloads && !rig.drive.uploads);
 
         fixture.command("@4 io sample configuration");

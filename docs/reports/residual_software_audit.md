@@ -2812,6 +2812,199 @@ The default private temporary directory denied its own write probe.
   differed from the consumer run. Keep the standard Ninja check under the
   [partial step 12](P8.md#12) before 28. No physical case advanced.
 
+## 28
+
+Reviewed `607c48e8475d7324f80f7ea03e72fb3f83d5eaba..10546353498b526c2ba916670c94fa75a76da06a`
+and the working diff on `main`. The local `origin/main` reference is at
+`607c48e8`. At intake Git listed no staged, later tracked or accessible
+untracked changes. A pre-existing candidate directory was inaccessible to the
+sandbox. A status check with normal local access listed only the task edits.
+The source and fixture review was solo. The separate AgentCore review remains
+due. AgentCore owns Git writes and synchronization.
+
+### Source and captured evidence
+
+- **P4.** [P7 assigns 89 reads at 17 indexes](P4.md#source-checks-and-p7-allocation)
+  and zero manual keys. `1005:00` and the four communication and four mapping
+  records in each direction remain covered. The scope of the 73 general writes
+  stays closed. Confirmed the EN86 and ZH86 hash matches and the PDO mapping
+  tables on PDF pp. 15–16. The manuals supply no applicable buffer withdrawal
+  contract. Both the strict receiver and [CiA 301 v4.2.0 §7.5.2.35](P4.md#identifier-change-and-failure-handling)
+  require the first invalid word to keep the valid ID. The strict refusal is
+  host evidence. An equivalent refusal by a CL86-C has yet to be captured.
+- **P6.** [P7 assigns 73 entries at 51 indexes and 22 manual keys](P6.md#p7-reconciliation).
+  Retain 69 typed reads, four reserved exclusions, ten setting fields and seven
+  conditional workflows. Rechecked EN86 p. 18, ZH86 p. 19 and EDS V1.1 at
+  `2400:0E` (Y2, Y1 and Obj.Do1), and OP86 pp. 6–7 (57C headings,
+  `PA_01E` against `PA_02E` and the paired bits 16–18). EN86 pp. 3 and 19
+  leave the 8 A/8400 mA conflict unresolved. These facts gate the existing
+  output and tuning paths. No device-facing address, unit or condition was added.
+- **P8.** All 19 hashes in `.build/p8b-native/audit12/verified-inputs.json`
+  match. The [stage 12 repairs](P8.md#independent-review-and-repairs) still
+  apply to the exported example and installed tests. `Application::beforeDownload`
+  and `Application::promote` check the binding and transfer separately.
+  Promotion repeats the example's session preflight, board and fault checks
+  for ordinary downloads before each SDK attempt. Once the SDK may
+  have transmitted, retain possible effect independently of acknowledgement.
+
+The local comparison in `.build/ac28/replay.py` and `replay.log` read the
+tracked captures offline. The December captures used an OPTAK ESP32-S2 with
+a TJA1051 at 1 Mbit/s and CL86-C nodes 1 and 2, model 0400, firmware 0200,
+hardware/software 0C/20. For P4, 938, 975, 1063, 1094 and 1114 each yielded
+190 successful uploads. Per node, index, subindex, width and raw value matched
+across the captures. The restored RPDO4 count and entry were zero and type
+255. In 1115–1116 both axes read `6041=8050`, `2100=0011`, zero velocity
+and clear `603F`. In 956 the second RPDO2 marker was visible by SDO before
+SYNC. In 1074 and 1101 ten empty local 080 handoffs preceded `501 0600`,
+with subsequent 181 and `581 4B41600031800000` copies. This supports a
+released-axis observation and leaves Q27 cycle attribution and Q28 remote
+buffer behavior open. Trial 161307 retained two separate `OBSERVED`
+group-stop members. The camera comparison dates the starts. For P6, the
+two 16 December groups each paired 150 raw
+requests and replies. The 69 keys matched on width and value and the reserved
+addresses were absent. The 2 December B1 and final sequences matched all 38
+uploads per node. These are measurements on the reported specimens only.
+
+MotorControl-RS `e3cb2f988aba1c0e1b2cf41949a383e815f3da5b` was clean.
+The position preparation and generation/reference seam is unchanged since
+prompt 12. CAN retains the independent reference after reacquisition.
+`examples/probe_cli/GroupApp.h` `startGroupStop` and `serviceGroupStop`
+keep per-member admission, completion and uncertainty. CAN uses that
+distinction with its own transport timing. In
+`src/profiles/ess_rs/DriverSettings.cpp`, `prepareInputFunction` and
+`validatePriorSettingsAndStandstill` check assignments and fresh stationary
+evidence. CAN applies those checks to the separately reviewed CL86-C layout.
+FieldCore-node `f71094071a7ac97b8c7f8304f1703970a2bc0295` has unrelated
+CO₂, settings-transfer and test edits. Its
+`src/devices/rs485_motor/Rs485MotorModule.cpp` `startMotor` and
+`takeMotorResult` still reserve unread results and copy before release.
+The CAN example keeps that ownership separately for motion and stop.
+
+### Corrections and regression coverage
+
+- The resumed checkpoint tests an interrupted `255 → 1 → 255`
+  transmission-type experiment. The fake applies the restoration word and
+  drops its reply. The terminal retains the old word, possible effect and
+  timeout, withholds map confirmation and leaves the route unresolved.
+  Releasing the record and trying again sends no frame. The uninterrupted
+  control readback is still available.
+- The replay decoder now uses a preceding, complete and correlated TPDO
+  readback and its actual COB-ID, including custom IDs. The checkpoint decoded
+  delayed bytes against a changed layout on the same ID. The repair withholds
+  such decodes and drops cached maps after possible unseen boot-up in a
+  truncated or lossy watch. It rejects duplicate headers, inconsistent
+  terminals and wrong payload widths. The synthetic and retained November
+  tests exercise extended/RTR separation, map retirement, collision,
+  boot-up, readback loss, old IDs and a healthy peer. The decoded values
+  interpret the recorded bytes. The [owner's sample evidence](P7_services.md#shared-services)
+  remains a separate requirement.
+- The console regression explicitly attempted filter and tuning writes
+  alongside `io do` and `io 60fe`. Each refusal left the wire count
+  unchanged. The local verifier exposed a stale synthetic repository fixture
+  missing the already-required `scripts/hil.py`. Added the file to the
+  fixture, with the production checker, workflow and timeouts intact.
+
+### Trial handoff to 29
+
+The command names below identify tested entry points and future attended
+prerequisites. Synthetic fixture records, limit windows, pin values and
+switch edges carry no device authority. Pass a new run directory and retain
+the first failed or uncertain terminal before settling any follow-up.
+
+| Trial | Rehearsed entry points and acceptance checks | Physical prerequisites, observations and cleanup |
+| --- | --- | --- |
+| `P4-maps` | `K1`/`K2` and `R<node>,r\|t,<0..3>` cover direction and slot readback. `pdo_configuration`, `communication` and `probe_commissioning_app` cover typed TPDO1 map/timer/type and all four RPDO slots, 254/255, the local/peer collision lists and strict receiver. `rpdo configure` uses type 255 and a controlword-only layout. Stale baseline, unsupported layout and collision give zero downloads. Abort/loss keeps old and requested IDs reserved. `device_evidence --fake-only` exercises `pdoMapFromReadback`, `configurePdo` and `qualifyPdo` across a delayed same-ID copy. | Keep an isolated, released fixture and fresh per-node identifier list and full readback before an edit. Observe `E<node>,0\|100`, `J<node>,1\|255` or the reviewed RPDO route only under its existing grant and scope. Check transmitted IDs and lengths, both timer units and real receiver expiration separately. Disarm, compare standstill and release, and explicitly reconcile before repeating any incomplete restore. Restore all changed communication and mapping words and compare widths and bytes. Preserve uncertain effects and use no save. |
+| `P4-sync` | `rpdo target-map`, the [released Shutdown route](../sync.md#ten-millisecond-shutdown-check) and `rpdo send 4 001F` cover target markers, standalone `0006` and refusal of a start edge. `lostMemberKeepsSyncClosed` injects one missing confirmation after possible peer delivery. No pulse follows, including through local recovery and an acknowledged SDO stop request. | Capture 080, 501, 181 and both SDO directions with an independent wire clock on a released axis with no start edge. Keep Q27 open until sample identity is established. Keep common starts and cyclic moving updates excluded while Q28 hold, replacement and withdrawal lack independent confirmation on both specimens. Keep both shafts independently observed if a later qualified common trigger becomes possible. Disarm, confirm release and standstill, and restore the map. A local disarm leaves the remote buffer unresolved. |
+| `P4-group-stop` | `stop all fast` and `GroupStop::member/result` exercise per-axis admitted, refused, lost, faulted and observed outcomes through occupied channels and ordinary and urgent result pressure. | Require distinct axes, independent cutoff, two shaft witnesses and simultaneous wire timing. Retain the lost member's uncertainty, including after confirmed peer settlement. Verify both releases, standstill and faults separately. M16 shared quick stop stays excluded. |
+| `P6-inputs` | O1/3 use `limits-snapshot` and checked monitor/assignment reads on both bindings. O2 uses `ProbeSettings::requestIo` and `prepareIoSettings` on fakes in DI1, DI2, DI0 order. Each candidate preserves every assignment and all other bits. The stock `input-trial` covers DI3–6. Interruption after restore ACK and before publication retains the ACK while inhibiting reuse. O4's switch preconditions are exercised through the limit and home refusals. | Require both cold baselines, actual DICOM, wiring and switch types. A live O2 path still needs reviewed single-owner one-use grants on an isolated stationary node with open terminals, cutoff and power cycling available. Compare `2101`, raw `60FD`, `2100`, `6041`, `603F` and EMCY per bit, then fresh full restoration before the next bit. Measure connected, broken-wire and functions 5/6 response separately. |
+| `P6-home` | S2 `home` refuses first attempts for 17, 18, 24 and 29. `homing`, `homing_owner` and `homing_action` check the qualified fake path including all five setup writes, interrupted triggers, correlated HALT and reference retirement. | Start with the [method-specific observation blockers](P6.md#first-observation-blockers). 17/18 need separate witnessed limit reversals, 24 needs a bounded origin window and 29 must witness active origin before leaving it. A first mode-6 enable and observation path with independent travel, time and cutoff is still required. Q14 requires witnessed coordinate preservation through setup including `607C`. Q11 requires released mode-6 exit and an independently rechecked reference in position mode. On interruption retain stop and motion results and invalidate the reference. |
+| `P6-limits` | S2 `move`/`velocity --travel-case` rehearses B4's inside, outside, inward, outward-velocity and crossing cases. `motion_limits`, `settings_owner`, `homing_owner` and `probe_settings_app` exercise each sign, held-limit refusal and both home/arm orders. The inclusive selector boundary accepts a qualified ACTUAL witness at write start and yields UNKNOWN for a later witness. Refusal leaves sends unchanged and the selector write preserves `607D`. | Establish actual travel direction against `2200` and independent hard bounds, position and cutoff before any first retreat. B4 is a host travel relation. Enforcement requires a separate Q05 coordinate/offset and reversible-window decision. Measure held limits, assertion, release and recovery for both signs and motion types. Compare selector and bounds after explicit restore and leave uncertain axes inhibited. |
+| `P6-outputs` | `io read outputs\|filters\|command`, `control read` and `tuning GROUP read` expose the typed observations. The output command/mask, filter and tuning write refusals leave CAN idle. The loop-selector writer covers `2500` only and confirms unchanged `2501`. | Establish one firmware map before connecting isolated loads. Measure actual levels against DOCOM, clarify functions 2/3 and command/mask order, and acquire independent filter response and motor limits. Preserve the two conflicting layouts and the current discrepancy until resolved. Any authorized loop experiment needs separate activation and full restoration observations. |
+| `P8-consumer` | The isolated `owner_preview` runs passive startup and explicit reads. The minimal SDK fake tests passive and opt-in startup. The two-axis consumer takes explicit `start-exclusive` and `mode AXIS`. Both slots exercise separate mode 1 position/release and mode 3 finite velocity admission, guard checks and independent stop outcomes against relocated exports. | Require independently identified bindings even with equal tuples, an approved consumer board, current reads and interlock, independently qualified ranges, cutoff and two shaft witnesses. Use separate mode-1 and mode-3 cases with fresh evidence after each explicit transition. Check releases, speed, faults, position and settings independently. The [compiled consumer](../../examples/two_axis_idf/README.md) is distinct from the retained S2 test board. |
+| `P8-interruption` | `two_axis_guard`, `two_axis_recovery`, installed TWAI and `sdo_reconciliation` exercise crossed bindings and transfer identity, fault/zero-code pair at handoff and deferral, proved unsent versus possible TX, stale reply and PDO rejection, unread-result pressure and preserved peer service. The [pause fixture](../bench/20261115-p48/host_pause_test.py) covers retained interruption and bounded cleanup. | Record independent route and specimen identity, wire ordering, peer service and physical effects. Distinguish dropped and possibly accepted work. Resolve/reopen explicitly under the verified exclusive and ordered server premises. Verify release, zero speed and settings, reacquire current inspection and reference, then permit a new request only under fresh approval. Keep the interrupted results and route inhibition where evidence is incomplete. |
+
+### Compile-only consumer evidence
+
+`python scripts/check_bus_firmware.py --target idf --temporary-root C:/esp/build --build-dir .build/firmware-bus-idf`
+passed all 14 steps with ESP-IDF 5.5.5 at
+`b774170ff46c393eeb5e495ea37936038d3f4f4f`, the SDK console Python
+and 33 matching reviewed SDK hashes. The retained summary and images are in
+`.build/firmware-bus-idf/20261229T143904235903Z-69652-5523w3_k/`.
+The 529-entry original bus example, passive minimal, opt-in minimal and
+531-entry two-axis image link against relocated 0.1.0 core and bus exports.
+The opt-in build resolves node 1, GPIO 5/6 and 500 kbit/s as compile-fixture
+inputs. Both capacity extremes and incompatible layout/core rejections
+passed. The two-axis static app-main known chain is 5,328 B and the largest
+known chain is 6,560 B against an 8,192 B analysis limit and a 16 KiB task
+stack. The driver and application occupy 1,248 B and 148,240 B in internal
+DRAM. Verify loaded stack/heap minima, queue saturation and service gaps
+on the selected fixture. Static call chains are lower bounds.
+
+| Build directory | Application binary SHA-256 |
+| --- | --- |
+| `idf` | `d673c5d4bb4496a30b878eac0f7eda31f05319a72f7e223a1a1d23397eb4cbbb` |
+| `minimal_idf_passive` | `552f16bf530b6c69b2b3c7b6182816fb751123dbc363e2ef846c935c45846f9b` |
+| `minimal_idf` | `f20d8fcf6347930e1b1fb2d57737f788a534f61f542878fbe5590fd6bb666925` |
+| `two_axis_idf` | `8b9f8b17629e313a0a6df9fd8b952487df4d96413a8034fd8440fb615cf18c7b` |
+
+`python scripts/check_bus_firmware.py --target arduino --temporary-root C:/pio/t --build-dir .build/firmware-bus-arduino`
+also passed. The seven steps checked 108 compile entries and both expected
+rejections against cached PlatformIO 6.1.19 and Arduino 3.3.11.
+`.build/firmware-bus-arduino/20261229T144958290755Z-26776-032h01fp/firmware.bin`
+has SHA-256 `2b2a416b40607ca05cda1cbab7fad00a811d8410a8464c50db81e0f04974c7cd`.
+
+The [step 16 shared S2 and S3 stack builds](#16) remain applicable to their
+unchanged inputs. Re-ran `python -B .build/ac16/review/verify_images.py`
+against 247 current source hashes, both compiled images, SDK and compiler
+hashes, compilation databases and storage layouts. See
+`.build/ac28/retained-stack.log`. These are separate from the installed
+two-axis build above.
+
+### Local verification
+
+The first full run reproduced four `repository_contract` assertions for
+the missing synthetic `hil.py` file. The focused run after the fixture fix
+timed out in that test while other compiles and tests were active. The
+serial full run passed the repository fixture in 22.62 s with the same
+90 s limit. The earlier attempts are retained as `.build/ac28-full.log`
+and `.build/ac28-focused.log`.
+
+The exact-test inventory and serial selection are in
+`.build/ac28/final-inventory.log` and `.build/ac28/final-focused.log`.
+All 43 passed. They include the ten P4, fourteen P6 and seven named P8
+cases, the P6 ledger and operation checks and the public device evidence
+example. The selection used `ctest --test-dir BUILD -N -R PATTERN` and
+`ctest --test-dir BUILD -R PATTERN --no-tests=error --output-on-failure -j 1`.
+The host pause fixture passed 10 cases normally and 10 with `python -O`,
+as required by that fixture, using console Python in both runs.
+
+With `CTEST_PARALLEL_LEVEL=1`,
+`python -B scripts/verify.py --mode full --compiler gcc --jobs 8 --build-dir .build/driver-candidate`
+passed all 214 CTest cases and the standard Ninja package run. The latter
+passed all 60 command checks, including relocated core, bus and TWAI
+consumers, the two-axis exercise and expected rejections. Windows GCC
+15.1.0, console Python 3.12.10 and Doxygen 1.13.2 were used. The Doxygen
+inventory passed for 58 headers, 7,322 members and 228 free functions.
+The verifier retained the generated files, operations and registration
+checks in `.build/driver-candidate/20261229T144421453777Z-69812-1cfe902y/`.
+Re-exported 99 core and 55 bus members after the final changelog edit
+and rechecked their archive links. Only the core changelog differed from
+the verified archives.
+
+`python -B scripts/check_promptset.py`, all 62
+`python -B scripts/check_promptset_test.py` fixtures, `git diff --check`
+and the whitespace check from `607c48e8` passed. The offline
+`python -B scripts/hil.py --plan` lists all nine trial groups above.
+[Step 29](../prompts/driver/29_campaign_host.md) is next in the host queue.
+
+No live controller, instrument or port was used. The existing bench image
+and achieved specimen results retain their original scope. P8 excludes
+homing, drive limit enforcement, motion mode changes, fault clear, NMT,
+persistence, RPDO/SYNC motion and a shared stop in the installed image.
+Remote CI is deferred and unverified. Keep candidate review and freeze
+under 18–19, physical qualification under 30 and exact-commit merge and
+release verification with the lead.
+
 ## Bench grants
 
 The one-shot [S2 `m` handler](../../examples/s2_bench/main/main.cpp)

@@ -40,7 +40,10 @@ watch's frames and on-device statistics, every NMT request with its TX completio
 and last frame of each ID around each NMT request, for each reset the first boot-up frame (0x700 + node,
 one byte 00) printed after it, heartbeat states, every PDO record read or
 write with its raw values, every capture record with its frames per ID, and every D, K and H
-record with its header and typed lines. Times are the S2's monotonic microseconds: a frame's hi is its ISR clock
+record with its header and typed lines. For a complete watch, a preceding TPDO readback
+can interpret the copied payload by its actual standard data identifier. Visible map
+changes, reused identifiers with different layouts and incomplete captures suppress
+interpretation where provenance is ambiguous. Times are the S2's monotonic microseconds: a frame's hi is its ISR clock
 sample at enqueue, an upper bound, never an exact bus timestamp. A watched frame is not a qualified
 PDO sample.
 
@@ -49,7 +52,6 @@ their outcomes), rx.bin and rx.txt (identical bytes). The directory must not exi
 """
 
 import argparse
-from collections import Counter
 from console_baud import add_baud
 import json
 from pathlib import Path
@@ -1000,13 +1002,6 @@ def run_session(args, plan, steps, output, backend, clock, usb, campaign):
 
 # ---------------------------------------------------------------- offline analysis
 
-def _le(data, start, size, signed=False):
-    value = int.from_bytes(bytes.fromhex(data)[start:start + size], "little")
-    if signed and value >= 1 << (8 * size - 1):
-        value -= 1 << (8 * size)
-    return value
-
-
 def _raw_records(records):
     """Group RAW headers with their RESULT terminals, in capture order."""
     groups, current = [], None
@@ -1019,22 +1014,21 @@ def _raw_records(records):
                        "values": dict(record.values)}
             groups.append(current)
         elif record.kind == "RAW" and current is not None:
+            if "header" in current:
+                current["duplicate_header"] = True
             current["header"] = dict(record.values)
         elif record.kind == "RESULT" and current is not None and "header" in current and "end" not in current:
             v = record.values
             current["results"].append({
                 "object": "%04x:%02x" % tuple(v["object"]), "dir": v.get("dir"), "outcome": v["outcome"],
+                "step": v["step"], "ack": v["ack"], "uncertain": v["uncertain"],
+                "node": v.get("node"), "op": v.get("op"), "epoch": v.get("ne", v.get("epoch")),
                 "abort": "%08x" % v["abort"], "size": v["size"], "data": v["data"], "completed": v["completed"]})
         elif record.kind == "END" and record.raw.startswith("END raw") and current is not None:
             current["end"] = record.number
             current["end_values"] = record.values
             current = None
     return groups
-
-
-def _value(result):
-    size = result["size"]
-    return _le(result["data"], 0, size) if result["outcome"] == 0 and 1 <= size <= 4 else None
 
 
 def tpdo_readback(group):
@@ -1044,6 +1038,7 @@ def tpdo_readback(group):
     end = group.get("end_values", {})
     if not group["admitted"].startswith("PDO_READ") or values.get("dir") != "t" or \
             not 1 <= values["node"] <= 127 or not 0 <= values["set"] < 4 or \
+            group.get("duplicate_header") or \
             header.get("node") != values["node"] or header.get("failure") != 0 or \
             any(record.get("lost") != 0 or record.get("terminals") != 9 for record in (header, end)):
         return None
@@ -1052,12 +1047,16 @@ def tpdo_readback(group):
     fields.extend((mapping, sub, 4) for sub in range(1, 5))
     results = group["results"]
     if len(results) != len(fields) or any(
-        r["object"] != "%04x:%02x" % (index, sub) or r["size"] != size or len(r["data"]) < 2 * size or
-        r["outcome"] != 0 or r["dir"] not in (0, None)
-        for r, (index, sub, size) in zip(results, fields)
+        r["object"] != "%04x:%02x" % (index, sub) or r["size"] != size or len(r["data"]) != 8 or
+        r["outcome"] != 0 or r["dir"] not in (0, None) or r["step"] != step or
+        r["node"] not in (None, values["node"]) or r["ack"] != 1 or r["uncertain"] or r["abort"] != "00000000"
+        for step, (r, (index, sub, size)) in enumerate(zip(results, fields), 1)
     ):
         return None
-    cob_id, _, _, _, count, *words = map(_value, results)
+    if len({(r["op"], r["epoch"]) for r in results}) != 1:
+        return None
+    data = [int.from_bytes(bytes.fromhex(r["data"])[:r["size"]], "little") for r in results]
+    cob_id, _, _, _, count, *words = data
     # Bit 30 governs RTR and does not change the standard data identifier.
     if cob_id & 0xbffff800 or not cob_id & 0x7ff or count > len(words):
         return None
@@ -1078,6 +1077,8 @@ def map_invalidation(record):
             return v["node"], v["set"]
         if record.raw.startswith("PDO_CONFIG admitted"):
             return v["node"], 0
+        if record.raw.startswith("PDO admitted"):
+            return 1, 0  # The S2 m command edits node 1 TPDO1.
         if record.raw.startswith("NMT admitted") and v["cmd"] in RESET_COMMANDS:
             return v["node"], None
     if record.kind == "NMT" and v["cmd"] in RESET_COMMANDS and v["possible"]:
@@ -1091,11 +1092,14 @@ def map_invalidation(record):
 SIGNED = {0x6064, 0x606C, 0x607A, 0x60FF, 0x6062, 0x6063, 0x60F4}
 
 
-def decode(data, entries):
+def decode(frame, entries):
     """Decode one payload by a read map; None when the bytes do not fill it exactly."""
+    data = frame["data"]
     try:
         payload = bytes.fromhex("" if data == "-" else data)
     except ValueError:
+        return None
+    if len(payload) != frame["dlc"] or (data != "-" and not payload):
         return None
     out, offset = {}, 0
     for index, sub, bits in entries:
@@ -1220,6 +1224,8 @@ def analyze(directory):
     report["pdo_records"] = groups
     readbacks = {group["end"]: snapshot for group in groups if (snapshot := tpdo_readback(group)) is not None}
     maps = {}
+    seen = {}
+    ambiguous = set()
     # Use only a preceding snapshot, and withhold the route from the entire watch
     # if this capture shows a change. The printed frame could have been queued earlier.
     watches, current = [], None
@@ -1236,18 +1242,23 @@ def analyze(directory):
                         current["maps"].pop(key, None)
         if record.number in readbacks:
             key, snapshot = readbacks[record.number]
+            identifier, entries = snapshot
+            previous = seen.setdefault(identifier, (key, entries))
+            if previous != (key, entries):
+                ambiguous.add(identifier)
             maps[key] = snapshot
             if current is not None:
-                for other, (identifier, _) in list(current["maps"].items()):
-                    if identifier == snapshot[0]:
+                for other, (observed, _) in list(current["maps"].items()):
+                    if observed == identifier:
                         del current["maps"][other]
         if record.role != "watch":
             continue
         v = record.values
         if record.kind == "PDOW_BEGIN":
-            identifiers = Counter(identifier for identifier, _ in maps.values())
+            if current is not None:
+                maps.clear()
             current = {"begin": v, "frames": {}, "ids": {}, "sums": [], "end": None, "gaps": [], "next": 1,
-                       "maps": {k: m for k, m in maps.items() if identifiers[m[0]] == 1}}
+                       "maps": {k: m for k, m in maps.items() if m[0] not in ambiguous}}
             watches.append(current)
             continue
         if current is None:
@@ -1264,6 +1275,11 @@ def analyze(directory):
             current["sums"].append(v)
         elif record.kind == "PDOW_END":
             current["end"] = v
+            printed = sum(len(frames) for frames in current["frames"].values())
+            current["complete"] = not (current["gaps"] or v["unprinted"] or v["tapDropped"] or
+                                       v["printed"] != printed)
+            if not current["complete"]:
+                maps.clear()
             current = None
     nmts = []
     for record in records:
@@ -1284,6 +1300,9 @@ def analyze(directory):
         out = {"begin": watch["begin"], "end": watch["end"], "console_gaps": watch["gaps"],
                "last_sum": watch["sums"][-1] if watch["sums"] else None,
                "unprinted": last.get("unprinted"), "tap_dropped": last.get("tapDropped"), "ids": {}}
+        # A missing frame can hide a boot-up. Retain the raw counts and timing for
+        # incomplete watches without interpreting payloads against a stale map.
+        use_maps = watch.get("complete", False)
         for ident, frames in sorted(watch["frames"].items()):
             timed = [f["hi"] for f in frames if f["timed"]]
             # Printed frames only: a frame the console could not take is in the device statistics
@@ -1295,10 +1314,9 @@ def analyze(directory):
             kind = frames[0]["id"] & 0x780 if standard_data else None
             matches = [(key[0], entries) for key, (identifier, entries) in watch["maps"].items()
                        if identifier == ident]
-            if len(matches) == 1:
+            if use_maps and len(matches) == 1:
                 node, entries = matches[0]
-                decoded = [decode(f["data"], entries) if len(f["data"]) == 2 * f["dlc"] or not f["dlc"] else None
-                           for f in frames]
+                decoded = [decode(f, entries) for f in frames]
                 entry["decoded_first"] = decoded[0]
                 entry["decoded_last"] = decoded[-1]
                 entry["decode_failures"] = sum(1 for d in decoded if d is None)

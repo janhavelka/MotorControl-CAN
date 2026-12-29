@@ -1339,12 +1339,19 @@ class AnalyzeTest(unittest.TestCase):
         missing, before, after = [item["ids"] for item in report["watches"]]
         self.assertNotIn("decoded_first", missing["293"])
         self.assertEqual(before["293"]["decoded_first"], {"6064:00": 5, "606c:00": -2})
-        self.assertEqual(after["293"]["decoded_first"], {"6064:00": -2, "606c:00": 5})
+        self.assertNotIn("decoded_first", after["293"])
         self.assertNotIn("decoded_first", after["281"])
         self.assertEqual(after["x293"]["printed"], 1)
         self.assertEqual(after["r293"]["printed"], 1)
+        moved = self.map_read(0x295, (0x606c0020, 0x60640020))
+        after = self.capture(old + moved + [begin, custom, frame % (2, 0x295, 0, 0, data), end % (3, 2, 2)])
+        self.assertNotIn("decoded_first", after["watches"][0]["ids"]["293"])
+        self.assertEqual(after["watches"][0]["ids"]["295"]["decoded_first"], {"6064:00": -2, "606c:00": 5})
         for invalid in (old[:-1], old[:4] + old[5:], old[:1] + [old[1].replace("failure=0", "failure=4")] + old[2:],
-                        old[:8] + [old[8].replace("size=4", "size=2")] + old[9:], self.map_read(0x80000293)):
+                        old[:2] + [old[1]] + old[2:], self.map_read(0x80000293),
+                        old[:8] + [old[8].replace("size=4", "size=2")] + old[9:],
+                        old[:8] + [old[8].replace("uncertain=0", "uncertain=1")] + old[9:],
+                        old[:8] + [old[8] + " node=2"] + old[9:]):
             with self.subTest(readback=invalid):
                 self.assertNotIn("decoded_first", self.capture(invalid + watch)["watches"][0]["ids"]["293"])
         # A visible reset/boot or a started edit removes the affected map even
@@ -1358,15 +1365,30 @@ class AnalyzeTest(unittest.TestCase):
                     self.assertNotIn("decoded_first", item["ids"]["293"])
         slot_one = [line.replace("set=1", "set=0").replace("1801:", "1800:").replace("1a01:", "1a00:")
                     for line in self.map_read(0x294)]
-        edit = "PDO_CONFIG admitted node=1 raw=100; edit"
         other = frame % (2, 0x294, 0, 0, data)
-        ids = self.capture(old + slot_one + [begin, custom, edit, other, end % (3, 2, 2)])["watches"][0]["ids"]
-        self.assertIn("decoded_first", ids["293"])
-        self.assertNotIn("decoded_first", ids["294"])
+        edits = ("PDO_CONFIG admitted node=1 raw=100; edit", "PDO admitted: node1 fixed TPDO1 status+position")
+        for edit in edits:
+            ids = self.capture(old + slot_one + [begin, custom, edit, other, end % (3, 2, 2)])["watches"][0]["ids"]
+            self.assertIn("decoded_first", ids["293"])
+            self.assertNotIn("decoded_first", ids["294"])
         colliding = slot_one.copy()
         colliding[2] = result(1, "1800:01", 4, "93020000")
-        ids = self.capture(old + colliding + [begin, custom, edit, end % (2, 1, 1)])["watches"][0]["ids"]
+        ids = self.capture(old + colliding + [begin, custom, edits[0], end % (2, 1, 1)])["watches"][0]["ids"]
         self.assertNotIn("decoded_first", ids["293"])
+        dropped = end % (2, 1, 1)
+        for lost_end in (dropped.replace("tapDropped=0", "tapDropped=1"),
+                         dropped.replace("unprinted=0", "unprinted=1"), end % (3, 2, 2)):
+            report = self.capture(old + [begin, custom, lost_end] + watch)
+            for item in report["watches"]:
+                self.assertNotIn("decoded_first", item["ids"]["293"])
+
+    def test_retained_readback_and_watch(self):
+        directory = REPOSITORY / "docs" / "bench" / "20261106T1615Z-pdo-p7-replay-c"
+        report = pdo.analyze(directory)
+        watch, = report["watches"]
+        row = watch["ids"]["182"]
+        self.assertEqual(row["decode_failures"], 0)
+        self.assertEqual(set(row["decoded_first"]), {"6041:00", "6061:00", "6064:00"})
 
     def test_stream_decode_and_nmt_timing(self):
         map_read = self.map_read()
