@@ -200,9 +200,10 @@ stays uncertain. It changes the drive's stored parameters, so it requires --pers
 statement that a persistent write is intended. Follow the current bench rules in docs/prompts/COMMON.md.
 The save counts as an attended route with no motion weight. The route reads 2300 before the download
 and again after its acknowledgement
-(TRIAL_SAVE r2300a, r2300b; -1 when not held); 2300=0 is never written. Saves are counted per node across every
-run of the campaign from its ledger (prompt 61): --motion-caps refuses a fifth save on a node
-(CAMPAIGN_SAVES_PER_NODE), as the firmware's RouteCaps::campaign() refuses a fifth per boot.
+(TRIAL_SAVE r2300a, r2300b; -1 when not held); 2300=0 is never written. Save and restore require the same
+--persistence-specimen fixture label for the physical drive across all its addresses. The ledger counts
+both commands even on loss. With --motion-caps a fifth attempt on either the node or specimen is refused.
+Reconcile historical unlabelled entries with the physical budget before proceeding.
 
 loop (protocol 13, backlog S21) writes one volatile 2500 loop selector, --value 0 (noneffective), 1 (open loop) or
 2 (closed loop) (EN86/ZH86 p19), through the library's prepareControlSettings, like subdivision: a fresh 2500/2501
@@ -1453,8 +1454,12 @@ class Campaign:
         return total, cases
 
     def check(self, command, fields, persistence_specimen=None):
-        """Refuse before anything is sent: a reused trial identity, or a motion line over a cap."""
+        """Check trial identity, settlement and accounting before handing off any line."""
         letter, node, trial = TRIALS[command][0], fields[0], fields[1]
+        # Older ledger entries remain readable. A new unlabelled attempt would
+        # disappear from the drive's count at its next address, even with caps on.
+        if letter in PERSISTENCE_LETTERS and not _valid_persistence_specimen(persistence_specimen):
+            raise Refused("save and restore require --persistence-specimen for the physical drive")
         sends = [entry for entry in self.entries if entry["event"] in ("send", "paired_reservation")]
         settled = {entry["trial"] for entry in self.entries if entry["event"] == "result" and
                    entry.get("input_settled")}
@@ -1478,8 +1483,8 @@ class Campaign:
         if letter in PERSISTENCE_LETTERS and persistence + 1 > CAMPAIGN_SAVES_PER_NODE:
             raise Refused("the campaign holds %d saves on node %d, the cap is %d" %
                           (persistence, node, CAMPAIGN_SAVES_PER_NODE))
-        if letter in PERSISTENCE_LETTERS and persistence_specimen is not None:
-            attempts = sum(entry.get("persistence_specimen") == persistence_specimen for entry in sends)
+        if letter in PERSISTENCE_LETTERS:
+            attempts = self.specimen_attempts(persistence_specimen)
             if attempts >= CAMPAIGN_SAVES_PER_NODE:
                 raise Refused("the campaign holds %d persistence attempts for specimen %s, the cap is %d" %
                               (attempts, persistence_specimen, CAMPAIGN_SAVES_PER_NODE))
@@ -1504,6 +1509,12 @@ class Campaign:
         written 2300."""
         cases = self.counts()[1]
         return sum(cases[(key, node)] for key in PERSISTENCE_LETTERS)
+
+    def specimen_attempts(self, label):
+        """Count each labelled save or restore once, regardless of its result or address."""
+        return sum(entry["event"] == "send" and "persistence_specimen" in entry and
+                   entry["persistence_specimen"] == label
+                   for entry in self.entries)
 
     def summary(self):
         total, cases = self.counts()
@@ -2208,6 +2219,9 @@ def dry_run(args, fields):
             try:
                 campaign = Campaign(args.campaign, args.new_campaign, args.motion_caps).load()
                 campaign.check(args.command, fields, args.persistence_specimen)
+                if args.persistence_specimen is not None:
+                    print("  specimen %s has %d prior persistence attempts across all nodes" %
+                          (args.persistence_specimen, campaign.specimen_attempts(args.persistence_specimen)))
                 print("  campaign %s: %s; this line would be appended before it is sent" %
                       (args.campaign, campaign.summary()))
             except Refused as error:
@@ -2495,10 +2509,11 @@ def arguments(argv):
     ledger.add_argument("--campaign", type=Path, help="JSON-lines campaign ledger; required for motion routes")
     ledger.add_argument("--new-campaign", action="store_true", help="Start the named ledger; refused if it exists")
     ledger.add_argument("--persistence-specimen",
-                        help="Save or restore: stable fixture label for this physical drive across node changes")
+                        help="Required for save and restore. Use the same fixture label across node changes")
     ledger.add_argument("--motion-caps", action="store_true",
                         help="Optional guard: refuse past %d motion admissions in the campaign, or %d per route and "
-                             "node" % (CAMPAIGN_MOTION_TOTAL, CAMPAIGN_PER_CASE))
+                             "node, or %d saves and restores per node or specimen" %
+                             (CAMPAIGN_MOTION_TOTAL, CAMPAIGN_PER_CASE, CAMPAIGN_SAVES_PER_NODE))
     trial.add_argument("--fault-led", choices=("prompt", "unobserved"))
     trial.add_argument("--input-baseline", type=Path, help="input-trial: prior complete limits-snapshot directory")
     trial.add_argument("--travel-case", choices=TRAVEL_CASES, help="B4 case on a qualified fixture")
@@ -2709,6 +2724,8 @@ def capture_request(args, argv, fields, backend, clock, ask, usb, operator, camp
             entry["settings"] = 1
         if args.persistence_specimen is not None:
             entry["persistence_specimen"] = args.persistence_specimen
+            meta["persistence_specimen"] = args.persistence_specimen
+            meta["prior_specimen_attempts"] = campaign.specimen_attempts(args.persistence_specimen)
         if args.command in ("velocity", "velocity-change", "velocity-nmt"):
             entry["scope"] = VELOCITY_SCOPE
             entry["range_probe"] = bool(fields[20])

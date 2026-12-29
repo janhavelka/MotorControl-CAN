@@ -3561,10 +3561,12 @@ class BenchTest(unittest.TestCase):
             self.assertIn(text, err.getvalue())
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            status = bench.main(BASE + save("--persistent") + ["--dry-run", "--campaign", str(self.ledger)],
+            status = bench.main(BASE + save("--persistent", "--persistence-specimen", "fixture-a") +
+                                ["--dry-run", "--campaign", str(self.ledger)],
                                 Untouchable(), Clock(), Operator())
         self.assertEqual(status, 0)
         for part in ("2300 = 2, save parameters", "persistent (--persistent given)", "claims no durability",
+                     "specimen fixture-a has 0 prior persistence attempts",
                      repr(signed("Ts1,40,1").encode("ascii"))):
             self.assertIn(part, out.getvalue())
         self.assertEqual(self.ledger.read_bytes(), b"")
@@ -3590,12 +3592,48 @@ class BenchTest(unittest.TestCase):
         campaign.entries = [sent(trial, 1) for trial in range(1, 5)] + [sent(5, 2)]
         self.assertEqual((campaign.saves(1), campaign.saves(2)), (4, 1))
         with self.assertRaises(bench.Refused) as refused:
-            campaign.check("save", [1, 6, 1])
+            campaign.check("save", [1, 6, 1], "fixture-a")
         self.assertIn("4 saves on node 1, the cap is 4", str(refused.exception))
-        campaign.check("save", [2, 6, 1])
+        campaign.check("save", [2, 6, 1], "fixture-b")
         campaign.entries = campaign.entries[:3]
-        campaign.check("save", [1, 6, 1])  # Three saves: over the settings cap of three, under the save cap.
-        bench.Campaign(self.ledger, False, False).check("save", [1, 6, 1])  # Caps off: counted, never refused.
+        campaign.check("save", [1, 6, 1], "fixture-a")  # Three saves leave one under the address cap.
+
+    def test_persistence_ledger_distinguishes_legacy_and_invalid_labels(self):
+        legacy = dict(event="send", route="s", node=1, trial=1, motion=0, stop=0, settings=1,
+                      line=bench.sign_line("Ts1,1,1"))
+        self.write_ledger([legacy])
+        campaign = bench.Campaign(self.ledger, False, True).load()
+        self.assertEqual((campaign.saves(1), campaign.specimen_attempts("fixture-a")), (1, 0))
+        for bad in (None, 42, "", "a" * 65, "a/b"):
+            self.write_ledger([dict(legacy, persistence_specimen=bad)])
+            with self.assertRaisesRegex(bench.Refused, "persistence specimen"):
+                campaign.load()
+        self.write_ledger([dict(legacy, route="l", line=bench.sign_line("Tl1,1,1,2"),
+                                persistence_specimen="fixture-a")])
+        with self.assertRaisesRegex(bench.Refused, "persistence specimen"):
+            campaign.load()
+
+    def test_persistence_cannot_drop_the_specimen_after_a_node_change(self):
+        self.write_ledger([dict(event="send", route="s", node=1, trial=n, motion=0, stop=0, settings=1,
+                                persistence_specimen="fixture-a", line=bench.sign_line("Ts1,%d,1" % n))
+                           for n in range(1, 5)])
+        before = self.ledger.read_bytes()
+        for route, guard in (("save", []), ("restore", ["--backup-guard"])):
+            for caps in (["--motion-caps"], []):
+                with self.subTest(route=route, caps=caps):
+                    self.ledger.write_bytes(before)
+                    self.clear_output()
+                    board = Board()
+                    board.answer = ""
+                    backend = Backend(board)
+                    status, _, error = self.run_main(["--command", route, "--node", "2", "--trial", "5",
+                                                      "--attended", "--persistent", "--seconds", "1"] + guard + caps,
+                                                     backend)
+                    self.assertEqual(backend.opened, [])
+                    self.assertEqual(status, 2)
+                    self.assertIn("--persistence-specimen", error)
+                    self.assertFalse(self.output.exists())
+                    self.assertEqual(self.ledger.read_bytes(), before)
 
     def test_persistence_attempts_follow_the_specimen_across_addresses(self):
         def command(trial, node, specimen):
@@ -3618,6 +3656,8 @@ class BenchTest(unittest.TestCase):
         self.assertEqual(status, 1, error)
         self.assertEqual(sum(write.startswith(b"Ts") for write in board.writes), 1)
         self.assertEqual(self.entries()[-1]["event"], "result")
+        self.assertEqual(self.meta()["persistence_specimen"], "fixture-a")
+        self.assertEqual(self.meta()["prior_specimen_attempts"], 3)
         self.clear_output()
         board = Board()
         backend = Backend(board)
@@ -3630,6 +3670,11 @@ class BenchTest(unittest.TestCase):
         campaign = bench.Campaign(self.ledger, False, True).load()
         campaign.check("save", [5, 5, 1], "fixture-b")
         self.assertEqual((campaign.saves(1), campaign.saves(2), campaign.saves(5)), (1, 1, 2))
+        with self.assertRaisesRegex(bench.Refused, "4 persistence attempts"):
+            campaign.check("restore", [5, 5, 1], "fixture-a")
+        uncapped = bench.Campaign(self.ledger, False, False).load()
+        self.assertEqual(uncapped.specimen_attempts("fixture-a"), 4)
+        uncapped.check("save", [5, 5, 1], "fixture-a")
 
     def test_restore_line_requires_persistent_and_backup_guard(self):
         # Prompt 61: the Tf route's host command, the save's grammar (node, trial, attended). Persistent and
@@ -3664,11 +3709,11 @@ class BenchTest(unittest.TestCase):
         campaign = bench.Campaign(self.ledger, False, True)
         campaign.entries = [sent("s", 1), sent("s", 2), sent("f", 3)]
         self.assertEqual(campaign.saves(1), 3)
-        campaign.check("restore", [1, 4, 1])
+        campaign.check("restore", [1, 4, 1], "fixture-a")
         campaign.entries.append(sent("f", 4))
         for command in ("restore", "save"):
-            with self.assertRaises(bench.Refused):
-                campaign.check(command, [1, 5, 1])
+            with self.assertRaisesRegex(bench.Refused, "4 saves on node 1"):
+                campaign.check(command, [1, 5, 1], "fixture-b")
 
     def test_restore_backup_flag_compare_route_and_lines(self):
         # Fix round f2 (F-M6): --replace-backup is Tf's optional last field; backup-compare is the read-only Tc.
@@ -3863,7 +3908,8 @@ class BenchTest(unittest.TestCase):
                 "summaries=2", "summaries=3")
         whole = 3
         argv = BASE + ["--command", "restore", "--node", "1", "--trial", "41", "--persistent", "--backup-guard",
-                       "--campaign", str(self.ledger), "--output", str(self.output)]
+                       "--persistence-specimen", "fixture-a", "--campaign", str(self.ledger),
+                       "--output", str(self.output)]
         statuses = []
         for printed in (whole, whole - 1, 0):
             self.clear_output()
@@ -3873,6 +3919,7 @@ class BenchTest(unittest.TestCase):
             err = io.StringIO()
             with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
                 statuses.append(bench.main(argv, Backend(board), Clock(), Operator("ATTENDED 41")))
+            self.assertEqual(bench.Campaign(self.ledger, False).load().specimen_attempts("fixture-a"), 1)
             meta = self.meta()
             if printed == whole:
                 self.assertTrue(meta["backup"]["complete"], err.getvalue())

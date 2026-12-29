@@ -693,6 +693,27 @@ void forwardTrial() {
         CHECK(L::prepareVelocity(run, f.live, f.target, state, f.identity, evidence, request, ramps,
                                  f.axis, 2, now, deadline, options));
         CHECK(run.stopDueUs == now + 12000000 && run.deadlineUs == deadline);
+
+        // S19 is a preparation check, separate from the record's scope. Keep the
+        // exact trial and vary only the service timeout across the 8 s cutoff.
+        options.maximumAgeUs = 1700000;
+        options.requiredStopBudgetUs = 1900000;
+        for (uint32_t timeout = 116666; timeout <= 116667; ++timeout) {
+            options.service.responseTimeoutUs = timeout;
+            CHECK(L::checkForwardVelocityTrial(record, evidence, request, ramps, f.axis, state,
+                                                f.live, f.identity, &loop, now, deadline, options));
+            L::VelocityContext candidate;
+            const Saved<L::VelocityContext> before(candidate);
+            const M::Status prepared = L::prepareVelocity(candidate, f.live, f.target, state, f.identity,
+                                                          evidence, request, ramps, f.axis, 2, now, deadline, options);
+            // 4.5 s + 15 queue/response pairs leaves 20 us or overruns by 10 us.
+            if (timeout == 116666) {
+                CHECK(prepared && candidate.stopDueUs == now + 12000000);
+            } else {
+                CHECK(!prepared && prepared.detail == int32_t(M::VelocityError::TIME) &&
+                      std::strstr(prepared.msg, "second check") && before.unchanged(candidate));
+            }
+        }
     }
 }
 

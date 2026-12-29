@@ -17,8 +17,9 @@ distinguishes host checks from physical observations.
 
 ### Added
 
-- Record a caller-assigned persistence specimen in the bench campaign ledger
-  so save and restore attempts can keep the same cap across node changes.
+- Require a stable `--persistence-specimen` label for new bench runner saves
+  and restores. The campaign ledger counts attempts across node changes
+  even on reply loss. The optional caps check both address and specimen.
 
 - Add an isolated two-axis ESP-IDF example and installed-consumer tests for
   guarded commands, service loss and explicit evidence refresh.

@@ -388,6 +388,31 @@ void forwardRecordTrial() {
     CHECK(r.writes(0x6040, 0x000b) == 1);
 }
 
+void quickStopBudgetThroughConsole() {
+    scenario = "a bound synthetic record cannot waive the second quick-stop observation";
+    RecordRig r;
+    r.motion.attachRecords(r.records);
+    r.acquireIdentityAndState();
+    L::MeasuredRecord record = velocityRecord();
+    record.velocity.quickStop = record.velocity.halt;
+    loadAndUse(r, record, E::RecordSlot::VELOCITY);
+    L::VelocityOptions o = r.velocityOptions(options(L::StopKind::QUICK_STOP));
+    o.stopPollIntervalUs = 20000;
+    CHECK(r.motion.setVelocityPrerequisites(r.state, r.identity, L::VelocityEvidence(), profile(), o));
+    const unsigned sent = r.wire.sentCount;
+    const auto intent = r.run(30);
+    const uint64_t cutoff = r.now + intent.durationUs + 15 * M::serviceBudgetUs(RESPONSE) + o.stopPollIntervalUs;
+    const M::Status refused = r.motion.requestVelocity(intent, o.stopKind, r.now, cutoff);
+    CHECK(!refused && refused.detail == int32_t(M::VelocityError::TIME) &&
+          std::strstr(refused.msg, "second check"));
+    CHECK(r.wire.sentCount == sent && !r.session.busy() && !r.motion.retained());
+    CHECK(r.motion.requestVelocity(intent, o.stopKind, r.now, cutoff + 1));
+    CHECK(r.motion.nativeVelocity()->deadlineUs == cutoff + 1);
+    r.drive.releaseOnStop = true;
+    r.finish();
+    CHECK(r.writes(0x6040, 0x000b) == 1 && !r.motion.nativeVelocity()->needsStop);
+}
+
 void boundRecordLimitsAndOpensVelocity() {
     scenario = "a bound velocity record supplies the evidence and narrows the run";
     RecordRig r;
@@ -692,6 +717,7 @@ int main() {
     loadValidatesTheWholeRecord();
     useBindsAndSendsNothing();
     boundRecordLimitsAndOpensVelocity();
+    quickStopBudgetThroughConsole();
     forwardRecordTrial();
     configurationAndRecoveryInvalidate();
     restartForgets();

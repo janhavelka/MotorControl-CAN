@@ -543,9 +543,11 @@ What is implemented (host-tested; bench observations follow the list):
   the DS-C servo shares its vendor ID and product code, D18). On this network the node address is the only key
   that tells the drives apart. Moving to a different address uses that address's count. An MCU restart
   clears the RAM counts. The campaign ledger keeps attempts by address across restarts. The operator
-  identifies the physical drive. Pass `--persistence-specimen` with the same fixture label on every save
-  or restore for that drive, including after an address change. The bench runner records the label in the
-  synced send entry before handing off the request. With `--motion-caps`, both the address and the labelled
+  identifies the physical drive. The bench runner requires `--persistence-specimen` on every new save
+  or restore, including when caps are off. Keep the same case-sensitive fixture label across address changes.
+  Use 1–64 ASCII letters, digits, dots, underscores or hyphens, starting with a letter or digit.
+  The runner syncs the label in the send entry before handoff and reports the prior labelled count in
+  the dry run and capture. With `--motion-caps`, both the address and the labelled
   specimen have the four-attempt campaign cap. A lost reply still consumes the attempt. Older unlabelled
   attempts stay in the address count and require manual reconciliation with the specimen's approved budget
   before switching. Never repeat a save after a lost reply.
@@ -569,7 +571,7 @@ What is implemented (host-tested; bench observations follow the list):
   backup's typed values (`TRIAL_BACKUP_VALUES` and one `BACKUP_FIELD` per field: index, subindex, raw bits,
   write class) and holds, at most 2 s, until the application reports them printed. It then sends one `2300=1`
   with the backup guard set, which the library refuses before TX unless every supported group was recorded, and
-  reads 2300 again after an acknowledgement. The runner refuses it without `--persistent` and `--backup-guard`,
+  reads 2300 again after an acknowledgement. The runner requires the specimen label, `--persistent` and `--backup-guard`,
   and a record whose restore was prepared without those values printed whole is not recorded (exit status 1).
 - **The backup is kept for the compare (fix round f2).** It lives in firmware RAM only. Once a node's restore may
   have taken effect, a later `Tf` replaces that backup only with `--replace-backup` (the line's optional last
