@@ -1298,6 +1298,10 @@ and velocity changes name the original operation ID; see the
   caps set, a line they no longer admit answers `bench_motion_budget_spent` before the console sees it. A console
   `stop` is counted as STOP and never refused for the caps. `scripts/s2_bench.py` keeps its campaign ledger as the
   record; its caps apply only with `--motion-caps`.
+- **Persistence attempts.** Use the same `--persistence-specimen` fixture label for a physical drive across node
+  changes in `save` and `restore` trials. The runner records the label before passing the command to the image.
+  With the caps enabled, an attempt consumes both the address and specimen budget even if the reply is lost.
+  The label is a caller assertion. See the [commissioning guide](../../docs/commissioning.md#prompt-61-counted-saves-the-backup-record-and-the-bench-routes).
 - **Stop.** Before a `stop` reaches the console its prerequisites are named again: the arming line's stop budgets from
   this request (deadline, best-effort deadline, interval, as `BenchRoute::startStop` sets them) and the latest complete
   state: the session's last move or velocity cycle, else the arming's read while it stands, else the session's empty

@@ -17,6 +17,9 @@ distinguishes host checks from physical observations.
 
 ### Added
 
+- Record a caller-assigned persistence specimen in the bench campaign ledger
+  so save and restore attempts can keep the same cap across node changes.
+
 - Add an isolated two-axis ESP-IDF example and installed-consumer tests for
   guarded commands, service loss and explicit evidence refresh.
 

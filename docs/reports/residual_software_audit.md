@@ -2574,6 +2574,146 @@ Step 27 remains next. The step 12 package rerun stays open before 28. Loaded
 service gaps, real position timing, S41 cause, 3 Mbaud behavior and remote
 CI remain unverified. Keep exact-commit merge and release requirements.
 
+## 27
+
+Reconciled the drive cases on `2abdeb0e`, with local `main` and its
+`origin/main` tracking ref at the same commit at intake. The stage 17 review
+since `710d53a8` repaired compact watch bounds and attribution and updated
+the stale PDO guard fixture. Its Python code and reports are inputs here.
+Git could not enumerate the existing `.lichuan-candidate-yzxfkyzk/` directory.
+The host work and local review were solo. AgentCore owns Git and the separate
+review. Remote CI is deferred and unverified. Keep exact-commit merge and
+release checks.
+
+Reopened the EN86 and ZH86 PDFs (cover counted, pp. 9–13, 15–20) and
+the V1.1 EDS from the [source manifest](../reference/SOURCES.json). Their
+original bytes matched the manifest (`.build/ac27/source-hashes.log`). The
+PDFs have no identified printed revision or firmware match. Rendered pp. 13
+and 18 when checking tables. The English velocity sequence enables before
+the parameter writes, the Chinese sequence puts the parameters first, and
+the unsigned table conflicts with signed `60FF` in the dictionary and EDS.
+The EDS I16 `605D` default does not establish a ramp effect. The DIP table
+lacks the EDS's 50 kbit/s selection. The U16 `2300` commands have no
+documented flash completion delay. EN86 and EDS list `2301` and ZH86 omits
+it. Both describe the `2302` rising edge and manual return. The trailing
+`2301=0` is software policy. No device claim or qualification changed.
+The separately cited DSP 402 and CiA 301 clauses were not re-downloaded in
+this offline stage. Retain their cited scope in the case specs.
+
+MotorControl-RS `4185055` had concurrent documentation and runner edits.
+`src/profiles/ess_rs/Communication.cpp::prepareCommunicationConfirmation`
+retains two exact route candidates and gives each a separate deadline.
+`src/profiles/ess_rs/Persistence.cpp::verifyPersistence` checks a separate
+post-invocation restart and fresh readback. Keep those evidence boundaries.
+The sibling's register commands do not apply here. FieldCore-node `f77a098e`
+had unrelated edits. Its `src/devices/rs485_motor/Rs485MotorModule.cpp` still
+refuses runtime node and baud changes and nonzero retries in
+`applyRuntimeConfig`, and `takeMotorResult` preserves unread results until
+copied. Neither sibling was modified.
+
+### Coverage and prior counterexamples
+
+The [P7 key tables](P7_effects.md) reconcile 31 EDS entries and 25 manual
+keys for these four cases. Each table maps the exact keys and tested access
+to the implementation and keeps unsigned/signed, WO/RW and transient state
+conflicts visible. The current checked callers and remaining limits are below.
+
+| Case and allocation | Current caller and checks | Effect and refusal boundaries |
+| --- | --- | --- |
+| [P1 · 6 EDS / 6 manual](P7_effects.md#p1--enable-mode-and-stops) | [ProbeMotion](../../examples/common/ProbeMotion.cpp), `enable_action`, `release_action`, `stop_action`, `mode_select`, `drive_state`, `probe_motion_actions`, `motion_console`, signed `haltOptionRead` in `driver_settings` and `driver_settings_preview`. | Mode, freshness and binding failures refuse; current already-enabled and already-released answers send no action word. A fresh product match gates new enable and a firmware difference remains explicit. Stop arbitration preserves the interrupted result separately. Q20 permits the checked I16 one-use upload only under its existing grant. Preserve S57 displacement, S58 running indication at zero reported speed and the word-seven cancellation fence. |
+| [P2 · 9 EDS / 9 manual](P7_effects.md#p2--position-velocity-and-scale) | [Installed caller](../../test/installed_consumer/main.cpp), `record_checks`, `probe_records`, `record_console`, `lichuan_axis_profile` and the move, velocity and replacement suites. | `checkForwardVelocityTrial` checks the same intent, loop and scale passed to the session. The exact +30 rpm case requires the 2 s enable window, 300 ms spacing, 4 s run spacing, 4.5 s stop spacing and a stop cap of seven service budgets. Tests reject a changed field and stale evidence before TX. Signed position and conversions have host coverage. The forward record remains closed, 2200 remains unchanged and reverse approval, zero ramps and wider rates stay open. |
+| [P3 · 6 EDS / 5 manual](P7_effects.md#p3--address-heartbeat-and-retention) | [ProbeCommissioning](../../examples/common/ProbeCommissioning.cpp), [shared console](../../examples/common/ProbeConsole.cpp), `node_setting`, `probe_commissioning_app`, `configuration_restore`, `persistence`, `raw_evidence` and `heartbeat_communication`. | The typed confirmation uses two exact read-only slots and preserves the original write outcome through permitted retirement and rebind. A late reply and another responder cannot establish identity or activation. The 50 kbit/s request refuses before reopen. Save and restore need their own attempt, and their ACK never attests retention. Abort, loss, boot, cap and backup refusals stay explicit. `1017` only admits fresh 0 to 1000 ms, without a verified reverse transition. |
+| [P5 · 10 EDS / 5 manual](P7_effects.md#p5--faults-and-coordinate-changes) | [Fault actions](../../src/profiles/lichuan_c/Actions.cpp), `alarm_clear`, `counter_clear`, `reference_action`, `release_action`, `network_events`, `nmt_services`, `sdo_reconciliation`, `can_bus_recovery`, `supervisor_recovery` and the action-word reads in `driver_settings`. | Both clear methods and all counter steps retain abort and lost-reply evidence without replay. The `2302=1` possible-TX notice invalidates coordinates, reference and limits once; cancellation before it preserves them. Separate release loss retains uncertainty. The stage 03 `bench_console` and installed paired-consumer cases reproved S62: the old snapshot and failed refresh cannot arm motion, peer evidence remains usable and a new authorized acquisition is required. |
+
+The one additional gap was S27's campaign record. The saved attempts were
+counted by address, so the count could follow the wrong entity after a
+route change. `s2_bench.py` now accepts an explicit `--persistence-specimen`
+fixture label for save and restore, appends it in the existing synced send
+record and applies the same cap across addresses when caps are enabled.
+The fake sees the entry before handoff, loses the reply, then verifies a
+fifth attempt for that specimen refuses at another address without opening
+the backend. The existing per-address caps still apply. The label is a
+caller assertion and must remain stable. Older unlabelled attempts need
+separate reconciliation against the specimen budget. Stage 29 needs the
+fixture label and the remaining approved budget before admitting any save.
+
+### Retained comparisons and handoff to rehearsal
+
+`retained-decisions.log` rechecked 019 / 281 and 025 / 286 separately from their
+raw archives. The word 6 to word 7 changes were +7 and −663 counts, and each
+had two released zero-speed stop observations. Run 022 / 284's stop remained
+uncertain and its retained text lacks a terminal `END trial` record. Run
+024 separately acknowledged standstill. A matching identity tuple and run
+014's earlier loop reading establish neither physical continuity nor loop
+at 019/025. P3 runs 217, 234 op 51, 303 and 304 reproduce cold `6083=200`,
+`2201=4000`, `1017=1000` and `2201=1000` respectively. The 373 write at node
+1 ended uncertain, 382 refused node 5 locally and the passive heartbeats
+cannot identify the drive at 5. The [field comparison](P3.md#field-comparison)
+separates changed retained fields, unsaved losses, unchanged backups without
+proof, unsupported restores and unknown fields. Rechecked all 190 rows of
+1114 against both baselines and all 44 readiness rows against 1095–1096.
+Read `1117/1118` with the [restoration record](../bench/20261217-clocked/README.md#second-restoration)
+for session closure and peer continuity. These records grant no current
+motion or route permission.
+
+`retained-faults.log` matched the 21 archived member hashes in the reviewed
+November interval and the 34 requests in the full ladder. The full ladder's
+counts and the follow-up clear and release results remain separate in the
+[incident report](P5.md#retained-incidents-and-results). In particular,
+5352's sequential reads are not 5353's released pair, 5323 remains uncertain
+and 067's counter change is distinct from 070's enable. Rechecked archived
+unplug/refusal and explicit recovery records. Host reconnection keeps
+unconfirmed writes uncertain and sends no implicit recovery write.
+
+| Trial ID | Consumer, test or retained result to carry into 29 | Acceptance and cleanup still to rehearse |
+| --- | --- | --- |
+| `P1-enable` | `enable_action`, `mode_select`, P1 runs 031, 098 and 819 | Capture request and display, state and independent marked-shaft positions at words 6, 7 and 15. End released, stationary and in the recorded mode. |
+| `P1-release` | `release_action`, `velocity_owner` word-seven guard, 036/039 and 088 | Keep definite-unsent word 15 and the complete 8033/0001 cycle with zero speed and errors as distinct prerequisites. Record the single experimental outcome or refusal. Keep mode 3 enabled idle separate and allow no automatic follow-up release. |
+| `P1-stop` | `stop_action`, `probe_motion_actions`, 078–087 and 1051–1052 | Record request, ACK, independent braking distance and standstill separately for HALT and quick stop. Holding torque needs a suitable independent fixture. Retain any interrupted operation and inhibit on uncertainty. |
+| `P2-travel` | `move_relative`, `move_absolute`, `move_angle`, `move_commanded`, 032/064 and 704 | Verify scale, origin and exact request with calibrated travel, endpoints and direction. Keep commanded-base evidence synthetic. Restore mode and scale and verify release and faults. |
+| `P2-velocity` | `record_checks`, `probe_records`, 019, 022, 024 and 025 | Keep the record closed until loop, scale, start and stop evidence match the request. Require independent travel and speed bounds and verify the actual stop. Refuse stale and inadequate schedules before TX. |
+| `P2-change` | `move_replacement`, `velocity_change`, 122/126 and 714/717 | Observe one replacement and measure the trajectory after each ramp change. Preserve lost-write uncertainty and original stop. Verify restored ramps independently. |
+| `P3-route` | `node_setting`, `probe_commissioning_app`, 373–393 and 443–459 | One isolated released specimen, DIP record, spare route and proven return path. Check CAN identifiers and fresh identity separately. 125/250 kbit/s remain unmeasured, 50 refuses, and the original rate and address must be read back. |
+| `P3-retention` | `persistence`, `configuration_restore`, S27 ledger, 115/217/234 and 246/303/304 | Retain backup, budget and two distinguishable reversible values for any approved comparison. Witness restart and read before reapplying. Verify restoration, mode, release, standstill and faults. An uncertain save stays consumed. |
+| `P3-heartbeat` | `heartbeat_communication`, 244/247 and 870/934 | Use only the admitted transition, measure cadence with an independent tap and prove a reviewed return before any other transition. Restart does not restore zero. |
+| `P5-fault` | `alarm_clear`, `driver_settings`, 5323/5324 and 5352/5353 | Natural scoped incident only. Record LED, EMCY, faults and stationary shaft before clear. Verify clear and release separately. Unknown and restart-only faults remain refused. |
+| `P5-counter` | `counter_clear`, `reference_action`, 067 and 070 | Capture independent stationary shaft and before/after coordinate evidence. Retire reference and dependent limits even if zero is observed. No re-enable by inference. |
+| `P5-loss` | `can_bus_recovery`, `sdo_reconciliation`, stage 03 refresh tests and 330–348 / 829–835 | Retain peer service, old results and uncertainty. Require independent bus order and identity on reconnect. Acquire fresh limits for the current route before considering a new request. An unresolved route stays inhibited. |
+
+### Local verification
+
+Evidence is under `.build/ac27`. `cmake --build .build/p8b-native --parallel 8`
+rebuilt the Release MinGW tree. All 41 named exits and 12 supporting native
+and application consumer cases passed, selected by `ctest --test-dir
+.build/p8b-native -R PATTERN --no-tests=error --output-on-failure` using the
+exact names in `native-inventory.log`. The earlier stage 17 review makes
+`s2_pdo_contract` applicable again. Run transcript producer
+`bench_route_transcript` and `s2_trial_transcript` in the same selection.
+The first supplemental run omitted the producer and lacked its fixture file.
+The corrected selection passed all 11 runner, transcript, ledger and
+operation checks (`final-runner-inventory.log`, `final-runner-ctest.log`).
+Repository registration, generated objects, the 202-entry ledger and the
+operation inventory passed. Doxygen 1.13.2 passed with 58 headers, 7,322
+members and 228 free functions. The package and native checks used console
+Python 3.12.10. The final CTest run passed `documentation_contract`,
+`planning_integrity` and all 62 planning validator fixtures. The initial
+queue stop omitted the eligible partial step 12. The corrected pointer
+names its missing check (`final-planning-ctest.log`).
+
+`python -B test/package_test.py --compiler g++ --work-dir
+.build/ac27/package-ninja` stalled at the first compiler ABI probe, command
+05, under its 90 s limit. The automatic approval request to retry outside
+the sandbox failed before launch. With `STAGE12_MAKE=1`,
+`python -B .build/p8b-native/run_console.py test/package_test.py --compiler
+g++ --work-dir .build/ac27/package-make` ran the same package harness and all 60
+commands passed, including nine expected rejections and the relocated TWAI
+and installed core consumers. Caches confirm MinGW Makefiles. Re-exported
+the final core, verified its 99 member bytes and Markdown links, and confirmed
+that only the changelog and commissioning prose changed since the consumer
+run. All 19 retained step 12 consumer and image input hashes still match
+(`verification-inputs.log`). The standard Ninja gate remains open. The next eligible action is the
+[step 12 package rerun](P8.md#12) in a working Ninja shell, before step 28.
+
 ## Bench grants
 
 The one-shot [S2 `m` handler](../../examples/s2_bench/main/main.cpp)

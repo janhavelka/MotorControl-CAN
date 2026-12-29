@@ -1239,6 +1239,9 @@ def _send_problem(entry):
         return "settings %r does not match route %s" % (settings, route)
     if route not in {letter for letter, _, _ in TRIALS.values()} or not _integer(node, 1, 127):
         return "route or node"
+    if "persistence_specimen" in entry and (route not in PERSISTENCE_LETTERS or
+            not _valid_persistence_specimen(entry["persistence_specimen"])):
+        return "persistence specimen requires a save or restore and a valid fixture label"
     if not _integer(trial, 1, 0xFFFFFFFF):
         return "trial is not an integer 1..4294967295"
     if not _integer(stop, 0, 1) or (stop and route not in STOP_LETTERS | ALWAYS_STOP_LETTERS) or \
@@ -1353,6 +1356,10 @@ class CampaignLock:
             os.remove(self.path)
 
 
+def _valid_persistence_specimen(value):
+    return isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", value) is not None
+
+
 class Campaign:
     """The host's campaign ledger: JSON lines, appended and synced, never rewritten or reset here.
 
@@ -1445,7 +1452,7 @@ class Campaign:
             cases[("S", entry["node"])] += entry["stop"]
         return total, cases
 
-    def check(self, command, fields):
+    def check(self, command, fields, persistence_specimen=None):
         """Refuse before anything is sent: a reused trial identity, or a motion line over a cap."""
         letter, node, trial = TRIALS[command][0], fields[0], fields[1]
         sends = [entry for entry in self.entries if entry["event"] in ("send", "paired_reservation")]
@@ -1471,6 +1478,11 @@ class Campaign:
         if letter in PERSISTENCE_LETTERS and persistence + 1 > CAMPAIGN_SAVES_PER_NODE:
             raise Refused("the campaign holds %d saves on node %d, the cap is %d" %
                           (persistence, node, CAMPAIGN_SAVES_PER_NODE))
+        if letter in PERSISTENCE_LETTERS and persistence_specimen is not None:
+            attempts = sum(entry.get("persistence_specimen") == persistence_specimen for entry in sends)
+            if attempts >= CAMPAIGN_SAVES_PER_NODE:
+                raise Refused("the campaign holds %d persistence attempts for specimen %s, the cap is %d" %
+                              (attempts, persistence_specimen, CAMPAIGN_SAVES_PER_NODE))
         if command in SETTINGS_ROUTES and letter not in PERSISTENCE_LETTERS and \
                 cases[(letter, node)] + 1 > CAMPAIGN_PER_CASE:
             raise Refused("the campaign holds %d %s admissions on node %d, the cap is %d" %
@@ -2195,7 +2207,7 @@ def dry_run(args, fields):
                                                        else ""))
             try:
                 campaign = Campaign(args.campaign, args.new_campaign, args.motion_caps).load()
-                campaign.check(args.command, fields)
+                campaign.check(args.command, fields, args.persistence_specimen)
                 print("  campaign %s: %s; this line would be appended before it is sent" %
                       (args.campaign, campaign.summary()))
             except Refused as error:
@@ -2482,6 +2494,8 @@ def arguments(argv):
     ledger = parser.add_argument_group("campaign ledger, across boots")
     ledger.add_argument("--campaign", type=Path, help="JSON-lines campaign ledger; required for motion routes")
     ledger.add_argument("--new-campaign", action="store_true", help="Start the named ledger; refused if it exists")
+    ledger.add_argument("--persistence-specimen",
+                        help="Save or restore: stable fixture label for this physical drive across node changes")
     ledger.add_argument("--motion-caps", action="store_true",
                         help="Optional guard: refuse past %d motion admissions in the campaign, or %d per route and "
                              "node" % (CAMPAIGN_MOTION_TOTAL, CAMPAIGN_PER_CASE))
@@ -2581,6 +2595,11 @@ def arguments(argv):
                      "are kept across boots")
     if args.new_campaign and args.campaign is None:
         parser.error("--new-campaign needs --campaign")
+    if args.persistence_specimen is not None:
+        if args.command not in ("save", "restore"):
+            parser.error("--persistence-specimen belongs to save and restore")
+        if not _valid_persistence_specimen(args.persistence_specimen):
+            parser.error("--persistence-specimen needs a 1..64 character fixture label (letters, digits, dot, _ or -)")
     return args, fields
 
 
@@ -2602,7 +2621,7 @@ def main(argv=None, backend=None, clock=None, ask=input):
             # Held from before the ledger is read until its result entry is written.
             lock = CampaignLock(args.campaign).acquire(clock)
             campaign = Campaign(args.campaign, args.new_campaign, args.motion_caps).load()
-            campaign.check(args.command, fields)
+            campaign.check(args.command, fields, args.persistence_specimen)
         if is_trial:
             before_send(args, fields, ask, operator)
     except Refused as error:
@@ -2681,13 +2700,15 @@ def capture_request(args, argv, fields, backend, clock, ask, usb, operator, camp
         """The ledger read and checked again under the lock, then the send entry, synced before the line
         goes out: it counts even if the host then fails."""
         campaign.load()
-        campaign.check(args.command, fields)
+        campaign.check(args.command, fields, args.persistence_specimen)
         entry = {"event": "send", "utc": clock.utc(), "command": args.command,
                  "route": TRIALS[args.command][0], "node": fields[0], "trial": fields[1],
                  "motion": motion, "stop": stop, "line": line, "output": str(args.output),
                  "image": meta.get("image")}
         if args.command in SETTINGS_ROUTES:
             entry["settings"] = 1
+        if args.persistence_specimen is not None:
+            entry["persistence_specimen"] = args.persistence_specimen
         if args.command in ("velocity", "velocity-change", "velocity-nmt"):
             entry["scope"] = VELOCITY_SCOPE
             entry["range_probe"] = bool(fields[20])

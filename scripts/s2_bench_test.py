@@ -3550,6 +3550,10 @@ class BenchTest(unittest.TestCase):
         self.assertEqual(evidence.TRIAL_ROUTES["save"], "save")
         for argv, text in ((save(), "--persistent is required"),
                            (MODE3 + ["--persistent"], "--persistent belongs to save"),
+                           (MODE3 + ["--persistence-specimen", "fixture-a"],
+                            "--persistence-specimen belongs to save and restore"),
+                           (save("--persistent", "--persistence-specimen", "a/b"),
+                            "--persistence-specimen needs a 1..64 character fixture label"),
                            (save("--persistent", node="128"), "--node must be 1..127")):
             err = io.StringIO()
             with self.assertRaises(SystemExit, msg=argv), contextlib.redirect_stderr(err):
@@ -3592,6 +3596,40 @@ class BenchTest(unittest.TestCase):
         campaign.entries = campaign.entries[:3]
         campaign.check("save", [1, 6, 1])  # Three saves: over the settings cap of three, under the save cap.
         bench.Campaign(self.ledger, False, False).check("save", [1, 6, 1])  # Caps off: counted, never refused.
+
+    def test_persistence_attempts_follow_the_specimen_across_addresses(self):
+        def command(trial, node, specimen):
+            return ["--command", "save", "--node", str(node), "--trial", str(trial), "--persistent", "--attended",
+                    "--motion-caps", "--persistence-specimen", specimen, "--seconds", "1"]
+
+        self.write_ledger([dict(event="send", route=route, node=node, trial=trial, motion=0, stop=0, settings=1,
+                                persistence_specimen="fixture-a", line=bench.sign_line("T%s%d,%d,1" % (route, node, trial)))
+                           for trial, node, route in ((1, 1, "s"), (2, 5, "f"), (3, 5, "s"))])
+
+        def check_handoff(line):
+            entry = self.entries()[-1]
+            self.assertEqual((entry["event"], entry["persistence_specimen"], entry["node"], entry["trial"]),
+                             ("send", "fixture-a", 2, 4))
+            self.assertEqual(entry["line"], line.decode().strip())
+
+        board = Board(on_line=check_handoff)
+        board.answer = ""
+        status, _, error = self.run_main(command(4, 2, "fixture-a"), Backend(board))
+        self.assertEqual(status, 1, error)
+        self.assertEqual(sum(write.startswith(b"Ts") for write in board.writes), 1)
+        self.assertEqual(self.entries()[-1]["event"], "result")
+        self.clear_output()
+        board = Board()
+        backend = Backend(board)
+        status, _, error = self.run_main(command(5, 1, "fixture-a"), backend)
+        self.assertEqual(status, 2)
+        self.assertIn("4 persistence attempts for specimen fixture-a", error)
+        self.assertEqual(backend.opened, [])
+        self.assertFalse(self.output.exists())
+        self.assertEqual(len([entry for entry in self.entries() if entry["event"] == "send"]), 4)
+        campaign = bench.Campaign(self.ledger, False, True).load()
+        campaign.check("save", [5, 5, 1], "fixture-b")
+        self.assertEqual((campaign.saves(1), campaign.saves(2), campaign.saves(5)), (1, 1, 2))
 
     def test_restore_line_requires_persistent_and_backup_guard(self):
         # Prompt 61: the Tf route's host command, the save's grammar (node, trial, attended). Persistent and

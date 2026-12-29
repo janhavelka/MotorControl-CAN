@@ -543,8 +543,12 @@ What is implemented (host-tested; bench observations follow the list):
   the DS-C servo shares its vendor ID and product code, D18). On this network the node address is the only key
   that tells the drives apart. Moving to a different address uses that address's count. An MCU restart
   clears the RAM counts. The campaign ledger keeps attempts by address across restarts. The operator
-  must also account for the physical drive across all its addresses, including lost replies. Record the
-  specimen and remaining approved budget before switching. Never repeat a save after a lost reply.
+  identifies the physical drive. Pass `--persistence-specimen` with the same fixture label on every save
+  or restore for that drive, including after an address change. The bench runner records the label in the
+  synced send entry before handing off the request. With `--motion-caps`, both the address and the labelled
+  specimen have the four-attempt campaign cap. A lost reply still consumes the attempt. Older unlabelled
+  attempts stay in the address count and require manual reconciliation with the specimen's approved budget
+  before switching. Never repeat a save after a lost reply.
 - **`Ts` reads 2300 before its download and after an acknowledgement.** `2300=0` is never written, because no
   source documents a rearm, and nothing is retried. A nonzero before-value does not refuse the command (S26,
   decided 2026-12-16), because `2300` is not shown to be a busy flag: it read 2 after each acknowledged save
