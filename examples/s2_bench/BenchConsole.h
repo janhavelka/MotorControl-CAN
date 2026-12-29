@@ -230,7 +230,7 @@ class BenchConsole {
     /** Borrow the bench's route object, whose arming records this console consumes.
      * @param route Stationary, outliving this object. @return False for a different one. */
     bool attachRoute(BenchRoute& route) noexcept;
-    /** Begin a prepared bench route after placing all of its arming axes. No route work is
+    /** Begin a prepared bench route after verifying the placement of all of its arming axes. No route work is
      * admitted on placement failure. A first axis already placed stays available without new arming evidence.
      * @param route Route with record storage, sessions and any required work already placed.
      * @param plan Parsed route to admit.

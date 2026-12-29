@@ -405,10 +405,17 @@ const char* BenchConsole::beginRoute(BenchRoute& route, const RoutePlan& plan, c
                                      uint64_t now) noexcept {
     if (!attachRoute(route))
         return "console";
-    if (isArming(plan.kind) &&
-        (!placement.place || !placement.place(placement.context, plan.node) ||
-         (isArmingPair(plan.kind) && !placement.place(placement.context, route.pairNode(plan.node)))))
-        return "memory";
+    if (isArming(plan.kind)) {
+        const auto place = [&](unsigned node) {
+            return placement.place && placement.place(placement.context, node) && hasAxis(node);
+        };
+        const bool pair = isArmingPair(plan.kind);
+        const unsigned peer = pair ? route.pairNode(plan.node) : 0;
+        if (pair && !peer)
+            return "pair";
+        if (!place(plan.node) || (pair && !place(peer)))
+            return "memory";
+    }
     return route.begin(plan, now);
 }
 bool BenchConsole::attachAxis(unsigned node, BenchAxis& axis) noexcept {

@@ -2197,7 +2197,7 @@ and `n3-verified-ctest.log` under `.build/ac16/`. The `s2_bench_console_contract
 and `stack_check_contract` also passed with console Python 3.12.10. Repository
 and CTest registration checks, version and generated objects, and the Lichuan
 operation inventory passed. Promptset integrity, all 62 promptset fixtures and
-`git diff --check` passed. A separate AgentCore review follows this handoff.
+`git diff --check` passed. The independent review below rechecked these inputs.
 
 The S2 compile-only gate used `python .build/ac14/run_console.py
 scripts/check_firmware.py --target s2 --build-dir .build/ac16/firmware
@@ -2223,6 +2223,59 @@ two stationary witnesses with 1784 bytes free still leave total free heap,
 largest internal block, stack high-water and service gaps under load to attend
 and measure. Step 12 remains partial. Remote CI is deferred and unverified.
 Exact-commit merge and release requirements remain in force.
+
+### Independent review at `5dba12b8`
+
+Reviewed `870426010fc0db639c3a7b47cd614189426c043d` through
+`5dba12b8541a2c34a39d27b9f7e85c7036269fb7` and the local repairs on `main`.
+There were no later commits or visible unrelated edits. The existing
+inaccessible directory was left alone. The local tracking ref was one
+commit behind. AgentCore owns Git writes and synchronization.
+
+MotorControl-RS advanced to `076eebad` with a clean worktree. Its result
+and release functions still preserve the exact ticket until explicit release.
+FieldCore-node stayed at `4745f1a6` with unrelated edits outside the motor
+module. Its motor result still survives until the consumer copies and clears
+it. Both source comparisons used the functions above. The review was performed
+solo with the available model.
+
+The shared gate accepted a callback that reported success without placing
+the second axis. The host case failed at the refusal assertion at the
+checkpoint (`.build/ac16/review/red.log`). The gate now checks the actual
+placements before calling `BenchRoute::begin`. Both this incomplete placement
+and the real partial allocation failure leave the route idle with no record,
+new arming evidence or simulated traffic. The same trial can be admitted
+after both axes are supplied. The startup transfer, retained results, trace
+payloads, and per-field provenance cases above all passed again.
+
+Under `.build/ac16/review/`, `native-make-ctest.log` and `n3-ctest.log`
+record all seven required CTest cases passing with 2/8 and 3/8 respectively.
+The inventory and build logs are alongside those results. The console and
+stack checker contracts also passed (`related-contracts.log`) using
+console Python 3.12.10. There was no layout or queue capacity change.
+
+The repeat S2 gate used the same pinned SDK, Windows launcher and temporary
+root as above with `--build-dir .build/ac16/review/firmware`. The output is
+`.build/ac16/review/firmware/20261229T001721299141Z-68988-lln9q5nh/s2`.
+Its binary SHA-256 is `90fd5a165bb73210bf21134f5f912a19a2e68d1564d0b1b475e84299b7f97dc7`.
+Verified the retained stage 15 S3 database, response files, configuration
+and image hash again. The strict command supplied those S3 and rebuilt S2
+databases as `--compile-commands esp32s3=PATH` and
+`--compile-commands esp32s2=PATH`, with `--require-toolchain --strict --jobs 8`,
+the pinned compiler directory and `--build-dir .build/ac16/review/stack
+--report .build/ac16/review/stack/report.json`. Both targets passed with
+no allowances. The highest frame was 2,016 bytes on each target at both
+optimizations. Known chain maxima were 6,688 bytes at `-Os` and 7,312 on
+S2 or 7,328 on S3 at `-Og`. These chains remain lower bounds.
+
+The 247 source hashes, size and alignment tables, and six named linked
+S2 DWARF sizes were verified in `image-comparison.log`. Use the reviewed
+3/8 and 2/8 image settings for step 17. Repository, CTest registration,
+generated-file, operation inventory, promptset integrity, all 62 promptset
+fixtures and whitespace checks passed. Step 12's standard package check
+remains open before 28. Loaded heap, stack and service gaps, physical
+qualification and remote CI remain unverified. Keep exact-commit merge
+and release checks.
 
 ## Bench grants
 

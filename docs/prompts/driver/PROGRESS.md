@@ -10,7 +10,8 @@ by filename. For [AgentCore](../START_HERE.md#agentcore-in-vs-code), confirm
 **Only the next prompt** shows that file and check the latest review for it.
 Use the [step 16 placement handoff](../../reports/residual_software_audit.md#16)
 and the [reviewed step 15 image capacities](../../reports/residual_software_audit.md#15).
-Combine them with the workloads from steps 13 and 14. Step 17 is independent of the
+Combine them with the [workload](../../reports/residual_software_audit.md#13)
+and [settlement](../../reports/residual_software_audit.md#14) results. Step 17 is independent of the
 [step 12 package rerun](../../reports/P8.md#12) still needed before 28.
 Update this pointer and the relevant row when handing off.
 
@@ -41,7 +42,7 @@ leaves the package's physical and CI requirements open.
 | 13 | [Verify workload and trace accounting](13_soak.md) | COMPLETE | [Independent host review](../../reports/residual_software_audit.md#13) passed all nine cases, including 11 frozen dump scenarios, PDO dispatch and rejection, pretrial attribution and grant ordering. Attended map restoration and remote CI remain unverified. |
 | 14 | [Preserve soak results until settlement](14_settlement.md) | COMPLETE | [S29 host result and independent review](../../reports/residual_software_audit.md#14) verify trial reuse, ticket and marker settlement, bench admission and matching capture IDs. Ten CTest cases and the rebuilt compile-only S2 image passed. Loaded UART and remote CI remain unverified. |
 | 15 | [Measure capacity and retained storage](15_memory.md) | COMPLETE | [Independent review at `ddc65f41`](../../reports/residual_software_audit.md#15) fixed ambiguous image and consumer evidence. Both compile-only builds, both strict database orders, independent size and alignment probes and all eight CTest cases passed. Loaded heap, stack, timing and remote CI remain unverified. |
-| 16 | [Check axis placement and retained data](16_storage.md) | COMPLETE | [Placement and retention checks](../../reports/residual_software_audit.md#16) cover failed paired allocation, guarded transfer, pending events, stop capacity and retained evidence at 2/8 and 3/8. Loaded memory and service timing remain open. |
+| 16 | [Check axis placement and retained data](16_storage.md) | COMPLETE | [Independent review at `5dba12b8`](../../reports/residual_software_audit.md#16) fixed paired admission when a placement callback reported success without an axis. Placement, guarded transfer, pending events, stop capacity and retention passed at 2/8 and 3/8. Loaded memory, service timing and remote CI remain unverified. |
 | 17 | [Measure service gaps and queue pressure](17_timing.md) | Pending | S33, S41, S54, S45, T05. Separate queue, wire, capture and CI timing. |
 | 27 | [Drive host closure](27_drive_host.md) | Pending | Check P1, P2, P3 and P5 against retained evidence and fakes. |
 | 28 | [Bus and consumer host closure](28_bus_host.md) | Pending | Integrate P4, P6 and P8 after 09 and 12. |

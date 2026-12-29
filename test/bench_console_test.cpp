@@ -3110,6 +3110,7 @@ void testPairPlacementFailure() {
         E::BenchAxis* first = nullptr;
         size_t remaining = 0;
         unsigned attempts = 0;
+        bool skipPeer = false;
         explicit Placement(Rig& r) : rig(r), heap(2 * sizeof(E::ProbeMotion) + sizeof(E::BenchAxis) +
                                                    sizeof(E::AxisRecords) + 128) {}
     } state(*r);
@@ -3118,6 +3119,8 @@ void testPairPlacementFailure() {
     placement.place = [](void* context, unsigned node) {
         auto& p = *static_cast<Placement*>(context);
         CHECK(node == ++p.attempts);
+        if (node == 2 && p.skipPeer)
+            return true;
         auto& session = node == 1 ? p.rig.one : p.rig.two;
         E::BenchAxis* axis = p.rig.console.placeAxis(node, session, p.rig.route.enableFaultHold(node), p.heap.allocator());
         if (node == 1) {
@@ -3134,6 +3137,14 @@ void testPairPlacementFailure() {
     primeLimits(r->route, r->services, r->driver.drives[0], 1, r->uart.now);
     primeLimits(r->route, r->services, r->driver.drives[1], 2, r->uart.now);
     const size_t sent = r->driver.requests.size();
+    state.skipPeer = true;
+    const char* incompleteRefusal = r->console.beginRoute(r->route, plan, placement, r->uart.now);
+    CHECK(incompleteRefusal && std::strcmp(incompleteRefusal, "memory") == 0 &&
+          state.attempts == 2 && !r->route.active() && !r->route.record() && r->driver.requests.size() == sent);
+    CHECK(state.first && r->console.hasAxis(1) && !r->console.hasAxis(2));
+    CHECK(!r->console.disarmAxis(1) && state.heap.used.empty());
+    state.skipPeer = false;
+    state.attempts = state.heap.granted = state.heap.released = 0;
     const char* refused = r->console.beginRoute(r->route, plan, placement, r->uart.now);
     CHECK(refused && std::strcmp(refused, "memory") == 0 && state.attempts == 2);
     r->turns(20);
@@ -3143,6 +3154,15 @@ void testPairPlacementFailure() {
     CHECK(state.heap.granted == 4 && state.heap.released == 1 && state.heap.used.size() == 3 &&
           state.heap.freeBytes() == state.remaining);
     CHECK(!r->console.disarmAxis(1) && state.heap.used.empty());
+
+    // Both failed attempts left the trial available. Supply both axes and use the same gate.
+    CHECK(r->console.attachAxis(1, r->axis1) && r->console.attachAxis(2, r->axis2));
+    E::AxisPlacement available;
+    available.context = &r->console;
+    available.place = [](void* context, unsigned node) {
+        return static_cast<E::BenchConsole*>(context)->hasAxis(node);
+    };
+    CHECK(!r->console.beginRoute(r->route, plan, available, r->uart.now) && r->route.active());
 }
 // 2026-12-10 (.build/c1210): after a console session the S2 heap kept every arming's three blocks (motion, arming
 // state, record slots: about 12 KB a node) for the rest of the boot, and every route that needs RouteWork was refused

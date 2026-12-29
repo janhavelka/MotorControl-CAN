@@ -102,7 +102,7 @@ distinguishes host checks from physical observations.
 ### Changed
 
 - Share the S2 bench's arming placement gate with the host console tests.
-  A paired route reaches admission only after both console axes are placed.
+  Verify both console axes exist before admitting a paired arming.
 
 - The firmware rechecks the cutoff before allowing an RPDO handoff in
   the same service pass. The isolated type-1 RPDO trials cover target
