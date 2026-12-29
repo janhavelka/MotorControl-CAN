@@ -1185,6 +1185,45 @@ void transmissionExperimentAndRestoration() {
         CHECK(r.experiment.release());
     }
 }
+void interruptedTransmissionRestorationRequiresReconciliation() {
+    Rig r;
+    r.startTransmission(2, L::Tpdo1TransmissionTypeRaw::RAW_1);
+    r.finish();
+    CHECK(r.experiment.record()->configuration.mapConfirmed && r.experiment.release());
+
+    O::SdoReuse noReuse;
+    noReuse.policy = O::SdoReusePolicy::NONE;
+    CHECK(r.owner.setSdoReuse(r.services.channel(1)->binding, noReuse, r.now));
+    r.wire.failureNode = 2;
+    r.wire.failure = Wire::Failure::LOST;
+    r.wire.failureAt = r.wire.attempts[2] + 10;
+    r.startTransmission(2, L::Tpdo1TransmissionTypeRaw::RAW_255, 7000);
+    for (unsigned i = 0; i < 100 && r.wire.attempts[2] < r.wire.failureAt; ++i)
+        r.turn(r.now + 1);
+    CHECK(r.wire.attempts[2] == r.wire.failureAt && r.wire.values[2][1] == 255);
+    r.turn(r.now + 250001);
+    r.finish();
+
+    const auto* record = r.experiment.record();
+    CHECK(record->failure == E::PdoExperimentFailure::SERVICE && record->terminalCount == 10);
+    CHECK(record->configuration.original[1] == 1 && record->configuration.firstEffectStep == 1);
+    CHECK(record->configuration.uncertain && !record->configuration.mapConfirmed &&
+          !record->configuration.acknowledgedMask);
+    CHECK(record->terminals[9].service.outcome == C::SdoOutcome::TIMEOUT &&
+          record->terminals[9].service.effectUncertain);
+    C::PdoMapEvidence map;
+    CHECK(!L::getTpdo1Configuration(record->configuration, record->reservation, record->current,
+                                    r.now, 3, 88, map));
+    CHECK(r.services.unresolved(1) && r.wire.downloads[2] == 2 && !r.wire.attempts[1]);
+    for (unsigned i = 0; i < 4 && !r.experiment.release(); ++i)
+        r.turn(r.now + 1);
+    CHECK(!r.experiment.record() && r.services.unresolved(1));
+    const unsigned sent = r.wire.transmitted;
+    const auto retry = r.transmissionPlan(2, L::Tpdo1TransmissionTypeRaw::RAW_255, 8000);
+    CHECK(r.experiment.beginWithServiceAge(retry, r.now) != E::EvidenceAdmission::ACCEPTED);
+    r.turn(r.now + 1);
+    CHECK(r.wire.transmitted == sent && r.wire.downloads[2] == 2);
+}
 void continuationAfterHigherExperimentIds() {
     Rig r;
     r.startTransmission(2, L::Tpdo1TransmissionTypeRaw::RAW_1, 9000);
@@ -1406,6 +1445,7 @@ int main() {
     timerReadbackFollowsTheBoundary();
     serviceAgeOnlyForAdmission();
     transmissionExperimentAndRestoration();
+    interruptedTransmissionRestorationRequiresReconciliation();
     continuationAfterHigherExperimentIds();
     mapAfterRawInventory();
     rawContinuationAfterAnotherProducer();

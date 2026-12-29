@@ -49,6 +49,7 @@ their outcomes), rx.bin and rx.txt (identical bytes). The directory must not exi
 """
 
 import argparse
+from collections import Counter
 from console_baud import add_baud
 import json
 from pathlib import Path
@@ -1026,6 +1027,7 @@ def _raw_records(records):
                 "abort": "%08x" % v["abort"], "size": v["size"], "data": v["data"], "completed": v["completed"]})
         elif record.kind == "END" and record.raw.startswith("END raw") and current is not None:
             current["end"] = record.number
+            current["end_values"] = record.values
             current = None
     return groups
 
@@ -1035,28 +1037,55 @@ def _value(result):
     return _le(result["data"], 0, size) if result["outcome"] == 0 and 1 <= size <= 4 else None
 
 
-def pdo_maps(groups):
-    """Transmit maps read in the session: {(node, set): [(index, sub, bits), ...]} from PDO_READ."""
-    maps = {}
-    for group in groups:
-        values = group["values"]
-        if not group["admitted"].startswith("PDO_READ") or values.get("dir") != "t":
-            continue
-        by_object = {r["object"]: _value(r) for r in group["results"]}
-        base = 0x1A00 + values["set"]
-        count = by_object.get("%04x:00" % base)
-        if count is None or count > 4:
-            continue
-        entries = []
-        for sub in range(1, count + 1):
-            word = by_object.get("%04x:%02x" % (base, sub))
-            if word is None:
-                entries = None
-                break
-            entries.append((word >> 16, (word >> 8) & 0xFF, word & 0xFF))
-        if entries is not None:
-            maps[(values["node"], values["set"])] = entries
-    return maps
+def tpdo_readback(group):
+    """Return the standard enabled identifier and layout from a complete R reply."""
+    values = group["values"]
+    header = group.get("header", {})
+    end = group.get("end_values", {})
+    if not group["admitted"].startswith("PDO_READ") or values.get("dir") != "t" or \
+            not 1 <= values["node"] <= 127 or not 0 <= values["set"] < 4 or \
+            header.get("node") != values["node"] or header.get("failure") != 0 or \
+            any(record.get("lost") != 0 or record.get("terminals") != 9 for record in (header, end)):
+        return None
+    comm, mapping = 0x1800 + values["set"], 0x1a00 + values["set"]
+    fields = [(comm, 1, 4), (comm, 2, 1), (comm, 3, 2), (comm, 5, 2), (mapping, 0, 1)]
+    fields.extend((mapping, sub, 4) for sub in range(1, 5))
+    results = group["results"]
+    if len(results) != len(fields) or any(
+        r["object"] != "%04x:%02x" % (index, sub) or r["size"] != size or len(r["data"]) < 2 * size or
+        r["outcome"] != 0 or r["dir"] not in (0, None)
+        for r, (index, sub, size) in zip(results, fields)
+    ):
+        return None
+    cob_id, _, _, _, count, *words = map(_value, results)
+    # Bit 30 governs RTR and does not change the standard data identifier.
+    if cob_id & 0xbffff800 or not cob_id & 0x7ff or count > len(words):
+        return None
+    entries = [(word >> 16, (word >> 8) & 0xff, word & 0xff) for word in words[:count]]
+    if any(not index or not bits or bits % 8 for index, _, bits in entries) or \
+            sum(bits for _, _, bits in entries) > 64 or len({e[:2] for e in entries}) != count:
+        return None
+    return (values["node"], values["set"]), ("%03x" % (cob_id & 0x7ff), entries)
+
+
+def map_invalidation(record):
+    """Routes whose map can no longer explain samples after a visible change."""
+    v = record.values
+    if record.kind == "ADMITTED":
+        if record.raw.startswith("PDO_WRITE admitted") or (
+            record.raw.startswith("PDO_READ admitted") and v["dir"] == "t"
+        ):
+            return v["node"], v["set"]
+        if record.raw.startswith("PDO_CONFIG admitted"):
+            return v["node"], 0
+        if record.raw.startswith("NMT admitted") and v["cmd"] in RESET_COMMANDS:
+            return v["node"], None
+    if record.kind == "NMT" and v["cmd"] in RESET_COMMANDS and v["possible"]:
+        return v["target"], None
+    if record.kind == "PDOW_F" and not (v["ext"] or v["rtr"]) and 0x701 <= v["id"] <= 0x77f and \
+            v["dlc"] == 1 and v["data"] == "00":
+        return v["id"] - 0x700, None
+    return None
 
 
 SIGNED = {0x6064, 0x606C, 0x607A, 0x60FF, 0x6062, 0x6063, 0x60F4}
@@ -1064,18 +1093,21 @@ SIGNED = {0x6064, 0x606C, 0x607A, 0x60FF, 0x6062, 0x6063, 0x60F4}
 
 def decode(data, entries):
     """Decode one payload by a read map; None when the bytes do not fill it exactly."""
-    if data == "-":
-        data = ""
+    try:
+        payload = bytes.fromhex("" if data == "-" else data)
+    except ValueError:
+        return None
     out, offset = {}, 0
     for index, sub, bits in entries:
         if bits % 8:
             return None
         size = bits // 8
-        if offset + size > len(data) // 2:
+        if offset + size > len(payload):
             return None
-        out["%04x:%02x" % (index, sub)] = _le(data, offset, size, index in SIGNED)
+        out["%04x:%02x" % (index, sub)] = int.from_bytes(payload[offset:offset + size], "little",
+                                                        signed=index in SIGNED)
         offset += size
-    return out if offset == len(data) // 2 else None
+    return out if offset == len(payload) else None
 
 
 def _stats(times):
@@ -1184,14 +1216,38 @@ def analyze(directory):
         meta = json.loads(session.read_text(encoding="utf-8"))
         report["reason"] = meta.get("reason")
         report["steps"] = [(s.get("step"), s.get("sent"), s.get("outcome")) for s in meta.get("steps", [])]
-    # Watches: contiguous n per watch; a gap is console loss, never a device fact.
+    groups = _raw_records(records)
+    report["pdo_records"] = groups
+    readbacks = {group["end"]: snapshot for group in groups if (snapshot := tpdo_readback(group)) is not None}
+    maps = {}
+    # Use only a preceding snapshot, and withhold the route from the entire watch
+    # if this capture shows a change. The printed frame could have been queued earlier.
     watches, current = [], None
     for record in records:
-        if record.status != "parsed" or record.role != "watch":
+        if record.status != "parsed":
+            continue
+        invalidated = map_invalidation(record)
+        if invalidated is not None:
+            node, slot = invalidated
+            for key in list(maps):
+                if node in (0, key[0]) and (slot is None or key[1] == slot):
+                    del maps[key]
+                    if current is not None:
+                        current["maps"].pop(key, None)
+        if record.number in readbacks:
+            key, snapshot = readbacks[record.number]
+            maps[key] = snapshot
+            if current is not None:
+                for other, (identifier, _) in list(current["maps"].items()):
+                    if identifier == snapshot[0]:
+                        del current["maps"][other]
+        if record.role != "watch":
             continue
         v = record.values
         if record.kind == "PDOW_BEGIN":
-            current = {"begin": v, "frames": {}, "ids": {}, "sums": [], "end": None, "gaps": [], "next": 1}
+            identifiers = Counter(identifier for identifier, _ in maps.values())
+            current = {"begin": v, "frames": {}, "ids": {}, "sums": [], "end": None, "gaps": [], "next": 1,
+                       "maps": {k: m for k, m in maps.items() if identifiers[m[0]] == 1}}
             watches.append(current)
             continue
         if current is None:
@@ -1200,13 +1256,15 @@ def analyze(directory):
             current["gaps"].append((current["next"], v["n"]))
         current["next"] = v["n"] + 1
         if record.kind == "PDOW_F":
-            current["frames"].setdefault("%03x" % v["id"], []).append(v)
+            ident = "%s%s%03x" % ("x" if v["ext"] else "", "r" if v["rtr"] else "", v["id"])
+            current["frames"].setdefault(ident, []).append(v)
         elif record.kind == "PDOW_ID":
-            current["ids"]["%03x" % v["id"]] = v
+            current["ids"]["%s%03x" % ("x" if v["ext"] else "", v["id"])] = v
         elif record.kind == "PDOW_SUM":
             current["sums"].append(v)
         elif record.kind == "PDOW_END":
             current["end"] = v
+            current = None
     nmts = []
     for record in records:
         if record.status == "parsed" and record.kind == "NMT":
@@ -1217,10 +1275,7 @@ def analyze(directory):
                          "admitted": v.get("admitted")})
     report["captures"] = captures(records)
     report["commissioning"] = commissioning(records)
-    groups = _raw_records(records)
-    maps = pdo_maps(groups)
-    report["pdo_records"] = groups
-    report["maps"] = {"%d/%d" % key: ["%04x:%02x/%d" % e for e in entries] for key, entries in maps.items()}
+    report["maps"] = {"%d/%d" % key: ["%04x:%02x/%d" % e for e in entries] for key, (_, entries) in maps.items()}
     report["nmt"] = nmts
     report["nmt_resets"] = nmt_resets(nmts, watches)
     report["watches"] = []
@@ -1235,18 +1290,23 @@ def analyze(directory):
             # (PDOW_ID) but absent here, so these gaps, and the first and last frames around an NMT
             # request below, hold only while the watch's unprinted count stays 0.
             entry = {"printed": len(frames), "printed_stats": _stats(timed), "device": watch["ids"].get(ident)}
-            node = int(ident, 16) & 0x7F
-            kind = int(ident, 16) & 0x780
-            if kind in (0x180, 0x280, 0x380, 0x480):
-                entries = maps.get((node, (kind - 0x180) >> 8))
-                if entries:
-                    decoded = [decode(f["data"], entries) for f in frames]
-                    entry["decoded_first"] = decoded[0]
-                    entry["decoded_last"] = decoded[-1]
-                    entry["decode_failures"] = sum(1 for d in decoded if d is None)
+            standard_data = not (frames[0]["ext"] or frames[0]["rtr"])
+            node = frames[0]["id"] & 0x7f if standard_data else None
+            kind = frames[0]["id"] & 0x780 if standard_data else None
+            matches = [(key[0], entries) for key, (identifier, entries) in watch["maps"].items()
+                       if identifier == ident]
+            if len(matches) == 1:
+                node, entries = matches[0]
+                decoded = [decode(f["data"], entries) if len(f["data"]) == 2 * f["dlc"] or not f["dlc"] else None
+                           for f in frames]
+                entry["decoded_first"] = decoded[0]
+                entry["decoded_last"] = decoded[-1]
+                entry["decode_failures"] = sum(1 for d in decoded if d is None)
             if kind == 0x700:
                 states = []
                 for f in frames:
+                    if f["dlc"] != 1:
+                        continue
                     state = f["data"][:2]
                     if not states or states[-1][1] != state:
                         states.append((f["hi"], state))

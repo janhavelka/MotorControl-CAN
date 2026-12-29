@@ -1311,15 +1311,65 @@ class AnalyzeTest(unittest.TestCase):
         (directory / "rx.bin").write_bytes(("\n".join(lines) + "\n").encode("ascii"))
         return pdo.analyze(directory)
 
-    def test_stream_decode_and_nmt_timing(self):
-        map_read = ["PDO_READ admitted node=1 dir=t set=1; nine uploads, no write",
+    def map_read(self, cob_id=0x281, words=(0x60640020, 0x606c0020)):
+        return ["PDO_READ admitted node=1 dir=t set=1; nine uploads, no write",
                     "RAW id=9 node=1 failure=0 lost=0 terminals=9 traffic=0 tail=0 tailLost=0 gap=10",
-                    result(1, "1801:01", 4, "81020000"), result(2, "1801:02", 1, "ff000000"),
+                    result(1, "1801:01", 4, cob_id.to_bytes(4, "little").hex()),
+                    result(2, "1801:02", 1, "ff000000"),
                     result(3, "1801:03", 2, "00000000"), result(4, "1801:05", 2, "64000000"),
-                    result(5, "1a01:00", 1, "02000000"), result(6, "1a01:01", 4, "20006460"),
-                    result(7, "1a01:02", 4, "20006c60"), result(8, "1a01:03", 4, "00000000"),
+                    result(5, "1a01:00", 1, "02000000"),
+                    result(6, "1a01:01", 4, words[0].to_bytes(4, "little").hex()),
+                    result(7, "1a01:02", 4, words[1].to_bytes(4, "little").hex()),
+                    result(8, "1a01:03", 4, "00000000"),
                     result(9, "1a01:04", 4, "00000000"),
                     "END raw terminals=9 traffic=0 tail=0 tailLost=0 lost=0; r=release"]
+
+    def test_decode_uses_preceding_readback_and_actual_standard_identifier(self):
+        begin = "PDOW_BEGIN n=0 t=3000 seconds=5 ring=32 ids=16"
+        frame = "PDOW_F n=%d t=3100 id=%x ext=%d rtr=%d dlc=8 data=%s timed=1 exact=0 lo=3090 hi=3099 gap=0"
+        data = "05000000feffffff"
+        custom = frame % (1, 0x293, 0, 0, data)
+        end = "PDOW_END n=%d t=3200 reason=duration frames=%d printed=%d unprinted=0 tapDropped=0 untimed=0 sdo=0 idOverflow=0"
+        watch = [begin, custom, end % (2, 1, 1)]
+        old = self.map_read(0x293)
+        new = self.map_read(0x293, (0x606c0020, 0x60640020))
+        second = [begin, custom, frame % (2, 0x281, 0, 0, data),
+                  frame % (3, 0x293, 1, 0, data), frame % (4, 0x293, 0, 1, "-"), end % (5, 4, 4)]
+        report = self.capture(watch + old + watch + new + second)
+        missing, before, after = [item["ids"] for item in report["watches"]]
+        self.assertNotIn("decoded_first", missing["293"])
+        self.assertEqual(before["293"]["decoded_first"], {"6064:00": 5, "606c:00": -2})
+        self.assertEqual(after["293"]["decoded_first"], {"6064:00": -2, "606c:00": 5})
+        self.assertNotIn("decoded_first", after["281"])
+        self.assertEqual(after["x293"]["printed"], 1)
+        self.assertEqual(after["r293"]["printed"], 1)
+        for invalid in (old[:-1], old[:4] + old[5:], old[:1] + [old[1].replace("failure=0", "failure=4")] + old[2:],
+                        old[:8] + [old[8].replace("size=4", "size=2")] + old[9:], self.map_read(0x80000293)):
+            with self.subTest(readback=invalid):
+                self.assertNotIn("decoded_first", self.capture(invalid + watch)["watches"][0]["ids"]["293"])
+        # A visible reset/boot or a started edit removes the affected map even
+        # if the change is followed by a byte-identical frame or no terminal.
+        for change in ("NMT admitted node=1 cmd=130; addressed",
+                       "PDO_WRITE admitted node=1 set=1 sub=2 baseline=255 value=1; edit",
+                       "PDOW_F n=2 t=3101 id=701 ext=0 rtr=0 dlc=1 data=00 timed=1 exact=0 lo=3100 hi=3100 gap=0"):
+            with self.subTest(change=change):
+                report = self.capture(old + [begin, custom, change, end % (3, 2, 2)] + watch)
+                for item in report["watches"]:
+                    self.assertNotIn("decoded_first", item["ids"]["293"])
+        slot_one = [line.replace("set=1", "set=0").replace("1801:", "1800:").replace("1a01:", "1a00:")
+                    for line in self.map_read(0x294)]
+        edit = "PDO_CONFIG admitted node=1 raw=100; edit"
+        other = frame % (2, 0x294, 0, 0, data)
+        ids = self.capture(old + slot_one + [begin, custom, edit, other, end % (3, 2, 2)])["watches"][0]["ids"]
+        self.assertIn("decoded_first", ids["293"])
+        self.assertNotIn("decoded_first", ids["294"])
+        colliding = slot_one.copy()
+        colliding[2] = result(1, "1800:01", 4, "93020000")
+        ids = self.capture(old + colliding + [begin, custom, edit, end % (2, 1, 1)])["watches"][0]["ids"]
+        self.assertNotIn("decoded_first", ids["293"])
+
+    def test_stream_decode_and_nmt_timing(self):
+        map_read = self.map_read()
         frames = []
         n = 1
         times = [10000, 110000, 210050, 309990]
