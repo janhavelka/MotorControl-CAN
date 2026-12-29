@@ -2621,13 +2621,13 @@ conflicts visible. The current checked callers and remaining limits are below.
 | Case and allocation | Current caller and checks | Effect and refusal boundaries |
 | --- | --- | --- |
 | [P1 · 6 EDS / 6 manual](P7_effects.md#p1--enable-mode-and-stops) | [ProbeMotion](../../examples/common/ProbeMotion.cpp), `enable_action`, `release_action`, `stop_action`, `mode_select`, `drive_state`, `probe_motion_actions`, `motion_console`, signed `haltOptionRead` in `driver_settings` and `driver_settings_preview`. | Mode, freshness and binding failures refuse; current already-enabled and already-released answers send no action word. A fresh product match gates new enable and a firmware difference remains explicit. Stop arbitration preserves the interrupted result separately. Q20 permits the checked I16 one-use upload only under its existing grant. Preserve S57 displacement, S58 running indication at zero reported speed and the word-seven cancellation fence. |
-| [P2 · 9 EDS / 9 manual](P7_effects.md#p2--position-velocity-and-scale) | [Installed caller](../../test/installed_consumer/main.cpp), `record_checks`, `probe_records`, `record_console`, `lichuan_axis_profile` and the move, velocity and replacement suites. | `checkForwardVelocityTrial` checks the same intent, loop and scale passed to the session. The exact +30 rpm case requires the 2 s enable window, 300 ms spacing, 4 s run spacing, 4.5 s stop spacing and a stop cap of seven service budgets. Tests reject a changed field and stale evidence before TX. Signed position and conversions have host coverage. The forward record remains closed, 2200 remains unchanged and reverse approval, zero ramps and wider rates stay open. |
+| [P2 · 9 EDS / 9 manual](P7_effects.md#p2--position-velocity-and-scale) | [Installed record consumer](../../test/installed_consumer/CMakeLists.txt) builds [record_checks](../../test/record_checks_test.cpp). Also checked `probe_records`, `record_console`, `lichuan_axis_profile` and the move, velocity and replacement suites. | `checkForwardVelocityTrial` checks the request, loop and scale before preparation. The exact +30 rpm case requires the 2 s enable window, 300 ms spacing, 4 s run spacing and 4.5 s stop spacing. The age limit must cover at least seven service budgets for one observation. The overall stop deadline must allow the command and two observations. Tests reject a changed field and stale evidence before TX. Signed position and conversions have host coverage. The forward record remains closed, 2200 remains unchanged and reverse approval, zero ramps and wider rates stay open. |
 | [P3 · 6 EDS / 5 manual](P7_effects.md#p3--address-heartbeat-and-retention) | [ProbeCommissioning](../../examples/common/ProbeCommissioning.cpp), [shared console](../../examples/common/ProbeConsole.cpp), `node_setting`, `probe_commissioning_app`, `configuration_restore`, `persistence`, `raw_evidence` and `heartbeat_communication`. | The typed confirmation uses two exact read-only slots and preserves the original write outcome through permitted retirement and rebind. A late reply and another responder cannot establish identity or activation. The 50 kbit/s request refuses before reopen. Save and restore need their own attempt, and their ACK never attests retention. Abort, loss, boot, cap and backup refusals stay explicit. `1017` only admits fresh 0 to 1000 ms, without a verified reverse transition. |
 | [P5 · 10 EDS / 5 manual](P7_effects.md#p5--faults-and-coordinate-changes) | [Fault actions](../../src/profiles/lichuan_c/Actions.cpp), `alarm_clear`, `counter_clear`, `reference_action`, `release_action`, `network_events`, `nmt_services`, `sdo_reconciliation`, `can_bus_recovery`, `supervisor_recovery` and the action-word reads in `driver_settings`. | Both clear methods and all counter steps retain abort and lost-reply evidence without replay. The `2302=1` possible-TX notice invalidates coordinates, reference and limits once; cancellation before it preserves them. Separate release loss retains uncertainty. The stage 03 `bench_console` and installed paired-consumer cases reproved S62: the old snapshot and failed refresh cannot arm motion, peer evidence remains usable and a new authorized acquisition is required. |
 
-The one additional gap was S27's campaign record. The saved attempts were
+The first gap was S27's campaign record. The saved attempts were
 counted by address, so the count could follow the wrong entity after a
-route change. `s2_bench.py` now accepts an explicit `--persistence-specimen`
+route change. `s2_bench.py` now requires an explicit `--persistence-specimen`
 fixture label for save and restore, appends it in the existing synced send
 record and applies the same cap across addresses when caps are enabled.
 The fake sees the entry before handoff, loses the reply, then verifies a
@@ -2674,13 +2674,13 @@ unconfirmed writes uncertain and sends no implicit recovery write.
 | `P2-velocity` | `record_checks`, `probe_records`, 019, 022, 024 and 025 | Keep the record closed until loop, scale, start and stop evidence match the request. Require independent travel and speed bounds and verify the actual stop. Refuse stale and inadequate schedules before TX. |
 | `P2-change` | `move_replacement`, `velocity_change`, 122/126 and 714/717 | Observe one replacement and measure the trajectory after each ramp change. Preserve lost-write uncertainty and original stop. Verify restored ramps independently. |
 | `P3-route` | `node_setting`, `probe_commissioning_app`, 373–393 and 443–459 | One isolated released specimen, DIP record, spare route and proven return path. Check CAN identifiers and fresh identity separately. 125/250 kbit/s remain unmeasured, 50 refuses, and the original rate and address must be read back. |
-| `P3-retention` | `persistence`, `configuration_restore`, S27 ledger, 115/217/234 and 246/303/304 | Retain backup, budget and two distinguishable reversible values for any approved comparison. Witness restart and read before reapplying. Verify restoration, mode, release, standstill and faults. An uncertain save stays consumed. |
+| `P3-retention` | `persistence`, `configuration_restore`, `s2_bench_contract`, S27 ledger, 115/217/234, 246/303/304 and 489 | Bind the specimen and remaining approved budget. Retain the checked backup. Inhibit on damaged evidence or loss and count the attempt. For an approved comparison use distinguishable reversible values, witness restart and read before reapplying. Verify restoration, mode, release, standstill and faults. Do not repeat 489. |
 | `P3-heartbeat` | `heartbeat_communication`, 244/247 and 870/934 | Use only the admitted transition, measure cadence with an independent tap and prove a reviewed return before any other transition. Restart does not restore zero. |
 | `P5-fault` | `alarm_clear`, `driver_settings`, 5323/5324 and 5352/5353 | Natural scoped incident only. Record LED, EMCY, faults and stationary shaft before clear. Verify clear and release separately. Unknown and restart-only faults remain refused. |
 | `P5-counter` | `counter_clear`, `reference_action`, 067 and 070 | Capture independent stationary shaft and before/after coordinate evidence. Retire reference and dependent limits even if zero is observed. No re-enable by inference. |
 | `P5-loss` | `can_bus_recovery`, `sdo_reconciliation`, stage 03 refresh tests and 330–348 / 829–835 | Retain peer service, old results and uncertainty. Require independent bus order and identity on reconnect. Acquire fresh limits for the current route before considering a new request. An unresolved route stays inhibited. |
 
-### Local verification
+### Initial step 27 verification
 
 Evidence is under `.build/ac27`. `cmake --build .build/p8b-native --parallel 8`
 rebuilt the Release MinGW tree. All 41 named exits and 12 supporting native
@@ -2713,6 +2713,104 @@ that only the changelog and commissioning prose changed since the consumer
 run. All 19 retained step 12 consumer and image input hashes still match
 (`verification-inputs.log`). The standard Ninja gate remains open. The next eligible action is the
 [step 12 package rerun](P8.md#12) in a working Ninja shell, before step 28.
+
+### Independent step 27 review at 29193dfd
+
+Reviewed `2abdeb0e..29193dfd` on 29 December, including the first pass
+at `d0c3b8e2`. There were no later commits or visible local edits at intake.
+Git still could not enumerate the pre-existing candidate directory above.
+Solo review used the available model without overrides. AgentCore owns
+commits, synchronization and queue advancement. No live access or new
+physical result. Remote CI is deferred and unverified. Keep all exact-commit
+merge and release gates.
+
+The [P1 handoff](P1.md#26-december-host-acceptance) and steps [01](#01),
+[03](#03) and [04](#04) still apply. Rechecked the named host paths,
+including the busy stop, retained interruption, two-slot confirmation,
+clear prefixes, stale refresh and continued peer service. The original
+EN86, ZH86 and V1.1 EDS hashes and cited conflicts still match. No new
+device constant, grant or range. MotorControl-RS `ea893bb` and FieldCore-node
+`6d43b90b` had unrelated edits. The communication and persistence functions
+above and their `examples/probe_cli` callers still require exact confirmation
+candidates and a separate restart witness for retention. FieldCore's
+`applyRuntimeConfig` and `takeMotorResult` still reject retries and hold
+the result for collection. Kept those boundaries without changing siblings.
+
+- **S19 and S22.** The installed caller is `record_consumer`. At the fixed
+  20 s deadline, a 12 s run leaves 8 s. The command, two seven-field cycles
+  and 4.5 s spacing fit by 20 µs at 116666 µs response timeout and overrun
+  by 10 µs at 116667 µs. The second preparation refused without changing
+  the context. The console refused exact cutoff equality without TX, then
+  accepted one additional microsecond and sent one quick stop. These are
+  synthetic boundaries. The [019 and 025 decisions](P2.md#separate-8-december-decisions)
+  and 022 uncertainty stand.
+- **S27.** The first pass allowed omission of the specimen after a node
+  change. The checkpoint closes that path for both commands, with caps on
+  and off. The fake board proves refusal before opening and no ledger
+  change. Loss after handoff leaves one charge. The label cannot establish
+  physical identity or recover historical unlabelled counts.
+- **Persistence replay.** Changing the command bytes in copies of 115
+  and 489 left the old verdict complete. Repeating `2200` instead of
+  `2201` in 489 also passed. A missing raw value or wrong node left the
+  metadata marked complete, and a damaged count raised `ValueError`.
+  [Replay](../../scripts/s2_evidence.py) now checks the selected node's
+  command and terminal against the summary. A prepared restore needs
+  the guard and all five groups in order, with each printed value matching
+  its pre-write upload. The [runner](../../scripts/s2_bench.py) reuses the
+  decoder. The fake keeps raw evidence and one charge on failure. No new
+  firmware storage, retry or dependency. The
+  [field comparison](P3.md#field-comparison) and [restoration checks](P3.md#final-evidence-and-external-gates)
+  stand. A complete print gives no assurance of full factory coverage.
+
+### Step 27 review checks
+
+Evidence in `.build/ac27/audit` uses console Python 3.12.10. Fixture
+directories inherited the workspace ACL using the existing local
+`.build/ac13/review/python-local` helper and a dedicated temporary root.
+The default private temporary directory denied its own write probe.
+
+- `cmake --build .build/p8b-native --parallel 8` and registration via
+  `ctest --test-dir .build/p8b-native --show-only=json-v1` and
+  `python scripts/check_repository.py --ctest-json .build/ac27/audit/registration.json --build-dir .build/p8b-native`
+  passed. For both selections use `ctest --test-dir .build/p8b-native -R PATTERN -N`
+  then replace `-N` with `--no-tests=error --output-on-failure`. The anchored
+  name lists are in `native-final-inventory.log` and `integrated-inventory.log`.
+  All 71 native cases passed, including all 41 distinct names extracted
+  from the four exits. The supplemental selection initially omitted
+  `position_change_transcript`, leaving no input file for `s2_changes_transcript`.
+  The pair passed together. All 24 supplemental cases passed, including
+  108 runner and 176 evidence tests. See `integrated-ctest.log` for the
+  combined run and `restore-red.log` for the original backup failures.
+- `documentation_contract`, `python scripts/check_promptset.py` and
+  `git diff --check` passed. `python scripts/check_promptset_test.py` passed
+  all 62 fixtures in 254 s with other checks running at startup.
+  `ctest --test-dir .build/p8b-native -R '^planning_validator_contract$' --no-tests=error --output-on-failure`
+  passed separately in 228.12 s under its unchanged 240 s timeout
+  (`planning-ctest.log`).
+- `python scripts/generate_lichuan_objects.py --check`,
+  `python scripts/check_lichuan_ledger.py` and
+  `python scripts/check_lichuan_operations.py` passed with 202 entries,
+  53 manual items and 282 overloads. `doxygen Doxyfile` and
+  `scripts.verify.check_documentation` passed with the same inventory as
+  above. `python scripts/hil.py --plan` matched all 12 drive groups.
+- `recheck.log`, `retained.log` and `verification.log` cover source hashes,
+  the 34 ladder requests and 21 follow-ups, the two separate velocity
+  records, 190 communication entries, 44 readiness reads, five original
+  saves, one restore and three refusals. The earlier review probe used
+  the archive name as the member directory. Checking the nested member
+  paths against the packed manifest resolved that lookup failure.
+- The standard package run in `.build/ac27/review/package-ninja` timed
+  out in command 05. Ninja 1.12.1 and 1.13.1 each stalled on a single
+  echo rule. Automatic approval rejected the retry outside the sandbox
+  before launch. With `STAGE12_MAKE=1`, `python -B .build/p8b-native/run_console.py test/package_test.py --compiler g++ --work-dir .build/ac27/audit/package-make`
+  passed all 60 commands including nine expected failures. Caches confirm
+  MinGW Makefiles. The updated record test passed from source, relocated
+  and without catalogue. All 14 installed examples and the two-axis TWAI
+  consumer passed. The 19 prior step 12 inputs match. Re-exported the 99
+  core files with `python scripts/export_package.py .build/ac27/audit/final-core.zip`
+  and checked bytes and links. Only the changelog and commissioning prose
+  differed from the consumer run. Keep the standard Ninja check under the
+  [partial step 12](P8.md#12) before 28. No physical case advanced.
 
 ## Bench grants
 

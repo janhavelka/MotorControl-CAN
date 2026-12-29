@@ -11,6 +11,7 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import s2_bench as bench  # noqa: E402
@@ -3749,6 +3750,26 @@ class BenchTest(unittest.TestCase):
                           ("TRIAL_COMPARE", "parsed"), ("COMPARE_FIELD", "parsed"), ("COMPARE_REAPPLY", "parsed")])
         self.assertEqual((lines[2].values["printed"], lines[4].values["now"]), (1, 0xFA))
 
+    def test_persistence_replay_requires_the_requested_command_and_terminal(self):
+        with ZipFile(evidence.ROOT / "docs/bench/20261210-attended/runs.zip") as archive:
+            for name, word, other in (("115-n1-save1", "02", "01"), ("489-b14-n1-f", "01", "02")):
+                data = archive.read(name + "/rx.bin")
+                meta = json.loads(archive.read(name + "/request.json"))
+                self.assertEqual(evidence.replay_bytes(data, meta).verdict, "complete")
+                for before, after, code in (
+                        ("data=2b002300" + word, "data=2b002300" + other, "persistence_command"),
+                        ("prepared=1", "prepared=0", "persistence_terminal"),
+                        ("written=1 wire=0", "written=1 wire=3", "persistence_terminal"),
+                        ("attempts=1", "attempts=2", "persistence_attempt"),
+                        ("object=2201:00 dir=0", "object=2201:00", "wrong_direction")):
+                    if "2201" in before and meta["command"] != "restore":
+                        continue
+                    with self.subTest(run=name, change=after):
+                        changed = data.replace(before.encode(), after.encode(), 1)
+                        report = evidence.replay_bytes(changed, meta)
+                        self.assertEqual(report.verdict, "inconsistent")
+                        self.assertIn(code, {e["code"] for e in report.errors})
+
     def test_restore_replay_accepts_printed_backup_values(self):
         # Bench 2026-12-11 (.build/c1210 run 489): a passing Tf printed its backup values before the 2300
         # download, and the replay called the capture inconsistent (wrong_response on each line). They belong to
@@ -3756,13 +3777,14 @@ class BenchTest(unittest.TestCase):
         values = ("TRIAL_BACKUP_VALUES trial=41 node=1 record=41 fields=2 groups=0003\n"
                   "BACKUP_FIELD trial=41 n=0 object=2200:00 raw=00000000 write=0\n"
                   "BACKUP_FIELD trial=41 n=1 object=6083:00 raw=00000064 write=1\n")
-        summaries = ("TRIAL_RESTORE prepared=1 state=2 outcome=1 exec=1 attempts=1 guardsOff=0f uncertain=0 "
-                     "written=1 wire=0 ack=1 abort=00000000 cfg0=3 cfg1=4 followed=1 r2300a=0 r2300b=0\n"
-                     "TRIAL_BACKUP record=41 fields=2 groups=0003 unknownGroups=0000 unknown=00 complete=1 "
+        # A partial print can be recorded before preparation. It cannot satisfy the restore guard.
+        summaries = ("TRIAL_RESTORE prepared=0 state=0 outcome=0 exec=0 attempts=0 guardsOff=0f uncertain=0 "
+                     "written=0 wire=255 ack=0 abort=00000000 cfg0=3 cfg1=3 followed=0 r2300a=0 r2300b=-1\n"
+                     "TRIAL_BACKUP record=41 fields=2 groups=0003 unknownGroups=7f70 unknown=07 complete=0 "
                      "printed=1 printedUs=15\n")
 
         def capture(route="restore", printed=values, summary=summaries):
-            body = record(route, 1, 41).replace("TRIAL id=", printed + "TRIAL id=", 1)
+            body = record(route, 1, 41, failure=7, why="backup-print").replace("TRIAL id=", printed + "TRIAL id=", 1)
             return body.replace("summaries=2", "summaries=4").replace("TRIAL_RES ", summary + "TRIAL_RES ").encode()
 
         def replay(body, command="restore", letter="f"):
@@ -3771,7 +3793,7 @@ class BenchTest(unittest.TestCase):
             return evidence.replay_bytes(body, meta)
 
         report = replay(capture())
-        self.assertEqual((report.verdict, report.errors), ("complete", []))
+        self.assertEqual((report.verdict, report.errors), ("failed-evidence", []))
         damaged = {
             "backup_values_count": capture(printed=values.replace("n=1 ", "n=2 ")),
             "backup_values_trial": capture(printed=values.replace("BACKUP_FIELD trial=41 n=1", "BACKUP_FIELD trial=40 n=1")),
@@ -3788,7 +3810,10 @@ class BenchTest(unittest.TestCase):
         self.assertIn("backup_values_count", {e["code"] for e in replay(dropped).errors})
         # Not printed: TRIAL_BACKUP printed=0 and no values is consistent; values beside printed=0 are not.
         unprinted = summaries.replace("printed=1 printedUs=15", "printed=0")
-        self.assertEqual(replay(capture(printed="", summary=unprinted)).verdict, "complete")
+        self.assertEqual(replay(capture(printed="", summary=unprinted)).verdict, "failed-evidence")
+        for printed, summary in (("", unprinted), (values, summaries)):
+            report = replay(capture(printed=printed, summary=summary.replace("prepared=0", "prepared=1")))
+            self.assertEqual(report.verdict, "inconsistent")
         self.assertIn("backup_values_differ", {e["code"] for e in replay(capture(summary=unprinted)).errors})
         # Another route never prints them.
         save = capture(route="save", summary="")
@@ -3894,42 +3919,43 @@ class BenchTest(unittest.TestCase):
         self.assertFalse(self.output.exists())
 
     def test_restore_without_printed_backup_is_not_recorded(self):
-        # F-M6: a Tf whose restore was prepared counts as recorded only with its backup values printed whole
-        # before the record; without them the runner keeps everything and exits 1.
-        def answer(printed):
-            values = ["TRIAL_BACKUP_VALUES trial=41 node=1 record=41 fields=2 groups=0001\n",
-                      "BACKUP_FIELD trial=41 n=0 object=2200:00 raw=00000001 write=0\n",
-                      "BACKUP_FIELD trial=41 n=1 object=2201:00 raw=00002710 write=3\n"]
-            return "".join(values[:printed]) + record("restore", 1, 41).replace(
-                "TRIAL_PLAN route=restore node=1 trial=41 attended=1\n",
-                "TRIAL_PLAN route=restore node=1 trial=41 attended=1\n"
-                "TRIAL_RESTORE prepared=1 state=2 outcome=0 exec=1 attempts=1 guardsOff=0f uncertain=0 written=1 "
-                "wire=0 ack=1 abort=00000000 cfg0=1 cfg1=2 followed=1 r2300a=0 r2300b=0\n").replace(
-                "summaries=2", "summaries=3")
-        whole = 3
-        argv = BASE + ["--command", "restore", "--node", "1", "--trial", "41", "--persistent", "--backup-guard",
-                       "--persistence-specimen", "fixture-a", "--campaign", str(self.ledger),
-                       "--output", str(self.output)]
-        statuses = []
-        for printed in (whole, whole - 1, 0):
-            self.clear_output()
-            self.ledger.write_bytes(b"")
-            board = Board()
-            board.answer = answer(printed)
-            err = io.StringIO()
-            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
-                statuses.append(bench.main(argv, Backend(board), Clock(), Operator("ATTENDED 41")))
-            self.assertEqual(bench.Campaign(self.ledger, False).load().specimen_attempts("fixture-a"), 1)
-            meta = self.meta()
-            if printed == whole:
-                self.assertTrue(meta["backup"]["complete"], err.getvalue())
-                self.assertEqual(meta["backup"]["values"][1], {"object": "2201:00", "raw": "00002710", "write": "3"})
-                self.assertNotIn("backup_unrecorded", meta)
-                self.assertNotIn("BACKUP UNRECORDED", err.getvalue())
-            else:
-                self.assertIn("BACKUP UNRECORDED: trial 41 prepared the factory restore", err.getvalue())
-                self.assertIn("backup_unrecorded", meta)
-        self.assertEqual(statuses[1:], [1, 1])
+        # Run 489 includes the actual 20 uploads, print and restore. Mutate only copies in memory.
+        with ZipFile(evidence.ROOT / "docs/bench/20261210-attended/runs.zip") as archive:
+            text = archive.read("489-b14-n1-f/rx.bin").decode("ascii")
+        answer = text[text.index("TRIAL admitted "):]
+        start, end = answer.index("TRIAL_BACKUP_VALUES "), answer.index("TRIAL id=")
+        printed = answer[start:end]
+        last = printed[printed.rindex("BACKUP_FIELD "):]
+        argv = ["--command", "restore", "--node", "1", "--trial", "691", "--persistent", "--backup-guard",
+                "--persistence-specimen", "fixture-a", "--attended"]
+        for old, new in (("", ""), (printed, ""), (last, ""), (last, last * 2),
+                         ("node=1 record=691", "node=2 record=691"), ("record=691", "record=690"),
+                         ("fields=20", "fields=xx"), ("raw=000003e8", ""), ("raw=000003e8", "raw=3e8"),
+                         ("raw=000003e8", "raw=000003e9"), ("object=2201:00", "object=2200:00"),
+                         ("write=3", "write=9"), ("guardsOff=0f", "guardsOff=1f"),
+                         ("data=2b0023000100", "data=2b0023000200")):
+            with self.subTest(change=new, removed=old[:22]):
+                self.clear_output()
+                self.ledger.write_bytes(b"")
+                board = Board()
+                board.answer = answer.replace(old, new, 1)
+                self.assertEqual(board.answer == answer, not old)
+                status, _, error = self.run_main(argv, Backend(board))
+                self.assertEqual(sum(line.startswith(b"Tf") for line in board.writes), 1)
+                self.assertEqual(bench.Campaign(self.ledger, False).load().specimen_attempts("fixture-a"), 1)
+                meta = self.meta()
+                replay = evidence.replay_bytes((self.output / "rx.bin").read_bytes(), meta)
+                if not old:
+                    self.assertEqual((status, replay.verdict), (0, "complete"), error)
+                    self.assertTrue(meta["backup"]["complete"])
+                    self.assertEqual(meta["backup"]["values"][1], {"object": "2201:00", "raw": "000003e8", "write": "3"})
+                    self.assertNotIn("backup_unrecorded", meta)
+                    self.assertNotIn("BACKUP UNRECORDED", error)
+                else:
+                    self.assertEqual((status, replay.verdict), (1, "inconsistent"))
+                    self.assertFalse(meta["backup"] and meta["backup"]["complete"])
+                    self.assertIn("BACKUP UNRECORDED: trial 691 prepared the factory restore", error)
+                    self.assertIn("backup_unrecorded", meta)
         self.assertIsNone(bench.restore_unrecorded("save", [1, 41, 1], b"TRIAL_RESTORE prepared=1 \n", None))
         self.assertIsNone(bench.restore_unrecorded("restore", [1, 41, 1], b"TRIAL_RESTORE prepared=0 \n", None))
 

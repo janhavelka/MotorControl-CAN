@@ -1842,26 +1842,17 @@ def route_refusal(values, node, baud):
     return "trial_record_held" if node in occupied else None
 
 
-def backup_values(trial, data):
-    """The Tf backup's typed values as the firmware printed them before the restore's download (fix round f2,
-    F-M6): the TRIAL_BACKUP_VALUES header of this trial and its BACKUP_FIELD lines, before the record's TRIAL
-    header. None without the header; complete only when every announced field arrived once, in order."""
-    header, values = None, []
-    for line in bytes(data).decode("utf8", errors="replace").splitlines():
-        if line.startswith("TRIAL id="):
-            break
-        words = pong_values(line)
-        if words.get("trial") != str(trial):
-            continue
-        if line.startswith("TRIAL_BACKUP_VALUES "):
-            header, values = words, []
-        elif line.startswith("BACKUP_FIELD ") and header is not None and words.get("n") == str(len(values)):
-            values.append({"object": words.get("object"), "raw": words.get("raw"), "write": words.get("write")})
+def backup_values(report):
+    """Keep the original capture schema. Only the replay decoder decides whether the print is intact."""
+    header = next((r.values for r in report.records if r.kind == "TRIAL_BACKUP_VALUES" and r.status == "parsed"), None)
     if header is None:
         return None
-    count = int(header.get("fields", "0"))
-    return {"record": header.get("record"), "node": header.get("node"), "fields": count,
-            "groups": header.get("groups"), "values": values, "complete": count > 0 and len(values) == count}
+    values = [{"object": "%04x:%02x" % tuple(r.values["object"]), "raw": "%08x" % r.values["raw"],
+               "write": str(r.values["write"])}
+              for r in report.records if r.kind == "BACKUP_FIELD" and r.status == "parsed"]
+    return {"record": str(header["record"]), "node": str(header["node"]), "fields": header["fields"],
+            "groups": "%04x" % header["groups"], "values": values,
+            "complete": bool(values) and report.ended and not report.errors}
 
 
 def restore_unrecorded(command, fields, data, backup):
@@ -1869,13 +1860,13 @@ def restore_unrecorded(command, fields, data, backup):
     must have arrived whole before the record (fix round f2, F-M6)."""
     if command != "restore":
         return None
-    header = "TRIAL_RESTORE prepared=1 "
-    if not any(line.startswith(header) for line in bytes(data).decode("utf8", errors="replace").splitlines()):
+    if not any(line.startswith("TRIAL_RESTORE ") and pong_values(line).get("prepared") == "1"
+               for line in bytes(data).decode("utf8", errors="replace").splitlines()):
         return None
     if backup is None:
-        return "trial %d prepared the factory restore, and no backup values were printed before it" % fields[1]
+        return "trial %d prepared the factory restore without a readable backup header" % fields[1]
     if not backup["complete"]:
-        return ("trial %d prepared the factory restore with %d of %d backup values printed"
+        return ("trial %d prepared the factory restore without a verified backup (%d of %d fields decoded)"
                 % (fields[1], len(backup["values"]), backup["fields"]))
     return None
 
@@ -2750,7 +2741,8 @@ def capture_request(args, argv, fields, backend, clock, ask, usb, operator, camp
                 # Before the attendant's questions after the route: the cutoff may be needed now.
                 body = data[meta["prefix_bytes"]:]
                 if args.command == "restore":
-                    meta["backup"] = backup_values(fields[1], body)
+                    import s2_evidence
+                    meta["backup"] = backup_values(s2_evidence.replay_bytes(body, meta))
                     unrecorded = restore_unrecorded(args.command, fields, body, meta["backup"])
                     if unrecorded:
                         meta["backup_unrecorded"] = unrecorded

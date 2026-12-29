@@ -1302,7 +1302,9 @@ and velocity changes name the original operation ID; see the
   Keep the same case-sensitive fixture label for a physical drive across node changes. The runner records the
   label before passing the command to the image.
   With the caps enabled, an attempt consumes both the address and specimen budget even if the reply is lost.
-  The label is a caller assertion. See the [commissioning guide](../../docs/commissioning.md#prompt-61-counted-saves-the-backup-record-and-the-bench-routes).
+  The label is a caller assertion. The runner checks each prepared restore's printed fields against the
+  typed uploads. A damaged capture leaves the attempt charged. Keep it for review and do not repeat the write.
+  See the [commissioning guide](../../docs/commissioning.md#prompt-61-counted-saves-the-backup-record-and-the-bench-routes).
 - **Stop.** Before a `stop` reaches the console its prerequisites are named again: the arming line's stop budgets from
   this request (deadline, best-effort deadline, interval, as `BenchRoute::startStop` sets them) and the latest complete
   state: the session's last move or velocity cycle, else the arming's read while it stands, else the session's empty

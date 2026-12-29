@@ -1657,17 +1657,90 @@ def _check_epochs(report, records):
         report.error("node_epoch_changed", max(nodes.values()), str(sorted(nodes)))
 
 
-def _check_backup_values(report, records):
+# ConfigurationRestore.cpp groupFields and BenchRoute::formatBackupLine. Values are
+# (upload bytes, BackupWrite class). NONE is also possible for unsupported values.
+_RESTORE_FIELDS = {
+    (0x2200, 0): (2, 0), (0x2201, 0): (2, 3), (0x2202, 0): (2, 2),
+    (0x607D, 0): (2, 0), (0x607D, 1): (4, 0), (0x607D, 2): (4, 0),
+    (0x2400, 0): (2, 0), **{(0x2400, sub): (2, 4) for sub in range(1, 9)},
+    (0x2500, 0): (2, 5), (0x2501, 0): (2, 0),
+    (0x6081, 0): (4, 1), (0x6083, 0): (4, 1), (0x6084, 0): (4, 1),
+}
+
+
+def _check_persistence(report, header, records, results):
+    """Bind the runner's one attempt to this node's terminal, including aborts and lost replies."""
+    route = header.values["route"]
+    kind = "TRIAL_RESTORE" if route == "restore" else "TRIAL_SAVE"
+    summaries = [r for r in records if r.kind in ("TRIAL_SAVE", "TRIAL_RESTORE") and r.status == "parsed"]
+    if len(summaries) != 1 or summaries[0].kind != kind:
+        report.error("persistence_summary", header.number, "expected one " + kind)
+        return
+    summary = summaries[0]
+    values = summary.values
+    writes = [r.values for r in results if r.values.get("dir")]
+    if any(r.values.get("dir") not in (0, 1) for r in results):
+        report.error("wrong_direction", header.number, "missing or invalid persistence direction")
+    if (len(writes) != values["written"] or values["attempts"] > 1 or
+            (values["ack"] and (not writes or values["attempts"] != 1)) or
+            (not header.values["failure"] and not values["ack"])):
+        report.error("persistence_attempt", summary.number, "write count or acknowledgement differs")
+    if writes:
+        write = writes[0]
+        if (not values["prepared"] or write["object"] != [0x2300, 0] or
+                (write["ack"] and not write["possible"]) or
+                (values["wire"], values["ack"], values["abort"]) !=
+                (write["outcome"], write["ack"], write["abort"]) or
+                (write["uncertain"] and not values["saveUncertain"])):
+            report.error("persistence_terminal", summary.number, "summary differs from the 2300 download")
+    if route == "restore":
+        _check_backup_values(report, header, records, results, summary)
+
+
+def _check_prepared_backup(report, results, restore, head, fields):
+    """A count alone cannot show which settings would be available after a restore."""
+    if restore.values["guardsOff"] & 0x10 or head.values["groups"] != 0x008F:
+        report.error("backup_guard", restore.number, "backup guard off or supported groups missing")
+    keys = [tuple(row.values["object"]) for row in fields]
+    if keys != list(_RESTORE_FIELDS):
+        report.error("backup_inventory", head.number, "expected the five typed groups in capture order")
+        return
+    uploads = []
+    for row in results:
+        if row.values.get("dir") != 0:
+            break
+        if tuple(row.values["object"]) in _RESTORE_FIELDS:
+            uploads.append(row.values)
+    if len(uploads) != len(fields):
+        report.error("backup_uploads", head.number, "missing or extra pre-write uploads")
+        return
+    for key, field, upload in zip(keys, fields, uploads):
+        width, write = _RESTORE_FIELDS[key]
+        if (tuple(upload["object"]) != key or upload["outcome"] or not upload["possible"] or
+                not upload["ack"] or upload["size"] != width or len(upload["data"]) != 8 or
+                int.from_bytes(bytes.fromhex(upload["data"])[:width], "little") != field.values["raw"]):
+            report.error("backup_uploads", field.number, "field differs from its pre-write upload")
+        if field.values["write"] not in (0, write) or not re.search(r"\braw=[0-9a-fA-F]{8}(?: |$)", field.raw):
+            report.error("backup_field", field.number, "invalid write class or raw bits")
+
+
+def _check_backup_values(report, header, records, results, restore):
     """restore's printed backup: one TRIAL_BACKUP_VALUES, then BACKUP_FIELD n=0.. for its fields, all of the
     record's trial and node, and the same record, field count and groups as the TRIAL_BACKUP summary's printed
-    copy. The firmware prints them before the 2300 download (BenchRoute::backupLine)."""
+    copy. The firmware prints them before the 2300 download (BenchRoute::formatBackupLine)."""
     heads = [r for r in records if r.kind == "TRIAL_BACKUP_VALUES" and r.status == "parsed"]
     fields = [r for r in records if r.kind == "BACKUP_FIELD" and r.status == "parsed"]
-    summary = next((r for r in records if r.kind == "TRIAL_BACKUP" and r.status == "parsed"), None)
+    summaries = [r for r in records if r.kind == "TRIAL_BACKUP" and r.status == "parsed"]
+    if len(summaries) != 1:
+        report.error("backup_summaries", header.number, "expected one backup summary")
+    summary = summaries[0] if summaries else None
+    prepared = restore.values["prepared"]
     printed = bool(summary and summary.values.get("printed"))
     if not heads:
         if fields:
             report.error("backup_values_order", fields[0].number, "BACKUP_FIELD without TRIAL_BACKUP_VALUES")
+        elif prepared:
+            report.error("backup_values_missing", restore.number, "restore prepared without printed values")
         elif printed:
             report.error("backup_values_missing", summary.number, "TRIAL_BACKUP printed=1 with no values")
         return
@@ -1675,11 +1748,15 @@ def _check_backup_values(report, records):
         report.error("backup_values_duplicate", heads[1].number)
     head = heads[0]
     values = head.values
-    if report.operation is not None and values["trial"] != report.operation:
-        report.error("backup_values_trial", head.number, "values trial %d, record %s" % (values["trial"],
-                                                                                       report.operation))
+    if values["record"] != values["trial"] or values["trial"] != report.operation:
+        report.error("backup_values_trial", head.number, "backup %d, values trial %d, record %s" %
+                     (values["record"], values["trial"], report.operation))
     if report.node and values["node"] != report.node:
         report.error("backup_values_node", head.number, "values node %d, record %s" % (values["node"], report.node))
+    if any(row.number >= header.number for row in [head, *fields]):
+        report.error("backup_values_order", head.number, "backup must precede the trial dump")
+    if prepared:
+        _check_prepared_backup(report, results, restore, head, fields)
     for expected_n, field in enumerate(fields):
         if field.number < head.number:
             report.error("backup_values_order", field.number, "BACKUP_FIELD before TRIAL_BACKUP_VALUES")
@@ -1691,7 +1768,7 @@ def _check_backup_values(report, records):
         report.error("backup_values_count", head.number, "%d fields printed of %d" % (len(fields), values["fields"]))
     if not printed:
         report.error("backup_values_differ", head.number, "values printed but TRIAL_BACKUP does not say printed=1")
-    elif (summary.values["record"], summary.values["fields"], summary.values["groups"]) !=             (values["record"], values["fields"], values["groups"]):
+    elif any(summary.values[key] != values[key] for key in ("record", "fields", "groups")):
         report.error("backup_values_differ", summary.number, "TRIAL_BACKUP names another record, count or groups")
 
 
@@ -1794,6 +1871,8 @@ def _check_record(report, records, expect):
     rows = inventory[0] if inventory else None
     report.inventory_checked = rows is not None
     route = values.get("route")
+    if route in ("save", "restore") and header.kind == "TRIAL":
+        _check_persistence(report, header, records, [r for r in results if r.values.get("node", node) == node])
     if route == "limits-snapshot":
         if nodes != [node]:
             report.error("wrong_node", header.number, "limits-snapshot accepts only its selected node")
@@ -1891,6 +1970,10 @@ def _check_node_terminals(report, results, frames, node, rows, stop_after_failur
             else:
                 report.warn("failure_without_copied_request", result.number)
             continue
+        if not other_work and route in ("save", "restore") and data.get("dir"):
+            expected = "2b00230002000000" if route == "save" else "2b00230001000000"
+            if windows[cursor]["tx"].values["data"] != expected:
+                report.error("persistence_command", result.number, "wrong 2300 command for " + route)
         _check_window(report, result, windows[cursor], documented)
         cursor += 1
     for window in windows[cursor:]:
@@ -3219,8 +3302,6 @@ def _check_run(report, records, expect):
             if record.role == "header" and not expect.family:
                 report.error("wrong_response", record.number, record.kind)
     _check_record(report, records, expect)
-    if report.command == "restore":
-        _check_backup_values(report, records)
     if report.command == "network" and any(r.kind == "NETWORK" for r in records) and \
             not any(r.kind == "END_NETWORK" for r in records):
         report.warn("network_end_absent", None,

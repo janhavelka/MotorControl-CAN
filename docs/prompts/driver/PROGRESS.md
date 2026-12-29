@@ -6,7 +6,8 @@
 
 Resume **[12 · Exercise explicit two-axis operation and loss](12_integration.md)**
 for the [standard package rerun](../../reports/P8.md#12) in a shell with a
-working Ninja compiler probe. Select this single partial step through the
+working Ninja compiler probe. Include the step 27 installed record test.
+Select this single partial step through the
 [AgentCore handoff](../START_HERE.md#agentcore-in-vs-code) on `main` tracking
 `origin/main`. Step 28 follows once that check passes. Step 29 requires
 step 28 and can then use the [step 27 case handoff](../../reports/residual_software_audit.md#27)
@@ -41,7 +42,7 @@ leaves the package's physical and CI requirements open.
 | 15 | [Measure capacity and retained storage](15_memory.md) | COMPLETE | [Independent review at `ddc65f41`](../../reports/residual_software_audit.md#15) fixed ambiguous image and consumer evidence. Both compile-only builds, both strict database orders, independent size and alignment probes and all eight CTest cases passed. Loaded heap, stack, timing and remote CI remain unverified. |
 | 16 | [Check axis placement and retained data](16_storage.md) | COMPLETE | [Independent review at `5dba12b8`](../../reports/residual_software_audit.md#16) fixed paired admission when a placement callback reported success without an axis. Placement, guarded transfer, pending events, stop capacity and retention passed at 2/8 and 3/8. Loaded memory, service timing and remote CI remain unverified. |
 | 17 | [Measure service gaps and queue pressure](17_timing.md) | COMPLETE | [Independent review at `710d53a8`](../../reports/residual_software_audit.md#17) verified both capacities, matched position, soak settlement, compact watch replay and local validator timing. Fixed UART attribution, sequence bounds and the supplemental PDO guard fixture. S41 attribution, loaded image and real position timing, 3 Mbaud behavior and remote CI remain unverified. |
-| 27 | [Drive host closure](27_drive_host.md) | COMPLETE | [Host checks and rehearsal inputs](../../reports/residual_software_audit.md#27) cover P1, P2, P3 and P5, including specimen-based persistence accounting. Physical dispositions and remote CI remain open. |
+| 27 | [Drive host closure](27_drive_host.md) | COMPLETE | [Independent review at `29193dfd`](../../reports/residual_software_audit.md#27) verified the four host exits, stop budgets and specimen accounting. Fixed persistence replay and restore backup checks. Step 12 retains its Ninja rerun. Physical cases and remote CI remain unverified. |
 | 28 | [Bus and consumer host closure](28_bus_host.md) | Pending | Integrate P4, P6 and P8 after the [step 12 standard package rerun](../../reports/P8.md#12). |
 | 29 | [Campaign rehearsal](29_campaign_host.md) | Pending | Implement and exercise every trial offline after 17, 27 and 28. |
 | 18 | [Audit the integrated software independently](18_review.md) | Pending | Reconcile cross-module regressions, evidence and unresolved findings. |

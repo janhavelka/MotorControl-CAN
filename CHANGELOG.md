@@ -17,6 +17,10 @@ distinguishes host checks from physical observations.
 
 ### Added
 
+- Check save and restore captures against the requested command and its
+  terminal result. Reject an incomplete or mismatched restore backup even
+  when the printed row count agrees.
+
 - Require a stable `--persistence-specimen` label for new bench runner saves
   and restores. The campaign ledger counts attempts across node changes
   even on reply loss. The optional caps check both address and specimen.

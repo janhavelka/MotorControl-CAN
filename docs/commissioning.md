@@ -571,8 +571,13 @@ What is implemented (host-tested; bench observations follow the list):
   backup's typed values (`TRIAL_BACKUP_VALUES` and one `BACKUP_FIELD` per field: index, subindex, raw bits,
   write class) and holds, at most 2 s, until the application reports them printed. It then sends one `2300=1`
   with the backup guard set, which the library refuses before TX unless every supported group was recorded, and
-  reads 2300 again after an acknowledgement. The runner requires the specimen label, `--persistent` and `--backup-guard`,
-  and a record whose restore was prepared without those values printed whole is not recorded (exit status 1).
+  reads 2300 again after an acknowledgement. The runner requires the specimen label, `--persistent` and `--backup-guard`.
+- **Verify the capture before relying on the backup.** The runner and offline replay check the save or restore
+  command against the captured download and terminal. For a prepared restore they also check the backup guard,
+  node, trial, print order and all 20 fields against the uploads before the write. A damaged backup can leave
+  the drive changed. Keep the raw capture, count the attempt and stop for review. The runner returns 1 for an
+  inconsistent dump. In `request.json`, `backup.complete` describes the recorded print. The firmware's
+  `TRIAL_BACKUP complete=0` still means the complete set of persistent parameters is unknown.
 - **The backup is kept for the compare (fix round f2).** It lives in firmware RAM only. Once a node's restore may
   have taken effect, a later `Tf` replaces that backup only with `--replace-backup` (the line's optional last
   field); otherwise it is refused before any read. A reused trial number is refused before any read, because
