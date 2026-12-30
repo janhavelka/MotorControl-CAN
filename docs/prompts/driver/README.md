@@ -164,7 +164,8 @@ the seven packages, their 21 trial groups, required witnesses and open
 host checks. Use `python scripts/hil.py --preflight` to check host exits.
 Both commands validate the plan offline. Exit 1 means invalid inputs.
 Preflight returns 2 for incomplete host work. Neither command authorizes
-devices. Stage 29 owns the attended execution mode and all automation.
+devices. [Stage 29's runner](../../runners.md#driver-campaign) also
+supports offline rehearsal and replay. Only 30 can select attended execution.
 Keep 30 outside unattended selections.
 
 Verify each prerequisite at the point of use. For example, P2 uses P1

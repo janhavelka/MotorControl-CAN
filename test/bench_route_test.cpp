@@ -553,6 +553,23 @@ void inputTrialDrive(Drive& drive) {
     drive.inputTrialLevels = true;
 }
 void testInputTrial() {
+    scenario = "isolated O2 preserves assignments and restores before reuse";
+    for (unsigned di : {1u, 2u, 0u}) {
+        std::unique_ptr<Rig> isolated(new Rig);
+        Drive& node = isolated->driver.drives[0];
+        inputTrialDrive(node);
+        const std::string line = "j1,2,1," + std::to_string(di) + ",2,1,16,0,1,2,3,0,0,0,0";
+        const auto& result = isolated->run(line);
+        CHECK(result.failure == E::RouteFailure::NONE && result.inputRestored && !result.inputNeedsReview);
+        CHECK(isolated->downloadsFrom(0) == 2 && node.io[1] == 0);
+        const uint8_t set[] = {0x2b, 0, 0x24, 1, uint8_t(1u << di), 0, 0, 0};
+        const uint8_t reset[] = {0x2b, 0, 0x24, 1, 0, 0, 0, 0};
+        CHECK(download(isolated->driver.requests[28], 1, set) && download(isolated->driver.requests[87], 1, reset));
+        std::unique_ptr<Rig> stale(new Rig);
+        inputTrialDrive(stale->driver.drives[0]);
+        stale->driver.drives[0].io[6] = 99;
+        CHECK(stale->run(line).failure != E::RouteFailure::NONE && !stale->downloadsFrom(0));
+    }
     scenario = "input trial restore";
     std::unique_ptr<Rig> r(new Rig);
     Drive& drive = r->driver.drives[0];
@@ -6333,6 +6350,28 @@ void testEnableFaultGuardRoutes() {
     const std::string enable = "E1,7,1,1,0,0,0,0,10000,900";
     CHECK(parse(enable) && plan.guardExperiments == 0);
     CHECK(parse(enable + ",2") && plan.guardExperiments == 2);
+    CHECK(!parse(enable + ",6"));
+    {
+        std::unique_ptr<Rig> cancel(new Rig);
+        Drive& node = cancel->driver.drives[0];
+        releasedModeThreeKept(node, 15256);
+        node.mode = 1;
+        uint32_t first = 0;
+        qualified(*cancel, first);
+        const auto& result = cancel->run("E1,7,1,2,1,32848,5000,6,10000,1300,6");
+        CHECK(result.enableRequested && result.failure == E::RouteFailure::ACTION);
+        const auto& parent = cancel->one.enableAction();
+        CHECK(parent.outcome == M::ActionOutcome::CANCELLED && parent.uncertain);
+        // The owner queued 000F in the same service turn and withdrew it unsent.
+        CHECK(parent.commandEvidenceMask == 7 && !parent.commandHistory[2].protocolAcknowledged);
+        CHECK(parent.commandHistory[1].protocolAcknowledged && !parent.commandHistory[2].transmissionPossible);
+        CHECK(cancel->one.wordSevenGuard().state == E::WordSevenGuardState::FINISHED);
+        CHECK(cancel->downloadsFrom(0) == 3 && cancel->one.clearAction().commandHistory[0].protocolAcknowledged);
+        // This fake does not change state for word zero. Its ACK cannot settle release.
+        CHECK(cancel->one.clearAction().uncertain);
+        cancel->turns(500);
+        CHECK(cancel->downloadsFrom(0) == 3);
+    }
     CHECK(!parse(enable + ",1") && !parse(enable + ",3"));
     CHECK(!parse(velocityLine(1, trial, spec) + ",1"));
     spec.probe = 1;
@@ -7849,6 +7888,20 @@ void writeTranscript(const char* path, bool all) {
         append(*snapshot, "i1,1");
         CHECK(snapshot->run(INPUT_TRIAL).failure == E::RouteFailure::NONE);
         append(*snapshot, INPUT_TRIAL);
+        const std::string isolated = "j1,3,1,1,2,1,16,0,1,2,3,0,0,0,0";
+        CHECK(snapshot->run(isolated).failure == E::RouteFailure::NONE);
+        append(*snapshot, isolated);
+        std::unique_ptr<Rig> seven(new Rig);
+        Drive& node = seven->driver.drives[0];
+        releasedModeThreeKept(node, 15256);
+        node.mode = 1;
+        node.disableVoltage = true;
+        uint32_t first = 0;
+        qualified(*seven, first);
+        const std::string cancel = "E1,7,1,2,1,32848,5000,6,10000,1300,6";
+        CHECK(seven->run(cancel).failure == E::RouteFailure::ACTION);
+        CHECK(seven->downloadsFrom(0) == 3 && !seven->one.clearAction().uncertain);
+        append(*seven, cancel);
         // Protocol 10: the controlword method's clear in mode 3, on a fake that reports what trial 5323 read
         // after its 2301 clear. Its two downloads are 6040 0x0080 and 0x0000.
         std::unique_ptr<Rig> w(new Rig);

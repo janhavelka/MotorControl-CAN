@@ -1,0 +1,244 @@
+# SPDX-License-Identifier: MIT
+"""Replay the independent, loss-accounted classical CAN tap and physical witnesses."""
+import re
+from collections import Counter, defaultdict
+
+from hil_plan import require, encoded
+from s2_evidence import INVENTORIES, sdo_mux, sdo_reply
+
+
+SNAPSHOTS = {"readiness-actions": "trial_actions", "readiness-io": "trial_io",
+             "readiness-tuning": "trial_tuning", "limits-snapshot": "trial_limits-snapshot",
+             "peer-snapshot": "trial_limits-snapshot"}
+
+
+def communication_fields():
+    yield from ((0x1005, 0, 4), (0x1014, 0, 4), (0x1017, 0, 2), (0x1200, 0, 1),
+                (0x1200, 1, 4), (0x1200, 2, 4), (0x2203, 0, 2))
+    for base in (0x1800, 0x1a00, 0x1400, 0x1600):
+        sizes = (1, 4, 4, 4, 4) if base in (0x1600, 0x1a00) else (1, 4, 1, 2, 1, 2)
+        for offset in range(4):
+            for sub, width in enumerate(sizes):
+                yield base + offset, sub, width
+
+
+def identity(reads, f, node):
+    expected = f["drives"][int(node == 2)]["identity"]
+    keys = [(0x1000, 0), (0x1009, 0), (0x100a, 0), (0x1018, 1), (0x1018, 2),
+            (0x1018, 3), (0x2000, 0), (0x2001, 0)]
+    for (index, sub), value in zip(keys, expected, strict=True):
+        entries = reads[node, index, sub]
+        require(entries and all(v == value for _, v in entries), "wire identity differs")
+
+
+def integer(value, low=0, high=2**63 - 1):
+    return type(value) is int and low <= value <= high
+
+
+def label(value):
+    return type(value) is str and 0 < len(value.strip()) <= 256 and value.lower() not in ("unknown", "none")
+
+
+def wire(record, f, key):
+    """Only decode expedited, ordered service pairs on the two frozen routes."""
+    frames = record["frames"]
+    require(type(frames) is list and len(frames) <= 8192 and integer(record["count"]) and
+            record["count"] == len(frames) and record["complete"] is True and
+            integer(record["dropped"], 0, 0), "capture truncated or lost")
+    pending, reads, writes = {}, defaultdict(list), []
+    times = defaultdict(list)
+    last = -1
+    for sequence, row in enumerate(frames):
+        n, us, can_id, raw = row
+        require(integer(n) and sequence == n and integer(us, last + 1, f["action_ms"] * 1000)
+                and integer(can_id, 0, 2047) and re.fullmatch(r"(?:[\da-fA-F]{2}){0,8}", raw),
+                "tap sequence, timestamp, format or payload")
+        data = bytes.fromhex(raw)
+        last = us
+        times[can_id].append(us)
+        if can_id in (0x701, 0x702, 0x700 + f["spare"]):
+            require(len(data) == 1 and (data[0] in (4, 5, 127) or
+                    (data[0] == 0 and key in ("cold", "reconnect", "dip125", "dip250", "dipBack"))),
+                    "unexpected boot or heartbeat")
+            continue
+        if can_id == 0:
+            require((key, raw.upper()) in (("operational", "0101"), ("preop", "8001")) and len(times[0]) == 1,
+                    "unapproved NMT")
+            continue
+        if can_id in (0x80, 0x501):
+            require(key == "shutdown10" and ((can_id == 0x80 and not data and not times[0x501])
+                    or (can_id == 0x501 and data == b"\x06\0" and len(times[0x80]) == 10)),
+                    "forbidden SYNC or RPDO")
+            continue
+        if can_id in (0x181, 0x182):
+            require(len(data) == 7, "unexpected TPDO layout")
+            continue
+        if can_id in (0x81, 0x82):
+            require(key == "incident" and can_id == 0x81 and len(data) == 8 and any(data[:2]),
+                    "alarm during trial")
+            reads["emcy"].append(int.from_bytes(data[:2], "little"))
+            continue
+        request = can_id > 0x600
+        node = can_id - (0x600 if request else 0x580)
+        require(node in (1, 2, f["spare"]) and len(data) == 8, "foreign or short frame")
+        index, sub = sdo_mux(data)
+        if request:
+            require(node not in pending and data[0] in (0x40, 0x2f, 0x2b, 0x23), "duplicate or invalid request")
+            if data[0] == 0x40:
+                require(not any(data[4:]) and index != 0x2300, "invalid or prohibited upload")
+            pending[node] = data
+            continue
+        tx = pending.pop(node, None)
+        require(tx and tx[1:4] == data[1:4], "orphan or crossed reply")
+        kind, width = sdo_reply(data)
+        if tx[0] == 0x40:
+            require(kind == "upload" and data[0] in (0x4f, 0x4b, 0x43), "failed or unsized read")
+            reads[node, index, sub].append((width, int.from_bytes(data[4:4 + width], "little")))
+        else:
+            require(kind == "download_ack" and not any(data[4:]), "download not acknowledged")
+            size = {0x2f: 1, 0x2b: 2, 0x23: 4}[tx[0]]
+            writes.append([node, index, sub, size, int.from_bytes(tx[4:4 + size], "little")])
+    require(not pending, "unconfirmed transfer, possible effects")
+    return reads, writes, times
+
+
+def check_state(state, f, *, released=True, fault=False, pair=False):
+    require(type(state) is list and len(state) == 2, "both axes required")
+    for slot, (row, drive) in enumerate(zip(state, f["drives"])):
+        require(row["label"] == drive["label"] and encoded(row["identity"]) == encoded(drive["identity"]) and
+                row["firmware"] == drive["firmware"] and row["mode"] in (1, 3) and
+                integer(row["mode"]) and integer(row["status"], 0, 65535) and integer(row["monitor"], 0, 65535)
+                and integer(row["position"], -2**31, 2**31 - 1) and integer(row["velocity"], 0, 0)
+                and row["stationary"] is True and row["pending"] is False, "wrong drive or unsafe state")
+        alarm = fault and slot == 0
+        require(integer(row["fault"], 1 if alarm else 0, 65535 if alarm else 0) and
+                bool(row["monitor"] & 8 or row["status"] & 8) == alarm and not row["monitor"] & 4,
+                "fault or running")
+        if released or slot and not pair:
+            require(row["monitor"] & 16 and not row["status"] & 6, "release unconfirmed")
+        else:
+            require(not row["monitor"] & 16 and row["status"] & 7 == 7, "enabled idle required")
+
+
+def check_readings(proc, action, step, f, record, before):
+    key = action.split(":")[1]
+    values = record["observed"]
+    require(set(values) == set(step["ranges"]), "missing or extra physical observation")
+    for name, value in values.items():
+        low, high = step["ranges"][name]
+        require(integer(value, low, high), "outside reviewed acceptance for " + name)
+    reads, writes, times = wire(record, f, key)
+    require(encoded(writes) == encoded(step["writes"]), "unexpected, missing or repeated download")
+    after = record["state"]
+    primary = after[0]
+    check_state(after, f, released=key not in ("enable", "halt", "enabled-idle", "peer-enable"), pair=key == "peer-enable",
+                fault=key == "incident")
+    require(encoded(step["after"]) == encoded(record["settings"]), "readback or restoration mismatch")
+    if action.startswith("hold:"):
+        require(not writes and not any(isinstance(k, tuple) for k in reads), "manual hold received SDO work")
+    elif key == "start":
+        require(not reads, "unexpected startup request")
+    elif key in ("operational", "preop"):
+        require(len(times[0]) == 1, "NMT missing")
+    else:
+        require(any(isinstance(k, tuple) for k in reads) or writes, "missing independent wire record")
+    if key in SNAPSHOTS:
+        node = 2 if key == "peer-snapshot" else 1
+        # Both specimens answered 60FE:00 in two bytes despite the EDS U8.
+        expected = Counter((i, sub, 2 if (i, sub) == (0x60fe, 0) else width)
+                           for i, sub, width in INVENTORIES[SNAPSHOTS[key]][0])
+        actual = Counter((i, sub, size) for (n, i, sub), entries in reads.items() if n == node
+                         for size, _ in entries)
+        require(actual == expected, "snapshot inventory differs")
+        if key in ("limits-snapshot", "peer-snapshot"):
+            identity(reads, f, node)
+        if key == "limits-snapshot":
+            require([reads[1, 0x2400, s][0][1] for s in range(9)] == f["baseline"]["io"], "DI baseline differs")
+    if key in ("K1", "K2"):
+        node = int(key[1])
+        values_on_wire = []
+        for index, sub, size in communication_fields():
+            observed = reads[node, index, sub]
+            require(len(observed) == 1 and observed[0][0] == size, "communication group short or repeated")
+            values_on_wire.append(observed[0][1])
+        require(values_on_wire == f["communication"][node - 1], "stored PDO or network baseline differs")
+    if key.startswith("E1,"):
+        new = int(key.split(",")[1])
+        require(reads[1, 0x1800, 5] == [(2, 100 - new), (2, new)], "timer before or after differs")
+    if key in ("change-id", "return-id", "shutdown-map"):
+        for _, idx, sub, width, value in writes[-5:]:
+            require(reads[1, idx, sub][-1:] == [(width, value)], "RPDO verification missing")
+    if key in ("parameters", "restore-ramps"):
+        for idx, value in ((0x6081, f["rpm"]), (0x6083, step["after"]["up_ms"]), (0x6084, f["down_ms"])):
+            require(reads[1, idx, 0][-1:] == [(4, value)], "ramp readback differs")
+    if key == "scale":
+        require(reads[1, 0x2201, 0] == [(2, step["after"]["scale"])], "cold subdivision differs")
+    if key in ("set", "before", "requested", "restore"):
+        node = f["spare"] if key in ("requested", "restore") else 1
+        require(reads[node, 0x2203, 0][-1:] == [(2, step["after"]["stored"])], "node setting differs")
+    if key in ("mode1", "mode3"):
+        expected = int(key[-1])
+        require(primary["mode"] == expected and (1, expected) in reads[1, 0x6061, 0], "display differs")
+    require(primary["mode"] == record["settings"]["mode"], "unexpected drive mode")
+    if key in ("enable", "peer-enable", "cancel"):
+        node = 2 if key == "peer-enable" else 1
+        require(all(len(reads[node, idx, 0]) == 1 for idx in (0x607a, 0x60ff)), "target read missing or repeated")
+        require(reads[node, 0x607a, 0][0] == (4, f["target"] & 0xffffffff) and
+                reads[node, 0x60ff, 0][0] == (4, f["speed_target"] & 0xffffffff), "target mismatch")
+        if key == "cancel":
+            require((2, 0x8033) in reads[1, 0x6041, 0] and (2, 1) in reads[1, 0x2100, 0],
+                    "missing word seven evidence")
+    if key in ("absolute", "relative", "velocity", "halt", "quick", "replace", "ramp"):
+        require(values["direction"] in (-1, 1) and 0 < abs(values["travel_um"]) <= f["travel_um"] and
+                (values["travel_um"] > 0) == (values["direction"] == 1) and
+                0 < values["stopped_us"] <= f["travel_ms"] * 1000, "travel or stop limit")
+        if key in ("absolute", "relative"):
+            expected = f["end"] if key == "absolute" else f["start"] + f["delta"]
+            require(primary["position"] == expected == values["endpoint"] and
+                    (expected - f["start"]) * values["direction"] > 0, "endpoint or direction")
+        if key in ("halt", "quick", "velocity"):
+            require(values["speed_mrpm"] > 0 and abs(values["speed_mrpm"] - f["rpm"] * 1000) <= f["error_mrpm"],
+                    "speed outside calibrated error")
+        if key in ("ramp", "replace"):
+            require(0 < values["after_us"] < values["stopped_us"] and
+                    values["initial_mrpm"] != values["changed_mrpm"], "no measured trajectory change")
+    if key == "cadence":
+        ticks = times[0x701]
+        require(len(ticks) >= 3 and all(abs(b - a - 1000000) <= f["jitter_us"]
+                                        for a, b in zip(ticks, ticks[1:])), "heartbeat cadence")
+    if key == "shutdown10":
+        pulses = times[0x80]
+        require(len(pulses) == 10 and len(times[0x501]) == 1 and times[0x181] and
+                times[0x601] and times[0x581] and times[0x501][0] < times[0x601][-1] and
+                all(abs(b - a - 10000) <= f["jitter_us"] for a, b in zip(pulses, pulses[1:])),
+                "independent cycle incomplete")
+    if key in ("first", "original") and action.startswith("s2:"):
+        require(reads[1, 0x2201, 0][-1:] == [(2, f["scales"][key])], "scale readback")
+    if key in ("di1", "di2", "di0"):
+        for idx in (0x2101, 0x60fd, 0x2100, 0x6041, 0x603f):
+            require(len(reads[1, idx, 0]) >= 5, "incomplete O2 state samples")
+        require(primary["position"] == before[0]["position"], "O2 displacement")
+        require(all(size == 4 for size, _ in reads[1, 0x60fd, 0]) and
+                reads[1, 0x2101, 0][2] == (2, values["effective"]) and
+                reads[1, 0x60fd, 0][2] == (4, values["raw"]), "O2 raw fields differ")
+    if key == "incident":
+        require(reads["emcy"] == [values["emcy"]] and primary["fault"] == f["natural_fault"], "unknown fault")
+    if key == "clear-alarm":
+        require(reads[1, 0x603f, 0][:1] == [(2, f["natural_fault"])] and len(reads[1, 0x1003, 0]) == 1 and
+                all(reads[1, index, 0] and
+                reads[1, index, 0][-1][1] == 0 for index in (0x603f, 0x1001)), "fault history or final errors")
+    if key == "counter-zero":
+        require(before[0]["position"] != 0 and primary["position"] == 0, "counter change not observed")
+    if key == "fast":
+        require(times[0x601] and times[0x602] and values["stop_one_us"] > 0 and values["stop_two_us"] > 0,
+                "missing paired observation")
+    if key in ("interrupt", "peer"):
+        require(times[0x702] and not times[0x701], "peer loss or interrupted axis still present")
+    if key in ("both", "peer"):
+        for node in ((1, 2) if key == "both" else (2,)):
+            require(reads[node, 0x6061, 0] == [(1, after[node - 1]["mode"])], "installed binding not observed")
+    if key == "cold":
+        require(times[0x701] and values["reference_retired"] == 1, "cold evidence missing")
+    if key in ("identify", "requested", "125000", "250000", "rateBack") or action == "console:original":
+        identity(reads, f, f["spare"] if key == "requested" else 1)
+    return dict(count=record["count"], writes=writes, values=values)

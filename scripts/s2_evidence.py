@@ -1478,7 +1478,8 @@ def _guard_after_failure(report, records, route, results, windows):
         return invalid("guard scope")
     guard = guards[0].values
     parent, release = guard["enableOp"], guard["releaseOp"]
-    if guard["experiments"] > 3 or (guard["experiments"] and not any(
+    cancellation = route == "enable" and guard["experiments"] == 6
+    if (guard["experiments"] > 3 and not cancellation) or (guard["experiments"] and not any(
             r.kind == "TRIAL_PLAN" and r.status == "parsed" and r.values.get("attended") for r in records)):
         return invalid("guard experiment requires an attended plan")
     parents = [r for r in records if r.kind in ("TRIAL_ENABLE", "TRIAL_VELOCITY") and
@@ -1558,6 +1559,8 @@ def _guard_after_failure(report, records, route, results, windows):
     faults = observations[-len(fields):][:2] if has_errors else probe[:2]
     if any(raw(r) for r in faults) or monitor & (4 | 8 | 16) or status & (8 | 128):
         return invalid("release despite alarm, running or released report")
+    if cancellation and (status, monitor, mode, velocity) != (0x8033, 1, 1, 0):
+        return invalid("isolated cancellation requires the exact stationary mode-one row")
     expected = None
     if monitor == 1 and not velocity:
         if mode == 1 and low == 7:
@@ -1998,6 +2001,11 @@ def input_released_still(state):
 
 def input_trial_candidate(words, di, kind, value):
     """Derive the one permissible changed 2400 image from a checked nine-word baseline."""
+    if kind == 2:
+        if (len(words) != 9 or di not in range(3) or value != 1 or words[1] or
+                words[di + 2] not in (1, 2, 3) or any(x not in range(14) for x in words[2:])):
+            raise ValueError("isolated O2 needs the unchanged open-terminal baseline")
+        return [words[0], 1 << di, *words[2:]]
     if len(words) != 9 or di not in range(3, 7) or kind not in (0, 1):
         raise ValueError("input trial needs nine words and one DI3..DI6 edit")
     polarity = words[1]
@@ -2025,7 +2033,9 @@ def _check_input_trial(report, header, plan, records, results, traffic, node, no
         report.error("input_trial_summary", header.number, "expected one plan and result for the selected node")
         return None
     di, kind, value = (plan.values.get(key) for key in ("di", "edit", "value"))
-    if di not in range(3, 7) or kind not in (0, 1) or value not in ((0, 1) if kind else (0, 1, 2, 3, 7, 8, 9, 10, 11, 12, 13)):
+    isolated = kind == 2 and di in range(3) and value == 1 and plan.values.get("attended")
+    if not isolated and (di not in range(3, 7) or kind not in (0, 1) or value not in (
+            (0, 1) if kind else (0, 1, 2, 3, 7, 8, 9, 10, 11, 12, 13))):
         report.error("input_trial_plan", plan.number, "unsupported input experiment")
         return None
     sub = 1 if kind else di + 2
@@ -2383,7 +2393,8 @@ def _check_guard_request(report, guard, route, meta):
         if not body.startswith("T" + letter) or (not b4 and len(fields) not in (count, count + 1)):
             raise ValueError("route or field count")
         flags = int(fields[-1]) if len(fields) == count + 1 else 0
-        if flags not in range(4) or flags != guard.values["experiments"]:
+        cancellation = route == "enable" and flags == 6 and fields[2:5] == ["1", "2", "1"]
+        if (flags not in range(4) and not cancellation) or flags != guard.values["experiments"]:
             raise ValueError("guard experiment differs")
     except (AttributeError, TypeError, ValueError) as exc:
         report.error("request_byte_mismatch", guard.number, str(exc))

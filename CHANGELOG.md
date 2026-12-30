@@ -9,6 +9,11 @@ All notable changes are documented here. The format follows
 `library.json` sets the version. The development candidate is 0.1.0.
 No release, tag or package has been published.
 
+The checkout includes a seven-case offline campaign rehearsal, record
+replay and a separately gated attended entry point. The S2 example adds
+isolated DI polarity trials and a released mode 1 word-seven cancellation
+experiment. Hardware qualification remains open.
+
 Use the Git revision to match the core, optional bus package and firmware.
 Rebuild all consumers together when updating a development snapshot.
 The [candidate notes](https://github.com/janhavelka/MotorControl-CAN/blob/main/docs/releases/0.1.0.md)

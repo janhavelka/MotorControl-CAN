@@ -101,8 +101,12 @@ checks what the evidence establishes.
 
 Use `python scripts/hil.py --plan` to inspect coverage offline. The
 `--preflight` option also requires all host exits. Both modes are
-read-only and confer no bench access. [Stage 29](prompts/driver/29_campaign_host.md)
-owns execution support and rehearsal before review and candidate freeze.
+read-only and confer no bench access.
+The [driver campaign](runners.md#driver-campaign) has two other offline
+modes, `--rehearse --out NEW_DIR` and `--replay NEW_DIR`.
+CTest `hil_campaign` covers the command, hold interruptions, evidence damage
+and admission. Run `bench_route`, `bench_route_transcript` and
+`s2_trial_transcript` together for the two S2 experiments.
 
 The checker also verifies the [completed P7 allocation](reports/P7.md#inventory-at-30b976e4)
 against the ledger and cited evidence. The [historical register](prompts/archive/v2/README.md)

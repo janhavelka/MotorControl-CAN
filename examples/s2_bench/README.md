@@ -898,7 +898,28 @@ its timestamp. Keep the console's per-axis wiring declarations explicit.
 
 ### Input trials
 
-`Tj` is one volatile input trial on DI3 through DI6. The runner command
+Stage 29 adds two attended experiments to the signed routes. The
+[campaign runner](../../docs/runners.md#driver-campaign) binds both to
+the exact compiled image. The ordinary commands retain their existing
+refusals. Neither experiment gives a general release or input permission.
+
+For `TE`, `--cancel-at-seven` needs `--released`, `--attended` and
+`--word-seven-release-experiment`. The combined final field is 6. The
+owner withdraws the queued 000F and the dispatch check bars transmission.
+Only the existing word-seven guard can attempt the experimental zero.
+Require acknowledged 0007, unsent 000F and a complete stationary mode 1
+8033/0001 cycle with no errors. Keep the cancelled parent and its
+uncertainty even when the separate release settles. Never repeat the word.
+
+For the isolated O2 procedure only, `Tj` edit kind 2 corresponds to
+`--input-edit isolated-polarity` with value 1 and current attendance.
+The isolated open-terminal witness, cutoff, available power cycle,
+unmodified functions and zero polarity baseline are prerequisites.
+The typed transaction changes the selected DI1, DI2 or DI0 bit and
+verifies the entire readback and return before reuse. It cannot change
+a function. Keep any unsettled result for review.
+
+The ordinary `Tj` is one volatile input trial on DI3 through DI6. The runner command
 `input-trial` takes `--input-baseline` pointing to an earlier complete
 `limits-snapshot` capture for this node and image, `--input`, `--input-edit
 function|polarity` and `--value`, plus the usual settings campaign options.

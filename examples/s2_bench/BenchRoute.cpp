@@ -270,10 +270,10 @@ static_assert(L::OBJECT_2500_00.widthBytes == 2 && L::OBJECT_2501_00.widthBytes 
 // One fixed field list per route letter, in flash and in line order. The parser stores each field
 // through it and routePlanValid reads the same fields back, so both judge the same ranges.
 constexpr Field READ_FIELDS[] = {ROUTE_FIELD(node, NODE), ROUTE_FIELD(trial, TRIAL)};
-constexpr Range INPUT_TERMINAL = {3, 6}, INPUT_VALUE = {0, 13};
+constexpr Range INPUT_TERMINAL = {0, 6}, INPUT_VALUE = {0, 13}, INPUT_EDIT = {0, 2};
 constexpr Field INPUT_TRIAL_FIELDS[] = {
     ROUTE_FIELD(node, NODE), ROUTE_FIELD(trial, TRIAL), ROUTE_FIELD(attended, FLAG),
-    ROUTE_FIELD(input, INPUT_TERMINAL), ROUTE_FIELD(inputEdit, FLAG), ROUTE_FIELD(inputValue, INPUT_VALUE),
+    ROUTE_FIELD(input, INPUT_TERMINAL), ROUTE_FIELD(inputEdit, INPUT_EDIT), ROUTE_FIELD(inputValue, INPUT_VALUE),
     ROUTE_FIELD(inputBaseline[0], U16), ROUTE_FIELD(inputBaseline[1], U16), ROUTE_FIELD(inputBaseline[2], U16),
     ROUTE_FIELD(inputBaseline[3], U16), ROUTE_FIELD(inputBaseline[4], U16), ROUTE_FIELD(inputBaseline[5], U16),
     ROUTE_FIELD(inputBaseline[6], U16), ROUTE_FIELD(inputBaseline[7], U16), ROUTE_FIELD(inputBaseline[8], U16)};
@@ -975,7 +975,7 @@ bool parseRouteCommand(const char* text, size_t size, RoutePlan& output) noexcep
         store(plan, trigger, value);
     } else if (extra && guard) {
         int64_t value = 0;
-        const Field flags = {uint16_t(offsetof(RoutePlan, guardExperiments)), 1, 0, 3};
+        const Field flags = {uint16_t(offsetof(RoutePlan, guardExperiments)), 1, 0, 6};
         if (!field(p, end, flags, true, value))
             return false;
         store(plan, flags, value);
@@ -1035,7 +1035,9 @@ bool routePlanValid(const RoutePlan& p) noexcept {
             return false;
     }
     if (p.guardExperiments &&
-        (!p.attended || p.guardExperiments > 3 || (p.kind != RouteKind::VELOCITY && p.kind != RouteKind::ENABLE) ||
+        (!p.attended || (p.guardExperiments > 3 &&
+                         !(p.guardExperiments == 6 && p.kind == RouteKind::ENABLE && p.start == 2)) ||
+         (p.kind != RouteKind::VELOCITY && p.kind != RouteKind::ENABLE) ||
          ((p.guardExperiments & 1u) && (p.kind != RouteKind::VELOCITY || !p.rangeProbe))))
         return false;
     if (p.allowChanges && p.kind != RouteKind::ARM_MOVE && p.kind != RouteKind::ARM_VELOCITY)
@@ -1051,7 +1053,9 @@ bool routePlanValid(const RoutePlan& p) noexcept {
         return false;
     switch (p.kind) {
     case RouteKind::INPUT_TRIAL:
-        return p.attended && (p.inputEdit ? p.inputValue <= 1 : p.inputValue <= 3 || p.inputValue >= 7);
+        if (p.inputEdit == 2)
+            return p.attended && p.input < 3 && p.inputValue == 1;
+        return p.attended && p.input >= 3 && (p.inputEdit ? p.inputValue <= 1 : p.inputValue <= 3 || p.inputValue >= 7);
     case RouteKind::POSITION_CHANGE: {
         const bool field = p.changeCase == 1 || p.changeCase == 5 ? p.changeValue >= 1 && p.changeValue <= 3000
                            : rampChange(p.changeCase)             ? p.changeValue >= 1 && p.changeValue <= 2000
@@ -1224,6 +1228,21 @@ bool BenchRoute::preflight(SequenceId sequence, const C::SdoTransfer& transfer,
               transfer.operation == session->stopAction(L::StopKind::QUICK_STOP).operation));
         if (!routeWork && !actionWork)
             return false;
+        // The cancellation experiment must never reach 000F, even if a service
+        // gap consumed the whole interval between observing 0007 and dispatch.
+        if (active() && record_->plan.guardExperiments == 6 && session == &axis()) {
+            if (session->enableActive() && transfer.index == 0x6040 && transfer.data[0] == 15)
+                return false;
+            if (session->clearActive()) {
+                const auto& c = session->enableAction();
+                const auto& step = c.enable.steps[1];
+                if (!step.present || step.statusword != 0x8033 || step.monitor != 1 || step.velocity ||
+                    c.outcome != M::ActionOutcome::CANCELLED || !c.commandHistory[1].protocolAcknowledged ||
+                    c.commandHistory[2].transmissionPossible || transfer.index != 0x6040 ||
+                    transfer.size != 2 || transfer.data[0] || transfer.data[1])
+                    return false;
+            }
+        }
         if (active() && (record_->plan.travelCase == 2 || record_->plan.travelCase == 4) &&
             (session->moveActive() || session->velocityActive()) && !session->stopActive())
             return false; // Negative B4 cases must never hand a motion download to the controller.
@@ -4676,6 +4695,26 @@ M::Status BenchRoute::prepareInputTrial(const L::ReadTarget& target, uint32_t op
                                        uint64_t now, uint64_t deadline, const L::ReadOptions& options) noexcept {
     RouteWork& w = *work_;
     const RoutePlan& p = record_->plan;
+    if (p.inputEdit == 2) {
+        // O2 uses a full typed candidate on the isolated, open-terminal fixture.
+        // The ordinary DI3..6 helper deliberately cannot make this change.
+        const bool restoring = steps_[stepIndex_].arg != 0;
+        const uint16_t bit = uint16_t(1u << p.input);
+        const uint16_t* baseline = p.inputBaseline;
+        if (baseline[1] || !baseline[p.input + 2] || baseline[p.input + 2] > 3 ||
+            w.io.ioEntries != baseline[0] || w.io.inputPolarityRaw != (restoring ? bit : 0) ||
+            std::memcmp(w.io.inputFunctionRaw, baseline + 2, sizeof w.io.inputFunctionRaw))
+            return M::Status(M::Err::INVALID_CONFIG, 0, "O2 requires the exact configured baseline");
+        L::IoSettings candidate;
+        candidate.invertedInputs = restoring ? 0 : bit;
+        for (unsigned i = 0; i < 7; ++i) {
+            if (w.io.inputFunctions[i] == L::InputFunction::UNKNOWN)
+                return M::Status(M::Err::INVALID_CONFIG, 0, "O2 cannot replace an unknown assignment");
+            candidate.functions[i] = w.io.inputFunctions[i];
+        }
+        return L::prepareIoSettings(w.transaction, w.live, target, w.prior, context_.read, candidate,
+                                    operation, now, deadline, options, settingsAgeUs());
+    }
     L::InputEdit edit;
     if (steps_[stepIndex_].arg) {
         bool changed = false;
@@ -4880,15 +4919,21 @@ bool BenchRoute::settleSettings(uint64_t now) noexcept {
         publishGroup(1, nullptr, now);
     if (record_->plan.kind == RouteKind::INPUT_TRIAL) {
         L::ReadTarget current;
-        const bool matched = currentTarget(current) &&
-                             L::advanceInputSettings(w.inputs, tx, w.live, current, now, settingsAgeUs());
+        const RoutePlan& plan = record_->plan;
+        const bool isolated = plan.inputEdit == 2;
+        const uint16_t expected = steps_[stepIndex_].arg ? 0 : uint16_t(1u << plan.input);
+        const bool matched = currentTarget(current) && (isolated
+            ? record_->groupPresent[1] && tx.changed && tx.confirmed == tx.changed &&
+              w.io.inputPolarityRaw == expected && w.io.ioEntries == plan.inputBaseline[0] &&
+              !std::memcmp(w.io.inputFunctionRaw, plan.inputBaseline + 2, sizeof w.io.inputFunctionRaw)
+            : bool(L::advanceInputSettings(w.inputs, tx, w.live, current, now, settingsAgeUs())));
         if (matched && tx.state == L::SettingsState::SUCCEEDED) {
             if (!steps_[stepIndex_].arg) {
                 record_->inputEdited = true;
             } else {
                 L::InputEdit next;
                 bool changed = true;
-                if (!L::nextInputRestore(w.inputs, next, changed) || changed)
+                if (!isolated && (!L::nextInputRestore(w.inputs, next, changed) || changed))
                     return false;
                 record_->inputRestored = true;
             }
@@ -5301,6 +5346,9 @@ void BenchRoute::serviceObserver(uint64_t now) noexcept {
 }
 // The session advances its own action in ProbeApp::service; this only waits for it to end.
 void BenchRoute::serviceAction(uint64_t now) noexcept {
+    if (record_->plan.guardExperiments == 6 && record_->enableRequested && axis().enableActive() &&
+        axis().enableAction().enable.steps[1].present)
+        axis().cancelEnable(withdrawalTime(now), M::ActionOutcome::CANCELLED);
     const WordSevenGuard& guard = axis().wordSevenGuard();
     if ((record_->enableRequested || record_->velocityRequested) &&
         (guard.state == WordSevenGuardState::READING || guard.state == WordSevenGuardState::RELEASE))

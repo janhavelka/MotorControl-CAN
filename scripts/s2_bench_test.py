@@ -182,7 +182,16 @@ def check_trial_transcript(path, every=False):
         wrong_sign = line.startswith("V1,42,")
         failed_preop = line.startswith("n1,54012,")
         nmt_unprepared = line.startswith("n1,54022,")
-        wanted = ("failed-evidence" if line.startswith("S1,7,") or lost or refused or fallback or ranged or
+        cancelled = line.startswith("E1,7,") and fields[-1] == "6"
+        if cancelled:
+            guards = [r.values for r in report.records if r.kind == "TRIAL_GUARD"]
+            if (len(guards) != 1 or guards[0].get("releaseOutcome") != 1 or
+                    guards[0].get("experiments") != 6 or report.uncertain):
+                problems.append("%s: incomplete cancellation evidence" % line)
+            mismatch = dict(meta, line=bench.sign_line("T" + line[:-1] + "2"))
+            if not evidence.replay_bytes(body, mismatch).errors:
+                problems.append("%s: cancellation accepted under another guard approval" % line)
+        wanted = ("failed-evidence" if cancelled or line.startswith("S1,7,") or lost or refused or fallback or ranged or
                   enable_stop or marked or wrong_sign or unreleased or failed_preop or nmt_unprepared else "complete")
         if report.verdict != wanted or report.family != "TRIAL":
             problems.append("%s: %s %s %s" % (line, report.verdict, report.family, report.errors[:3]))
@@ -575,10 +584,13 @@ def _check_input_trial_settlement(line, body, meta, baseline):
             ledger = root / (name + ".jsonl")
             board = Board()
             board.answer = capture.decode("ascii")
+            fields = line[1:].split(",")
+            isolated = fields[4] == "2"
             args = BASE + ["--command", "input-trial", "--node", str(meta["node"]), "--trial", str(meta["trial"]),
-                           "--input", "3", "--input-edit", "polarity", "--value", "1",
+                           "--input", fields[3], "--input-edit", "isolated-polarity" if isolated else "polarity", "--value", "1",
                            "--input-baseline", str(prior), "--campaign", str(ledger), "--new-campaign",
-                           "--unattended-waiver", "synthetic input trial", "--output", str(output)]
+                           "--output", str(output)]
+            args += ["--attended"] if isolated else ["--unattended-waiver", "synthetic input trial"]
             err = io.StringIO()
             with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
                 status = bench.main(args, Backend(board), Clock(), Operator())

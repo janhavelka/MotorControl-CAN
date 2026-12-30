@@ -645,10 +645,13 @@ def trial_line(args, parser):
     trial = _within(parser, "trial", args.trial, 1, 0xFFFFFFFF)
     fields = [node, trial]
     if args.command == "input-trial":
-        terminal = _within(parser, "input", args.input, 3, 6)
+        isolated = args.input_edit == "isolated-polarity"
+        terminal = _within(parser, "input", args.input, 0 if isolated else 3, 2 if isolated else 6)
+        if isolated and not args.attended:
+            parser.error("isolated O2 requires current attendance")
         if args.input_baseline is None or args.input_edit is None:
             parser.error("input-trial requires --input-baseline and --input-edit")
-        kind = int(args.input_edit == "polarity")
+        kind = 2 if isolated else int(args.input_edit == "polarity")
         value = _within(parser, "value", args.value, 0, 1 if kind else 13)
         if not kind and 4 <= value <= 6:
             parser.error("input-trial does not assign function codes 4..6")
@@ -954,6 +957,10 @@ def trial_line(args, parser):
     if args.command in FAULT_LED_ROUTES and args.fault_led is None:
         parser.error("--fault-led is required: prompt, or unobserved when nobody can see the drive")
     flags = int(args.allow_pulse_limit_experiment) | (int(args.word_seven_release_experiment) << 1)
+    if args.cancel_at_seven:
+        if args.command != "enable" or not args.attended or not args.released or flags != 2:
+            parser.error("cancel-at-seven needs attended released enable and explicit guard release")
+        flags = 6
     if flags:
         if args.command not in ("velocity", "enable") or args.unattended_waiver:
             parser.error("guard experiments require an attendant at an enable or velocity trial")
@@ -2029,6 +2036,8 @@ def run_trial(args, fields, port, clock, meta, record=None):
             reason = "image_without_routes"  # An older image would read the line as single-byte commands.
         elif routes != str(ROUTE_PROTOCOL):
             reason = "image_route_version"  # Another line protocol, older or newer; nothing is sent.
+        elif getattr(args, "expected_elf", None) and values.get("elf") != args.expected_elf:
+            reason = "frozen_image_mismatch"
         elif not ping_well_formed(values):
             # Bytes lost inside the line (2026-12-05: "elf=...097302soak=0" dropped 37 bytes) must not
             # read as a running soak or a stopped controller; nothing is sent either way.
@@ -2512,8 +2521,11 @@ def arguments(argv):
                        "limits-snapshot, verify the final released standstill and compare all 38 raw values.")
     trial.add_argument("--travel-window", nargs=2, type=int, metavar=("MIN", "MAX"),
                        help="B4 inclusive host window in absolute command steps")
-    trial.add_argument("--input", type=int, help="input-trial: terminal number DI3..DI6")
-    trial.add_argument("--input-edit", choices=("function", "polarity"), help="input-trial: meaning of --value")
+    trial.add_argument("--input", type=int, help="DI3..DI6, or DI0..DI2 for isolated O2 only")
+    trial.add_argument("--input-edit", choices=("function", "polarity", "isolated-polarity"),
+                       help="input-trial: meaning of --value")
+    trial.add_argument("--cancel-at-seven", action="store_true",
+                       help="cancel released enable before word 15, with the single word-seven guard")
     trial.add_argument("--no-motion-write-recorded", action="store_true",
                        help="The trial log shows no motion write since power-up apart from one acknowledged 6060=1")
     trial.add_argument("--released", action="store_true",

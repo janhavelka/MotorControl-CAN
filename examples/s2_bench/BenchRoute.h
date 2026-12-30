@@ -525,7 +525,7 @@ enum class RouteKind : uint8_t {
 struct RoutePlan {
     uint8_t travelCase = 0; ///< B4 only: inside, outside, inward, outward velocity refusal or velocity crossing (1..5).
     int32_t travelMin = 0, travelMax = 0; ///< Inclusive host command coordinates for this trial.
-    uint8_t guardExperiments = 0; ///< Attended only. Bit 0 permits an over-limit V range probe, bit 1 permits guard release word zero.
+    uint8_t guardExperiments = 0; ///< Attended only. Bit 0 permits a V range probe, bit 1 guard release zero. 6 cancels a released enable at word seven.
     bool allowChanges = false; ///< Explicit TY/TB attended change experiment; omitted means closed.
 
     RouteKind kind = RouteKind::NONE; ///< Selected route.
@@ -661,8 +661,8 @@ struct RoutePlan {
     /** SUBDIVISION: the 2201 candidate, SUBDIVISION_MINIMUM..SUBDIVISION_MAXIMUM (400..51200, the range both
      * EN86/ZH86 claims admit). Command pulses per turn at another value than 1000 are unmeasured (Q04). */
     uint16_t subdivision = 0;
-    uint8_t input = 0xff; ///< INPUT_TRIAL: DI3..DI6.
-    uint8_t inputEdit = 0; ///< INPUT_TRIAL: 0 function or 1 polarity.
+    uint8_t input = 0xff; ///< DI3..DI6 for ordinary edits, DI0..DI2 only for isolated O2.
+    uint8_t inputEdit = 0; ///< 0 function, 1 undefined-input polarity, 2 isolated O2 polarity and return.
     uint16_t inputValue = 0; ///< INPUT_TRIAL: documented function code or one polarity bit.
     uint16_t inputBaseline[9] = {}; ///< INPUT_TRIAL: caller's retained 2400:00..08 read in order.
     uint8_t method = 0;          ///< HOME: Lichuan HomingMethod 17, 18, 24 or 29.

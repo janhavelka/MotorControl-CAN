@@ -1,0 +1,350 @@
+# SPDX-License-Identifier: MIT
+"""Offline campaign tests. Even the admitted CLI is run with in-memory instruments."""
+from contextlib import redirect_stdout, redirect_stderr
+from copy import deepcopy
+import io
+import json
+from pathlib import Path
+import sys
+import tempfile
+import time
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import hil
+import hil_campaign as campaign
+import hil_instruments as devices
+import hil_rehearsal as simulation
+from hil_observations import wire
+from hil_plan import DRIVER, PROCEDURES, encoded, digest
+import s2_bench as s2
+from s2_bench_test import Board, Clock, Item
+import s2_evidence
+
+
+class CampaignTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.cases = json.loads((DRIVER / "SEQUENCE.json").read_bytes())["cases"]
+        cls.plan = simulation.candidate(cls.cases, "a" * 40)
+        cls.host = {key: ("", "COMPLETE") for key in hil.HOST_STEPS}
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.run = self.root / "records"
+        self.fake = simulation.Fake(self.plan, self.run)
+        self.enterContext(patch.object(s2, "RealBackend", side_effect=AssertionError("device access")))
+
+    def cli(self, *args, progress=None):
+        out = io.StringIO()
+        with patch.object(hil, "check_plan", return_value=({"passed": True}, self.cases, progress or self.host)), \
+                patch.object(campaign, "git", return_value="a" * 40), redirect_stdout(out):
+            rc = hil.main(list(map(str, args)))
+        return rc, json.loads(out.getvalue())
+
+    def test_command_replay_and_damage(self):
+        with patch.dict(sys.modules, {"serial": None}):
+            code, result = self.cli("--rehearse", "--out", self.run)
+            self.assertEqual(code, 0, result)
+            self.assertEqual(result["kind"], campaign.FAKE)
+            self.assertFalse(result["hardware_qualified"])
+            self.assertEqual(self.cli("--replay", self.run), (0, result))
+        summary, original = campaign.document(self.run / "summary.json")
+        self.assertEqual({row["trial"] for row in summary["procedures"]},
+                         {t["id"] for case in self.cases for t in case["trials"]})
+        for row, p in zip(summary["procedures"], PROCEDURES, strict=True):
+            self.assertEqual(row["verdict"], "excluded" if p.exclusion else "observed")
+            self.assertEqual([s["action"] for s in row["steps"]], list(p.actions))
+            self.assertEqual(row["report"], "docs/reports/" + p.package + ".md")
+        self.assertEqual(self.cli("--rehearse", "--out", self.run)[0], 1)
+        self.assertEqual(campaign.document(self.run / "summary.json")[1], original)
+        for relative in ("001-baseline/native.json", "001-baseline/intent.json", "001-baseline/after.json",
+                         "review.json", "plan.json"):
+            path = self.run / relative
+            raw = path.read_bytes()
+            path.write_bytes(raw[:-1])
+            self.assertEqual(self.cli("--replay", self.run)[0], 1, relative)
+            path.write_bytes(raw)
+        summary["kind"] = campaign.LIVE
+        (self.run / "summary.json").write_bytes(encoded(summary))
+        self.assertEqual(self.cli("--replay", self.run)[0], 1)
+
+    def test_no_live_admission(self):
+        frozen, review = self.root / "freeze", self.root / "review"
+        fingerprint = campaign.save(frozen, self.plan)
+        pin = campaign.save(review, dict(candidate_sha256=fingerprint, stage="19", independent_review="18",
+                                         reviewer="review", approved=True, verified_revision="a" * 40))
+        args = ["--attended", frozen, "--out", self.run, "--review", review, "--pin", pin]
+        host = dict(self.host)
+        host["19"] = ("", "Pending")
+        self.assertEqual(self.cli(*args, progress=host)[0], 2)
+        self.assertEqual(self.cli(*args[:-1], "0" * 64)[0], 1)
+        self.assertEqual(self.cli(*args)[0], 1)
+        frozen.write_bytes(frozen.read_bytes() + b" ")
+        self.assertEqual(self.cli(*args)[0], 1)
+        self.assertFalse(self.run.exists())
+        with self.assertRaises(ValueError):
+            campaign.validate(self.plan, self.cases, campaign.LIVE, self.run)
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            hil.main(["--attend", str(frozen)])
+
+    def test_review_and_order(self):
+        for mutation in ("plan", "witness", "effect", "job", "budget", "restore", "approval", "cycle", "motion"):
+            plan = deepcopy(self.plan)
+            jobs = {j["name"]: j for j in plan["jobs"]}
+            if mutation == "plan":
+                plan["plan_sha256"] = "0" * 64
+            if mutation == "witness":
+                del plan["fixture"]["instruments"]["shaft2"]
+            if mutation == "effect":
+                jobs["seven"]["steps"][0]["writes"].append([1, 0x6040, 0, 2, 15])
+            if mutation == "job":
+                jobs["common"].pop("exclude")
+            if mutation == "budget":
+                plan["fixture"]["save_budget"] = 1
+            if mutation == "restore":
+                jobs["two-saves"]["restore"] = {}
+            if mutation == "approval":
+                jobs["baseline"]["steps"][1]["approval"] = jobs["baseline"]["steps"][0]["approval"]
+            if mutation == "cycle":
+                plan["jobs"].reverse()
+            if mutation == "motion":
+                jobs["stop-proof"] = dict(name="stop-proof", exclude="unavailable")
+                plan["jobs"] = list(jobs.values())
+            with self.subTest(mutation=mutation), self.assertRaises((ValueError, KeyError)):
+                campaign.execute(plan, self.cases, self.run, self.fake, {})
+            self.assertEqual(self.fake.sent, [])
+            self.assertFalse(self.run.exists())
+
+    def test_attendance_gate_and_disconnect(self):
+        # A temporary handoff exercises admission through the first attempted instrument check.
+        # The only backend is a disconnected in-memory double. Never create a positive live record.
+        plan = deepcopy(self.plan)
+        plan.update(kind=campaign.LIVE, session="test-one")
+        for job in plan["jobs"][1:]:
+            if "exclude" not in job:
+                reason = "outside this fixture"
+                name = job["name"]
+                job.clear()
+                job.update(name=name, exclude=reason)
+        f = plan["fixture"]
+        for name in ("s2", "installed"):
+            f[name]["port"] = s2.FIXTURE["port"] if name == "s2" else "double"
+            for key in ("elf", "binary"):
+                raw = (name + key).encode()
+                (self.root / (name + "." + key)).write_bytes(raw)
+                f[name][key] = digest(raw)
+        (self.root / "backup.json").write_bytes(b"{}")
+        f["backup_sha256"] = digest(b"{}")
+        (self.root / "ledger.jsonl").write_bytes(b"")
+        frozen, review = self.root / "freeze", self.root / "review"
+        fingerprint = campaign.save(frozen, plan)
+        pin = campaign.save(review, dict(candidate_sha256=fingerprint, stage="19", independent_review="18",
+                                         reviewer="review", approved=True, verified_revision="a" * 40,
+                                         ledger_sha256=digest(b""), expires=int(time.time()) + 600))
+        args = ["--attended", frozen, "--review", review, "--pin", pin, "--out"]
+        attempts = []
+
+        def disconnected(*_):
+            attempts.append("open")
+            raise ConnectionError
+
+        def invoke(out):
+            output = io.StringIO()
+            output.isatty = lambda: True
+            with redirect_stdout(output):
+                return hil.main(list(map(str, args + [out])))
+
+        self.enterContext(patch.object(hil, "check_plan", return_value=({"passed": True}, self.cases, self.host)))
+        self.enterContext(patch.object(campaign, "git", side_effect=lambda command, *_:
+                                       {"rev-parse": "a" * 40, "branch": "main", "status": ""}[command]))
+        self.enterContext(patch.object(Path, "home", return_value=self.root))
+        self.enterContext(patch.dict(sys.modules, {"serial": SimpleNamespace(VERSION="3.5")}))
+        self.enterContext(patch.object(sys.stdin, "isatty", return_value=True))
+        backend = SimpleNamespace(comports=lambda: [Item()], open=disconnected)
+        self.enterContext(patch.object(s2, "RealBackend", return_value=backend))
+        self.enterContext(patch.object(campaign.Station, "hold", simulation.Fake(plan, self.run).hold))
+        with patch("builtins.input", return_value="no"):
+            self.assertEqual(invoke(self.run), 1)
+            self.assertFalse(attempts)
+        with patch("builtins.input", return_value="yes"):
+            self.assertEqual(invoke(self.run), 1)
+            self.assertEqual(attempts, ["open"])
+            self.assertEqual(campaign.document(self.run / "summary.json")[0]["error"], "ConnectionError")
+            self.assertEqual(invoke(self.root / "resume"), 1)
+            self.assertEqual(attempts, ["open"])
+
+    def test_physical_readings_and_cleanup(self):
+        f = self.plan["fixture"]
+        for p, job in zip(PROCEDURES, self.plan["jobs"]):
+            for step in job.get("steps", []):
+                request = dict(board="s2", phase="before")
+                before = self.fake.hold(request, step, self.root)
+                request = dict(board="s2", phase="after")
+                data = self.fake.hold(request, step, self.root)
+                key = step["action"].split(":")[1]
+                if key in campaign.MOTION:
+                    before["stop_proved"] = False
+                    with self.assertRaises(ValueError):
+                        campaign.check_start(key, before, step, f)
+                if step["ranges"]:
+                    data["observed"].pop(next(iter(step["ranges"])))
+                elif step["writes"]:
+                    data["frames"] = [[0, 0, 0x701, "7f"]]
+                    data["count"] = 1
+                else:
+                    data["settings"]["scale"] = -1
+                with self.subTest(step=step["approval"]), self.assertRaises(ValueError):
+                    campaign.check_readings(p, step["action"], step, f, data, before["state"])
+
+    def test_every_hold(self):
+        # Slice the already validated itinerary at each action. A following action is a sentinel.
+        procedures = campaign.validate(self.plan, self.cases, campaign.FAKE, self.run)
+        hits = 0
+        with patch.object(Path, "mkdir", lambda *_a, **_kw: None), patch.object(campaign, "save", lambda *_: "hash"), \
+                patch.object(campaign, "artifacts", lambda *_: {}):
+            for p, job in zip(procedures, self.plan["jobs"]):
+                for step in job.get("steps", []):
+                    plan = dict(self.plan, jobs=[dict(job, steps=[step, step])])
+                    for phase in ("before", "after"):
+                        calls = []
+
+                        def stop(request, *args):
+                            if phase == request["phase"]:
+                                raise KeyboardInterrupt
+                            return simulation.Fake.hold(self.fake, request, *args)
+
+                        self.fake.hold = stop
+                        self.fake.execute = lambda action, *_: calls.append(action)
+                        with patch.object(campaign, "validate", return_value=[p]):
+                            result = campaign.execute(plan, self.cases, self.run, self.fake, {})
+                        self.assertEqual(result["error"], "KeyboardInterrupt", (step["approval"], phase))
+                        self.assertEqual(result["status"], "inhibited")
+                        self.assertEqual(result["uncertain"], phase == "after")
+                        self.assertEqual(calls, [] if phase == "before" else [step["action"]])
+                        hits += 1
+        self.assertEqual(hits, 2 * sum(len(p.actions) for p in PROCEDURES))
+
+    def test_no_traffic_before_fresh_approval(self):
+        for field in ("operator", "approved", "present", "ready", "exclusive", "cutoff_ready", "fixture", "elf",
+                      "instruments", "request", "time_ms", "state", "settings"):
+            def change(*args):
+                return dict(simulation.Fake.hold(self.fake, *args), **{field: 0})
+            self.fake.hold = change
+            result = campaign.execute(self.plan, self.cases, self.root / field, self.fake, {})
+            self.assertEqual((result["status"], result["uncertain"], self.fake.sent), ("inhibited", False, []))
+
+    def test_unsafe_results_stop_at_first_action(self):
+        for problem in ("disconnect", "truncated", "lost", "missing", "unknown", "cleanup", "foreign", "boot"):
+            run = self.root / problem
+            fake = simulation.Fake(self.plan, run)
+
+            def damage(request, *args):
+                data = simulation.Fake.hold(fake, request, *args)
+                if request["phase"] == "after":
+                    if problem == "disconnect":
+                        raise ConnectionError
+                    if problem == "truncated":
+                        data["complete"] = False
+                    if problem == "lost":
+                        data["dropped"] = 1
+                    if problem == "missing":
+                        data["count"] += 1
+                    if problem == "unknown":
+                        data["state"][0]["pending"] = True
+                    if problem == "cleanup":
+                        data["restored"] = False
+                    if problem in ("foreign", "boot"):
+                        data["frames"] = [[0, 0, 0, "8100"] if problem == "foreign" else [0, 0, 0x701, "00"]]
+                        data["count"] = 1
+                return data
+
+            fake.hold = damage
+            result = campaign.execute(self.plan, self.cases, run, fake, {})
+            self.assertEqual(result["status"], "inhibited", problem)
+            self.assertEqual(result["cleanup"], "unverified")
+            self.assertEqual(fake.sent, ["s2:start"] + (["s2:readiness-actions"] if problem == "cleanup" else []))
+            self.assertEqual(self.cli("--replay", run)[0], 1)
+
+    def test_lost_save_never_repeated(self):
+        def lose(request, step, directory):
+            data = simulation.Fake.hold(self.fake, request, step, directory)
+            if step["action"] == "s2:save" and request["phase"] == "after":
+                data["frames"].pop()
+                data["count"] -= 1
+            return data
+        self.fake.hold = lose
+        result = campaign.execute(self.plan, self.cases, self.run, self.fake, {})
+        self.assertTrue(result["uncertain"])
+        self.assertIn("unconfirmed", result["error"])
+        self.assertEqual(self.fake.sent[-1], "s2:save")
+        self.assertEqual(self.fake.sent.count("s2:save"), 1)
+
+    def test_route_guards(self):
+        f = self.plan["fixture"]
+        for di in range(3):
+            with patch.object(s2, "input_baseline", return_value=(f["baseline"]["io"], f["s2"]["elf"])):
+                _, args, fields = devices.route("di%d" % di, f, 123, self.run, self.root, self.root)
+                self.assertEqual(fields[:6], [1, 123, 1, di, 2, 1])
+                self.assertEqual(s2_evidence.input_trial_candidate(fields[6:], di, 2, 1)[1], 1 << di)
+        for di, value in ((3, 1), (0, 0), (1, 2)):
+            with self.assertRaises(ValueError):
+                s2_evidence.input_trial_candidate(f["baseline"]["io"], di, 2, value)
+        argv, args, fields = devices.route("cancel", f, 123, self.run, self.root)
+        self.assertEqual(fields[-1], 6)
+        for flag in ("--word-seven-release-experiment", "--attended", "--released"):
+            with self.assertRaises(SystemExit), redirect_stderr(io.StringIO()):
+                s2.arguments([x for x in argv if x != flag])
+        board = Board()
+        self.assertEqual(s2.run_trial(args, fields, board, Clock(), {})[1], "frozen_image_mismatch")
+        self.assertEqual(board.writes, [b"p"])
+        self.assertEqual(devices.console.frame(devices.arm_pair(f, 224))[1], ("route", True))
+        ledger = s2.Campaign(self.root / "ledger", False, True)
+        with self.assertRaises(s2.Refused):
+            campaign.check_budget(self.plan, ledger)
+        self.assertEqual(ledger.entries, [])
+        self.assertFalse(ledger.path.exists())
+
+    def test_installed_reply(self):
+        adapter = devices.Instruments.__new__(devices.Instruments)
+        adapter.f = self.plan["fixture"]
+        adapter.installed_request = 0
+
+        class Port:
+            pending = b""
+            writes = []
+
+            @property
+            def in_waiting(self):
+                return len(self.pending)
+
+            def write(self, data):
+                self.writes.append(data)
+                n = len(self.writes)
+                self.pending = f"axis {n} request {n} mode 1 outcome 1 execution 1\n".encode()
+                return len(data)
+
+            def read(self, size):
+                data, self.pending = self.pending[:size], self.pending[size:]
+                return data
+
+        port = Port()
+        adapter.installed(port, "both", self.root)
+        self.assertEqual(port.writes, [b"mode 1\n", b"mode 2\n"])
+        self.run.mkdir()
+        with self.assertRaises(ValueError):
+            adapter.installed(port, "peer", self.run)
+
+    def test_tap_refuses_forbidden_traffic(self):
+        for can_id, raw in ((0x80, ""), (0x501, "1f00"), (0x581, "6040600000000000"),
+                            (0x601, "2b4060000f000000"), (0, "0100"), (0x181, "00"), (0x811, "00")):
+            with self.assertRaises(ValueError):
+                wire(dict(frames=[[0, 0, can_id, raw]], count=1, dropped=0, complete=True), self.plan["fixture"], "fast")
+
+
+if __name__ == "__main__":
+    unittest.main()
