@@ -22,6 +22,7 @@ from hil_plan import DRIVER, PROCEDURES, encoded, digest
 import s2_bench as s2
 from s2_bench_test import Board, Clock, Item
 import s2_evidence
+import s2_pdo_test as pdo_test
 
 
 class CampaignTest(unittest.TestCase):
@@ -267,15 +268,127 @@ class CampaignTest(unittest.TestCase):
             result = campaign.execute(self.plan, self.cases, run, fake, {})
             self.assertEqual(result["status"], "inhibited", problem)
             self.assertEqual(result["cleanup"], "unverified")
-            self.assertEqual(fake.sent, ["s2:start"] + (["s2:readiness-actions"] if problem == "cleanup" else []))
+            self.assertEqual(fake.sent, list(PROCEDURES[0].actions) if problem == "cleanup" else ["s2:start"])
+            if problem == "cleanup":
+                self.assertTrue(result["uncertain"])
             self.assertEqual(self.cli("--replay", run)[0], 1)
+
+    def test_scoped_budget_and_refusals(self):
+        # All observations are rehearsed. A single physical admission must
+        # select only a reviewed subset within the existing campaign caps.
+        ledger = s2.Campaign(self.root / "ledger", False, True)
+        for p, job in zip(PROCEDURES, self.plan["jobs"], strict=True):
+            with self.subTest(p=p.name):
+                if p.exclusion:
+                    plan = deepcopy(self.plan)
+                    plan["jobs"][PROCEDURES.index(p)] = dict(name=p.name, steps=[])
+                    with self.assertRaises(ValueError):
+                        campaign.validate(plan, self.cases, campaign.FAKE, self.run)
+                else:
+                    campaign.check_budget(dict(self.plan, jobs=[job]), ledger)
+        self.assertEqual(ledger.entries, [])
+        self.assertFalse(ledger.path.exists())
+
+    def test_return_save_on_confirmed_route(self):
+        f = self.plan["fixture"]
+        job = next(j for j in self.plan["jobs"] if j["name"] == "saved-address")
+        step = next(s for s in job["steps"] if s["action"] == "s2:save-return")
+        self.assertEqual(step["before"]["stored"], f["stored"])
+        self.assertEqual(step["before"]["route"], f["spare"])
+        _, args, fields = devices.route("save-return", f, 37, self.run, self.root)
+        self.assertEqual((args.command, fields[0], args.persistence_specimen),
+                         ("save", f["spare"], f["drives"][0]["label"]))
+        with self.assertRaises(ValueError):
+            campaign.check_effects("save-return", [[1, 0x2300, 0, 2, 2]], f)
+        record = self.fake.hold(dict(board="s2", phase="after"), step, self.root)
+        self.assertEqual([frame[2] for frame in record["frames"]], [0x605, 0x585] * 3)
+        with self.assertRaises(ValueError):
+            wire(record, f, "save")
+        with self.assertRaises(ValueError):
+            wire(record, f, "start")
+        ledger = s2.Campaign(self.root / "ledger", False, True)
+        ledger.entries.append(dict(event="send", persistence_specimen=args.persistence_specimen))
+        with self.assertRaisesRegex(ValueError, "save budget"):
+            campaign.check_budget(dict(self.plan, jobs=[job], fixture=dict(f, save_budget=2)), ledger)
+
+    def test_witness_disagreement(self):
+        for name, action, field in (("quick", "s2:quick", "speed_mrpm"),
+                                    ("pair", "pair:fast", "wire_skew_us"),
+                                    ("absolute", "s2:absolute", "endpoint"),
+                                    ("relative", "s2:relative", "shaft_mdeg"),
+                                    ("counter", "s2:counter-zero", "coordinate_before"),
+                                    ("cadence", "hold:cadence", "heartbeat_us")):
+            p = next(p for p in PROCEDURES if p.name == name)
+            job = self.plan["jobs"][PROCEDURES.index(p)]
+            step = deepcopy(next(s for s in job["steps"] if s["action"] == action))
+            before = self.fake.hold(dict(board="s2", phase="before"), step, self.root)["state"]
+            data = self.fake.hold(dict(board="s2", phase="after"), step, self.root)
+            data["observed"][field] = 0
+            step["ranges"][field] = [0, 10000000]
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                campaign.settle(p, step, self.plan["fixture"], data, before, {})
+        step = self.plan["jobs"][0]["steps"][1]
+        data = self.fake.hold(dict(board="s2", phase="after"), step, self.root)
+        with self.assertRaisesRegex(ValueError, "tap"):
+            campaign.settle(PROCEDURES[0], step, self.plan["fixture"], data, data["state"], {"sdo": "bad"})
+
+    def test_station_console_and_pdo(self):
+        f = deepcopy(self.plan["fixture"])
+        f["s2"]["port"] = Item().device
+        station = devices.Instruments.__new__(devices.Instruments)
+        station.f, station.request, station.clock = f, 0, Clock()
+        board = pdo_test.Board()
+        board.queue.clear()
+        station.backend = pdo_test.Backend(board)
+
+        def ping(active):
+            return (f"PONG target=esp32s2 elf={f['s2']['elf']} running={active} active={active} "
+                    f"soak=0 trial=0 motion=0 pdo=8 watch=0 capture=0 routes={s2.ROUTE_PROTOCOL} "
+                    f"controlled=1,2 records=- baud={s2.BAUD}\n").encode()
+
+        def write(data):
+            board.writes.append(data)
+            board.queue.extend(board.replies[data])
+            return len(data)
+
+        board.write = write
+        board.replies = {b"p": ping(0), b"c": b"CAN ready bitrate=1000000\n",
+                         b"o": b"CONSOLE open bitrate=1000000\n",
+                         b"@1 host 0\n": encoded(dict(schema=devices.console.SCHEMA, type="reply",
+                                                       id=1, ok=True, result="selected")) + b"\n"}
+        station.execute("s2:start", 1, self.root)
+        self.assertEqual(board.writes, [b"p", b"c", b"o", b"@1 host 0\n"])
+        board.replies = {b"p": ping(1), b"x": b"SESSIONS closed 1\n",
+                         b"K1\n": pdo_test.comm_reply(), b"r": b"COMM record released\n"}
+        self.run.mkdir()
+        result = station.execute("pdo:K1", 2, self.run)
+        self.assertEqual([s["sent"] for s in result["steps"]], ["K1", "r"])
+        board.replies[b"p"] = ping(1) + ping(1)
+        bad = self.root / "ambiguous"
+        bad.mkdir()
+        with self.assertRaisesRegex(ValueError, "image or session"):
+            station.execute("pdo:K1", 3, bad)
+        self.assertEqual(board.writes[-2:], [b"r", b"p"])
+
+    def test_stationary_commissioning(self):
+        f = self.plan["fixture"]
+        for action in ("set", "requested", "shutdown-map", "change-id", "return-id"):
+            recipe = devices.commands(action, f, 17, -34)
+            node = f["spare"] if action == "requested" else 1
+            first = recipe.index(f"TX{node},17,1,-34")
+            self.assertEqual(recipe[first+1:first+3], ["r", f"useaddr {node}"])
+            self.assertEqual(devices.console.frame(recipe[first])[1], ("route", True))
+        recipe = devices.commands("requested", f, 18, 0)
+        self.assertEqual(recipe[:2], ["u", "nodes rebind 1 5"])
+        self.assertEqual(recipe[-2:], ["read identity 1000", "node-setting confirm requested 800"])
 
     def test_lost_save_never_repeated(self):
         def lose(request, step, directory):
             data = simulation.Fake.hold(self.fake, request, step, directory)
             if step["action"] == "s2:save" and request["phase"] == "after":
-                data["frames"].pop()
-                data["count"] -= 1
+                self.assertEqual(data["frames"][-3][3], "6000230000000000")
+                del data["frames"][-3:]
+                data["count"] -= 3
             return data
         self.fake.hold = lose
         result = campaign.execute(self.plan, self.cases, self.run, self.fake, {})

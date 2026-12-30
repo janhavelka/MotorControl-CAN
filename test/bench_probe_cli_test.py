@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Check finite runner CLI boundaries with serial imports forbidden in every child."""
 
+from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
 import subprocess
@@ -14,11 +15,10 @@ SCRIPT = ROOT / "scripts/bench_probe.py"
 VERSION = json.loads((ROOT / "library.json").read_text(encoding="utf-8"))["version"]
 SERIAL_GUARD = "CLI_TEST_SERIAL_IMPORT_FORBIDDEN"
 CHILD = '''
-import importlib.abc
 from pathlib import Path
 import runpy
 import sys
-class NoSerial(importlib.abc.MetaPathFinder):
+class NoSerial:
     def find_spec(self, fullname, path=None, target=None):
         if fullname.split(".")[0] == "serial":
             raise AssertionError("CLI_TEST_SERIAL_IMPORT_FORBIDDEN")
@@ -59,7 +59,7 @@ class RunnerCLI(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="CAN runner CLI ") as directory:
             command = [argument.replace("{log}", str(Path(directory) / "retained.jsonl"))
                        for argument in arguments]
-            result = subprocess.run([sys.executable, "-I", "-B", "-c", CHILD,
+            result = subprocess.run([sys.executable, "-I", "-S", "-B", "-c", CHILD,
                                      str(SCRIPT), *command], cwd=directory,
                                     capture_output=True, text=True, timeout=15)
             self.assertEqual(list(Path(directory).iterdir()), [], "CLI wrote an artifact before live execution")
@@ -71,6 +71,16 @@ class RunnerCLI(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0, result.stdout)
             self.assertTrue(result.stderr.strip(), "invalid arguments need a readable diagnostic")
         return result
+
+    def rejected(self, cases):
+        # Windows interpreter startup alone can exhaust the test deadline.
+        # Overlap independent children, keeping a fresh guard, process, cwd
+        # and artifact check for every single invalid argument list.
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            checks = [(args, pool.submit(self.invoke, args, expected=1)) for args in cases]
+            for args, result in checks:
+                with self.subTest(arguments=args):
+                    result.result()
 
     def live_arguments(self):
         return ["--port", "COM_NOT_A_REAL_FIXTURE", "--baud", "115200",
@@ -137,15 +147,15 @@ class RunnerCLI(unittest.TestCase):
         self.assertLessEqual(len(result.stdout.encode("utf-8")), 262144)
 
     def test_live_mode_requires_every_explicit_fixture_and_retention_argument(self):
-        self.invoke([], expected=1)
+        cases = [[]]
         arguments = self.live_arguments()
         for flag in ("--port", "--baud", "--profile", "--node", "--can-bitrate",
                      "--expected-library-version", "--log"):
-            with self.subTest(missing=flag):
-                shortened = arguments[:]
-                index = shortened.index(flag)
-                del shortened[index:index + 2]
-                self.invoke(shortened, expected=1)
+            shortened = arguments[:]
+            index = shortened.index(flag)
+            del shortened[index:index + 2]
+            cases.append(shortened)
+        self.rejected(cases)
 
     def test_invalid_live_values_fail_before_serial_or_log_creation(self):
         invalid = {
@@ -160,33 +170,31 @@ class RunnerCLI(unittest.TestCase):
             "--startup": ("0", "-1", "60.01", "nan", "inf"),
             "--request-timeout-ms": ("0", "-1", "60001", "1.5"),
         }
+        cases = []
         for flag, values in invalid.items():
             for value in values:
-                with self.subTest(flag=flag, value=value):
-                    arguments = self.live_arguments()
-                    if flag in arguments:
-                        arguments[arguments.index(flag) + 1] = value
-                    else:
-                        arguments += [flag, value]
-                    self.invoke(arguments, expected=1)
+                arguments = self.live_arguments()
+                if flag in arguments:
+                    arguments[arguments.index(flag) + 1] = value
+                else:
+                    arguments += [flag, value]
+                cases.append(arguments)
+        self.rejected(cases)
 
     def test_plan_checks_the_same_numeric_bounds_and_accepts_inclusive_maxima(self):
-        for flag, value in (("--node", "0"), ("--baud", "0"), ("--timeout", "nan"),
-                            ("--startup", "0"), ("--request-timeout-ms", "60001")):
-            with self.subTest(flag=flag):
-                self.invoke(["--plan-only", flag, value], expected=1)
+        self.rejected([["--plan-only", flag, value] for flag, value in (
+            ("--node", "0"), ("--baud", "0"), ("--timeout", "nan"),
+            ("--startup", "0"), ("--request-timeout-ms", "60001"))])
         self.plan("--node", "127", "--timeout", "60", "--startup", "60",
                   "--request-timeout-ms", "60000", "--release")
         self.plan("--node", "1", "--timeout", "0.001", "--startup", "0.001",
                   "--request-timeout-ms", "1")
 
     def test_campaign_repetition_and_unreviewed_routes_are_rejected_offline(self):
-        for arguments in (("--campaign", "quick"), ("--count", "2"), ("--repeat", "2"),
-                          ("--scenario", "motion"), ("--state-block", "errors"),
-                          ("--state-block", "history"), ("--state-block", "inputs")):
-            with self.subTest(arguments=arguments):
-                self.invoke(["--plan-only", *arguments], expected=1)
-        self.invoke(["--plan-only", "--self-test"], expected=1)
+        self.rejected([["--plan-only", *arguments] for arguments in (
+            ("--campaign", "quick"), ("--count", "2"), ("--repeat", "2"),
+            ("--scenario", "motion"), ("--state-block", "errors"),
+            ("--state-block", "history"), ("--state-block", "inputs"), ("--self-test",))])
 
 
 if __name__ == "__main__":

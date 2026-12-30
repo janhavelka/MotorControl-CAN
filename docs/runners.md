@@ -194,6 +194,133 @@ sensor client behaviors were adopted or rejected. The
 [campaign audit](audit/PROMPT_44_SOURCES.md) checks the finite runners and cleanup
 differences. [The source map](source_map.md) locates implementations and tests.
 
+## Driver campaign
+
+The [procedure inventory](../scripts/hil_plan.py) maps every group in
+[SEQUENCE.json](prompts/driver/SEQUENCE.json) to a case, Work item,
+dependencies, observations or refusal, and the original P report.
+Use a console Python 3.12 interpreter from the checkout. The four offline
+modes need only Git and the standard library. The output directory must be new.
+
+```text
+python scripts/hil.py --plan
+python scripts/hil.py --preflight
+python scripts/hil.py --rehearse --out .build/simulation-001
+python scripts/hil.py --replay .build/simulation-001
+```
+
+Exit 2 from preflight lists outstanding host gates. Exit 1 indicates an
+invalid plan, damaged evidence or an inhibited run. Rehearsal exercises
+all observations, including mutually exclusive fixture conditions. Its
+`synthetic-v1` files illustrate the JSON shapes. Never use these records
+as a handoff, measurement, campaign ledger or installation proof. Replaying
+a recorded run verifies its checks and cannot change its evidence class.
+
+### Frozen handoff
+
+Only [30](prompts/driver/30_hil.md) can use the attended form
+`python scripts/hil.py --attended FREEZE --review REVIEW --pin REVIEW_SHA256 --out NEW_DIR`.
+All paths for this form must stay outside the checkout. It requires pyserial
+3.5, interactive attendance, all host exits, a clean main at the approved
+revision and the separate decisions of 18 and 19. The pin is the lowercase
+SHA-256 of the exact review bytes from the independent handoff. A local
+digest alone does not establish who approved a plan. The runner neither
+builds nor installs firmware. The [controlled installation path](../scripts/s2_flash.py)
+and [reset guard](prompts/COMMON.md#current-bench-rules) remain separate.
+
+* FREEZE is UTF-8 JSON with `kind=attended-v1`, a unique `session`, exact
+  40-hex `revision`, `plan_sha256` from `hil_campaign.plan_hash`, `fixture`
+  and ordered `jobs`. The digest covers the manifest and procedure inventory
+  including the case file hashes. Each name occurs once. A selected job has
+  `initial`, `restore` and ordered `steps`. Steps bind `action`,
+  `approval` (procedure/one-based action number/instrument:request),
+  `before`, `after`, `writes` and `ranges`. Each range is an inclusive
+  pair of integers. Approval numbers count only executed steps.
+  Prefixes and commands are fixed in the runner. No shell text is accepted.
+* Use `exclude` with a reason for unavailable work. Fixed refusals must
+  keep their original reason. Only words, quick, absolute and maps allow
+  `retained` with the reviewed SHA-256 of `NAME.observation.json`. Its
+  `independent-observation` kind, procedure, package, reviewer, scope,
+  fixture ID, drives, settings, restoration and uncertainty must match.
+  The independent reviewer must establish applicability of the observations.
+  A campaign summary cannot fill this slot. Exclusion blocks dependents.
+* REVIEW binds `candidate_sha256` of FREEZE, `verified_revision`,
+  `independent_review="18"`, `stage="19"`, `reviewer`, `approved=true`,
+  `expires` in Unix seconds and `ledger_sha256`. Beside FREEZE keep
+  `ledger.jsonl`, `backup.json`, `s2.elf`, `s2.binary`, `installed.elf`
+  and `installed.binary`. The binaries are the corresponding app BIN files.
+  The fixture binds all four SHA-256 values, installation records and
+  `backup_sha256`. An interrupted admission consumes the plan. Preserve
+  the private evidence, ledger and any stale locks for review.
+* The fixture also binds both specimen labels, firmware, eight raw identity
+  fields in S2 order, modes, stored address, spare, rates, settings, both
+  95-word communication images in `communication_fields()` order, peer IDs,
+  node bindings, timing, travel, error and save budgets and the exact return
+  target. [Validation](../scripts/hil_campaign.py) checks the selected
+  steps and reserves room for restoration against the existing S2 ledger.
+  The full synthetic itinerary exceeds the live motion caps. Review a
+  feasible subset using independently retained prerequisites. Never drop
+  previous attempts or increase a cap to make a plan fit.
+
+### Connections and holds
+
+The S2 path uses the [S2 bench](../examples/s2_bench/README.md) with
+ESP-IDF 5.5.5, route protocol 21, PDO protocol 8, the recorded ESP-Prog2
+identity, matching console baud and the 1 Mbit/s startup configuration
+(TX17, RX16, S18). The installed path uses the passive
+[two-axis S3 image](../examples/two_axis_idf/README.md) built from
+the relocated packages with the same SDK. It has a separate USB identity,
+baud, pins and transceiver. That console has no flash hash query. Verify
+the installation record independently. Only one controller owns the
+network. The handover requires evidence that the earlier owner is offline.
+The tap is listen-only and independent of both controllers. The freeze
+names both shaft witnesses, shared measurement clock, independent cutoff,
+torque instrument, meter and switches. See the [case table](reports/residual_software_audit.md#29)
+for conditions that keep a trial closed.
+
+The instrument interface is a local file drop for measured records, including
+manual measurements. No service is launched. The operator confirms attendance
+once. For each phase the station publishes `before.request.json` or
+`after.request.json` in the numbered procedure directory. The independent
+recorder publishes the corresponding `PHASE.input.json` atomically within
+120 seconds, with a copy of the exact request, including nonce, session,
+phase, approval, board and step digest. Its Unix `time_ms` must be at or
+after issue and at most five seconds old. Each phase needs current presence,
+exclusive ownership, cutoff, instrument readiness and separate approval.
+One approval covers only its specified finite recipe and its declared
+effects. Wiring, isolation, restart, save, return and handover have distinct
+holds. A manual hold generates no controller request.
+
+Both records include the operator, fixture, wiring, cutoff plan, instrument
+IDs, selected image hashes and installation, settings and two ordered axis
+records. The state fields are label, firmware, identity, raw status and
+monitor, mode, fault, signed native position, velocity, stationary and
+pending. Pre-action facts also cover protection, reference validity, travel
+limits and any special prerequisites from `check_start`. After-action
+records include `safe_to_continue`, `restored`, `observed` keyed by
+the exact frozen ranges and the independent capture. Boolean observations
+in ranges use 1 for confirmed. Measurements carry units in the field names.
+Keep the underlying photos, calibrated traces, incident and field comparison
+records with the private fixture evidence. A failed or missing observation
+ends execution. No automatic retry, recovery write or resume is available.
+
+The tap records `frames` as [zero-based sequence, relative microseconds,
+standard CAN ID, data hex] in increasing timestamp order with `count`,
+`complete=true` and `dropped=0`. It must flag unknown, extended, remote,
+truncated or overflowed traffic as incomplete. Maximum 8,192 frames per
+action and 1 MiB per JSON document. The decoder compares the ordered
+expedited downloads [node, index, subindex, width, unsigned little-endian
+value] and replies, native S2 SDO transcript and independent readings.
+Never infer physical motion, a remote stop or internal cycle identity
+from timestamps or acknowledgements alone.
+
+The run keeps the plan and review, requests, normalized witness copies,
+intent before dispatch, native result, raw adapter files and a
+`summary.json` with trial, report, action, digests, exclusions, uncertainty
+and cleanup. A missing summary or inhibited run stays open. A verified
+record still requires independent disposition in its P report. Neither
+the runner nor replay grants hardware qualification.
+
 ## Finite campaign tools
 
 The six-file family shares one parser and evidence path:

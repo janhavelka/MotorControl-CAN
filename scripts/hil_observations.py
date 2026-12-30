@@ -85,7 +85,9 @@ def wire(record, f, key):
         if request:
             require(node not in pending and data[0] in (0x40, 0x2f, 0x2b, 0x23), "duplicate or invalid request")
             if data[0] == 0x40:
-                require(not any(data[4:]) and index != 0x2300, "invalid or prohibited upload")
+                require(not any(data[4:]) and (index != 0x2300 or
+                        key in ("save", "save-return") and node == (1 if key == "save" else f["spare"]) and sub == 0 and
+                        len(reads[node, index, sub]) == len(writes) < 2), "invalid or prohibited upload")
             pending[node] = data
             continue
         tx = pending.pop(node, None)
@@ -96,7 +98,10 @@ def wire(record, f, key):
             reads[node, index, sub].append((width, int.from_bytes(data[4:4 + width], "little")))
         else:
             require(kind == "download_ack" and not any(data[4:]), "download not acknowledged")
+            if index == 0x2300:
+                require(key in ("save", "save-return") and len(reads[node, index, sub]) == 1, "missing pre-save read")
             size = {0x2f: 1, 0x2b: 2, 0x23: 4}[tx[0]]
+            require(not any(tx[4 + size:]), "nonzero download padding")
             writes.append([node, index, sub, size, int.from_bytes(tx[4:4 + size], "little")])
     require(not pending, "unconfirmed transfer, possible effects")
     return reads, writes, times
@@ -129,6 +134,10 @@ def check_readings(proc, action, step, f, record, before):
         require(integer(value, low, high), "outside reviewed acceptance for " + name)
     reads, writes, times = wire(record, f, key)
     require(encoded(writes) == encoded(step["writes"]), "unexpected, missing or repeated download")
+    # A reply on a different SDO channel cannot identify this operation.
+    routes = ({1, 2} if key in ("both", "fast") else {2} if key in ("peer", "peer-snapshot", "peer-enable", "K2")
+              else {f["spare"]} if key in ("requested", "restore", "save-return") else {1})
+    require(all(k[0] in routes for k in reads if isinstance(k, tuple)), "wrong read binding")
     after = record["state"]
     primary = after[0]
     check_state(after, f, released=key not in ("enable", "halt", "enabled-idle", "peer-enable"), pair=key == "peer-enable",
@@ -168,11 +177,16 @@ def check_readings(proc, action, step, f, record, before):
     if key in ("change-id", "return-id", "shutdown-map"):
         for _, idx, sub, width, value in writes[-5:]:
             require(reads[1, idx, sub][-1:] == [(width, value)], "RPDO verification missing")
-    if key in ("parameters", "restore-ramps"):
+    if key in ("parameters", "readiness-actions"):
         for idx, value in ((0x6081, f["rpm"]), (0x6083, step["after"]["up_ms"]), (0x6084, f["down_ms"])):
             require(reads[1, idx, 0][-1:] == [(4, value)], "ramp readback differs")
     if key == "scale":
         require(reads[1, 0x2201, 0] == [(2, step["after"]["scale"])], "cold subdivision differs")
+    if key in ("save", "save-return"):
+        # BenchRoute's two scoped acquisitions bracket the one save. The
+        # raw values are retained without assigning a completion meaning.
+        require([width for width, _ in reads[step["before"]["route"], 0x2300, 0]] == [2, 2],
+                "missing save evidence")
     if key in ("set", "before", "requested", "restore"):
         node = f["spare"] if key in ("requested", "restore") else 1
         require(reads[node, 0x2203, 0][-1:] == [(2, step["after"]["stored"])], "node setting differs")
@@ -180,6 +194,19 @@ def check_readings(proc, action, step, f, record, before):
         expected = int(key[-1])
         require(primary["mode"] == expected and (1, expected) in reads[1, 0x6061, 0], "display differs")
     require(primary["mode"] == record["settings"]["mode"], "unexpected drive mode")
+    if key in ("readiness-actions", "limits-snapshot", "peer-snapshot", "readiness-io", "readiness-tuning",
+               "enable", "peer-enable", "cancel", "absolute", "relative", "velocity", "halt", "quick",
+               "halt-release", "motor-release", "replace", "ramp", "counter-zero", "fast"):
+        for node in routes:
+            axis = after[node - 1]
+            for idx, width, field in ((0x6041, 2, "status"), (0x2100, 2, "monitor"), (0x6061, 1, "mode"),
+                                      (0x6064, 4, "position"), (0x606c, 4, "velocity")):
+                # Halt monitors the status and displayed mode. The shaft witness
+                # supplies standstill independently of earlier motion feedback.
+                if key == "halt" and idx in (0x6064, 0x606c):
+                    continue
+                require(reads[node, idx, 0][-1:] == [(width, axis[field] & 0xffffffff)],
+                        "final " + field + " differs from the tap")
     if key in ("enable", "peer-enable", "cancel"):
         node = 2 if key == "peer-enable" else 1
         require(all(len(reads[node, idx, 0]) == 1 for idx in (0x607a, 0x60ff)), "target read missing or repeated")
@@ -194,8 +221,14 @@ def check_readings(proc, action, step, f, record, before):
                 0 < values["stopped_us"] <= f["travel_ms"] * 1000, "travel or stop limit")
         if key in ("absolute", "relative"):
             expected = f["end"] if key == "absolute" else f["start"] + f["delta"]
+            # Use the independently reviewed shaft relation. The subdivision
+            # word alone gives no physical calibration. Keep the ratio exact.
+            displacement = expected - f["start"]
+            error = values["shaft_mdeg"] * f["pulses_per_turn"] - displacement * 360000
             require(primary["position"] == expected == values["endpoint"] and
-                    (expected - f["start"]) * values["direction"] > 0, "endpoint or direction")
+                    values["scale"] == step["before"]["scale"] and
+                    displacement * values["direction"] > 0 and values["shaft_mdeg"] * values["direction"] > 0 and
+                    abs(error) <= f["angle_error_mdeg"] * f["pulses_per_turn"], "endpoint or direction")
         if key in ("halt", "quick", "velocity"):
             require(values["speed_mrpm"] > 0 and abs(values["speed_mrpm"] - f["rpm"] * 1000) <= f["error_mrpm"],
                     "speed outside calibrated error")
@@ -204,11 +237,13 @@ def check_readings(proc, action, step, f, record, before):
                     values["initial_mrpm"] != values["changed_mrpm"], "no measured trajectory change")
     if key == "cadence":
         ticks = times[0x701]
-        require(len(ticks) >= 3 and all(abs(b - a - 1000000) <= f["jitter_us"]
+        require(len(ticks) >= 3 and values["heartbeat_us"] == ticks[-1] - ticks[-2]
+                and all(abs(b - a - 1000000) <= f["jitter_us"]
                                         for a, b in zip(ticks, ticks[1:])), "heartbeat cadence")
     if key == "shutdown10":
         pulses = times[0x80]
         require(len(pulses) == 10 and len(times[0x501]) == 1 and times[0x181] and
+                reads[1, 0x6041, 0] == [(2, primary["status"])] and values["disarmed"] == 1 and
                 times[0x601] and times[0x581] and times[0x501][0] < times[0x601][-1] and
                 all(abs(b - a - 10000) <= f["jitter_us"] for a, b in zip(pulses, pulses[1:])),
                 "independent cycle incomplete")
@@ -228,17 +263,24 @@ def check_readings(proc, action, step, f, record, before):
                 all(reads[1, index, 0] and
                 reads[1, index, 0][-1][1] == 0 for index in (0x603f, 0x1001)), "fault history or final errors")
     if key == "counter-zero":
-        require(before[0]["position"] != 0 and primary["position"] == 0, "counter change not observed")
+        require(before[0]["position"] == values["coordinate_before"] != 0 and primary["position"] == 0
+                and values["reference_retired"] == 1, "counter change not observed")
     if key == "fast":
-        require(times[0x601] and times[0x602] and values["stop_one_us"] > 0 and values["stop_two_us"] > 0,
-                "missing paired observation")
+        stops = {address: us for _, us, address, raw in record["frames"] if address in (0x601, 0x602)
+                 and raw.lower() == "2b4060000b000000"}
+        require(len(stops) == 2 and abs(stops[0x601] - stops[0x602]) == values["wire_skew_us"] and
+                all(0 < values[k] <= f["travel_ms"] * 1000 for k in ("stop_one_us", "stop_two_us")),
+                "missing paired observation or inconsistent stop skew")
     if key in ("interrupt", "peer"):
-        require(times[0x702] and not times[0x701], "peer loss or interrupted axis still present")
+        require(times[0x702] and not times[0x701] and values["peer_frames"] == len(times[0x702]),
+                "peer loss or interrupted axis still present")
     if key in ("both", "peer"):
         for node in ((1, 2) if key == "both" else (2,)):
             require(reads[node, 0x6061, 0] == [(1, after[node - 1]["mode"])], "installed binding not observed")
     if key == "cold":
-        require(times[0x701] and values["reference_retired"] == 1, "cold evidence missing")
+        boot = 0x700 + (f["spare"] if step["after"]["stored"] == f["spare"] else 1)
+        require([addr for _, _, addr, raw in record["frames"] if addr > 0x700 and raw == "00"] == [boot]
+                and values["reference_retired"] == values["power_cycle"] == 1, "cold evidence missing")
     if key in ("identify", "requested", "125000", "250000", "rateBack") or action == "console:original":
         identity(reads, f, f["spare"] if key == "requested" else 1)
     return dict(count=record["count"], writes=writes, values=values)

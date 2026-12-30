@@ -10,7 +10,7 @@ import s2_bench as s2
 import s2_bench_console as console
 import s2_evidence
 import s2_pdo as pdo
-from hil_plan import require
+from hil_plan import digest, encoded, require
 
 
 def route(key, fixture, number, run, target, baseline=None):
@@ -23,7 +23,12 @@ def route(key, fixture, number, run, target, baseline=None):
         command = "limits-snapshot"
     elif key in ("first", "original"):
         command, extra = "subdivision", ["--value", f["scales"][key]]
-    elif key == "save":
+    elif key in ("save", "save-return"):
+        command = "save"
+        # A restore changes the stored value. The confirmed peer remains
+        # on the spare binding until a separately witnessed restart.
+        if key == "save-return":
+            node = f["spare"]
         extra = ["--persistent", "--persistence-specimen", f["drives"][0]["label"]]
     elif key in ("mode1", "mode3"):
         extra = ["--cycles", 4, "--interval-ms", 200]
@@ -78,31 +83,35 @@ def route(key, fixture, number, run, target, baseline=None):
     return argv, args, fields
 
 
-def commands(key, f):
+def commands(key, f, number, position):
     """One-use console recipes. Numeric fields are checked before constructing lines."""
     addr, record = f["spare"], f["review"]
     change = f"released-state dip={record}:0 route-back={record}"
     review = f"fixture={record} firmware={record} procedure={record} authorization={record}"
+    # Commissioning is placed over an attached stationary axis. TX names
+    # no motion prerequisites. Release its dump before borrowing the arena.
+    def attach(node):
+        return [f"TX{node},{number},1,{position}", "r", f"useaddr {node}"]
     if key in ("125000", "250000", "rateBack"):
         rate = f["bitrate"] if key == "rateBack" else int(key)
         return [f"bitrate reopen {rate}", "useaddr 1", "read identity 1000"]
     if key in ("change-id", "return-id"):
         cob = f["new_id" if key == "change-id" else "old_id"]
-        return ["useaddr 1", f"rpdo configure 4 cobid={cob} event={f['event']} {review}"]
+        return [*attach(1), f"rpdo configure 4 cobid={cob} event={f['event']} {review}", "u"]
     return {
         "identify": ["useaddr 1", "read identity 1000", "read state status 1000"],
         "scale": ["useaddr 1", "driver read driver"],
         "parameters": ["useaddr 1", "driver read motion-parameters"],
-        "restore-ramps": [f"driver set {f['rpm']} {f['up_ms']} {f['down_ms']}", "driver read motion-parameters"],
-        "set": ["useaddr 1", f"node-setting set {addr} {change}"],
+        "set": [*attach(1), f"node-setting set {addr} {change}"],
         "before": ["node-setting confirm before 500"],
-        "requested": [f"nodes rebind 1 {addr}", f"useaddr {addr}", "read identity 1000",
+        "requested": ["u", f"nodes rebind 1 {addr}", *attach(addr), "read identity 1000",
                       "node-setting confirm requested 800"],
         "restore": [f"node-setting restore {f['stored']} {change}"],
-        "original": [f"nodes rebind {addr} 1", "useaddr 1", "read identity 1000", "read state status 1000"],
-        "shutdown-map": ["useaddr 1", f"rpdo shutdown-map 4 cobid=1281 event=1000 {review} trial={record}"],
+        "original": ["u", "o", "host 0", f"nodes rebind {addr} 1", "useaddr 1", "read identity 1000",
+                     "read state status 1000"],
+        "shutdown-map": [*attach(1), f"rpdo shutdown-map 4 cobid=1281 event=1000 {review} trial={record}"],
         "operational": ["useaddr 1", "nmt start addressed"],
-        "preop": ["nmt preop addressed"],
+        "preop": ["nmt preop addressed", "u"],
         "shutdown10": ["sync arm", f"rpdo shutdown10 4 trial={record} released8050={record} 2000"],
     }[key]
 
@@ -135,9 +144,33 @@ def checked_route(path, key):
     else:
         require(report.verdict == "complete" and not report.failure, "native route failed")
     result = dict(native=report.verdict, digest=report.sha256, terminals=report.terminals)
+    # Compare both directions of the independent tap with the S2, excluding
+    # local transmit notices (k=2) and unrelated asynchronous traffic.
+    result["sdo"] = sdo_digest((r.values["id"], r.values["data"]) for r in report.records
+                               if r.kind == "TRAFFIC" and r.values["k"] in (0, 1))
     if key == "cancel":
         result.update(cancelled=parents[0], guard=guards[0])
     return result
+
+
+def sdo_digest(frames):
+    return digest(encoded([(address, payload.lower()) for address, payload in frames
+                           if 0x580 < address < 0x600 or 0x600 < address < 0x680]))
+
+
+def consumer_requests(f, key):
+    board = f["installed"]
+    if key == "start":
+        return [(0, f"start-exclusive {board['tx']} {board['rx']} {f['bitrate']} 1 2")]
+    require(key in ("both", "peer"), "unknown consumer request")
+    return [(slot, f"mode {slot}") for slot in ((2,) if key == "peer" else (1, 2))]
+
+
+def pdo_steps(key, f):
+    begin, end = pdo.CHECKED[key[0]]
+    return pdo.check_plan(dict(purpose=key, authorization=str(f["review"]), steps=[
+        dict(send=key, expect=begin, end=end, end_timeout_s=60),
+        dict(send="r", expect=pdo.RELEASE_LINES[pdo.HOLDS[key[0]]])]))
 
 
 class Instruments:
@@ -148,6 +181,7 @@ class Instruments:
         self.backend, self.clock = s2.RealBackend(), s2.RealClock()
         self.baseline = None
         self.request = self.installed_request = 0
+        self.console_open = False
 
     def execute(self, action, number, directory):
         tool, key = action.split(":")
@@ -190,9 +224,10 @@ class Instruments:
             capture = pdo.Capture(port, self.clock)
             try:
                 facts, reason = pdo.preflight(capture)
-                require(not reason and facts["elf"] == device["elf"] and
+                require(not reason and s2.ping_well_formed(facts) and facts["elf"] == device["elf"] and
                         facts["routes"] == str(s2.ROUTE_PROTOCOL) and facts["baud"] == str(device["baud"]) and
-                        facts["watch"] == "0" and facts["capture"] == "0" and
+                        facts["watch"] == "0" and facts["capture"] == "0" and facts["pdo"] == "8" and
+                        len(capture.lines) == 1 and facts["records"] == "-" and
                         not capture.partial and not port.in_waiting and not s2.unrequested_restart(capture.data, 0),
                         "S2 image or session differs")
                 if key == "start":
@@ -201,18 +236,19 @@ class Instruments:
                 require(facts["active"] == facts["running"] == "1", "controller inactive")
                 if tool == "pdo":
                     self.console(port, directory, ["x"])
-                    begin, end = pdo.CHECKED[key[0]]
-                    steps = pdo.check_plan(dict(purpose=key, authorization=str(f["review"]), steps=[
-                        dict(send=key, expect=begin, end=end, end_timeout_s=60),
-                        dict(send="r", expect=pdo.RELEASE_LINES[pdo.HOLDS[key[0]]])]))
-                    rows, outcome = pdo.run_steps(steps, capture, self.clock)
+                    rows, outcome = pdo.run_steps(pdo_steps(key, f), capture, self.clock)
                     require(outcome == "completed" and not capture.partial and
                             not any("unparsed" in row for row in rows) and
                             not s2.unrequested_restart(capture.data, 0), "incomplete PDO exchange")
                     return dict(steps=rows)
                 if tool == "console":
-                    return self.console(port, directory, commands(key, f))
+                    lines = commands(key, f, number, self.position)
+                    if not self.console_open:
+                        lines = ["o", "host 0", *lines]
+                    return self.console(port, directory, lines)
                 require(tool == "pair", "unknown instrument")
+                if not self.console_open:
+                    self.console(port, directory, ["o", "host 0"])
                 return self.pair(port, directory, number)
             finally:
                 with (directory / "instrument.bin").open("xb") as stream:
@@ -223,33 +259,38 @@ class Instruments:
             session = console.Session(port, time.monotonic, stream, lambda _: None)
             args = SimpleNamespace(baud=self.f["s2"]["baud"], terminal_timeout=30, timeout=5, no_terminal=False)
             for line in lines:
-                if not release and line not in console.BYTE_REPLIES:
+                if not release and line not in console.BYTE_REPLIES and not line.startswith("TX"):
                     self.request += 1
                     line = f"@{self.request} {line}"
                 console.run_step(session, line, args)
                 session.check_restart()
+                if line.startswith("TX"):
+                    if session.record_open:
+                        session.until(lambda _: True if not session.record_open else None, args.terminal_timeout)
+                if line in ("o", "u"):
+                    self.console_open = line == "o"
                 require(not session.pending and not session.record_open, "unsettled console output")
                 if line.startswith("@") and self.request in session.terminals:
                     terminal = session.terminals[self.request]
                     require(not terminal.get("uncertain") and terminal.get("ok") is True, "uncertain console terminal")
-            if session.operations:
-                console.run_step(session, "release-all", args)
-                self.request = session.highest
+                if session.operations:
+                    # The next acquisition can require the same arena, even in a single recipe.
+                    console.run_step(session, "release-all", args)
+                    self.request = session.highest
+                    session.check_restart()
+                    require(not session.pending and not port.in_waiting, "unsettled release")
             return dict(lines=lines, results=session.terminals)
 
     def installed(self, port, key, directory):
-        board = self.f["installed"]
         require(not port.in_waiting, "unexpected S3 console prefix")
         with (directory / "serial.bin").open("xb") as stream:
             replies = []
-            for slot in (0,) if key == "start" else (2,) if key == "peer" else (1, 2):
+            for slot, command in consumer_requests(self.f, key):
                 if slot:
                     self.installed_request += 1
-                    command = f"mode {slot}"
                     mode = {1: 1, 3: 2}[self.f["drives"][slot - 1]["mode"]]
                     expected = f"axis {slot} request {self.installed_request} mode {mode} outcome 1 execution 1"
                 else:
-                    command = f"start-exclusive {board['tx']} {board['rx']} {self.f['bitrate']} 1 2"
                     expected = "controller started"
                 data = command.encode() + b"\n"
                 require(port.write(data) == len(data), "short consumer write")
