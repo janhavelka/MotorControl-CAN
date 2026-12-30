@@ -242,6 +242,9 @@ and [reset guard](prompts/COMMON.md#current-bench-rules) remain separate.
   `retained` with the reviewed SHA-256 of `NAME.observation.json`. Its
   `independent-observation` kind, procedure, package, reviewer, scope,
   fixture ID, drives, settings, restoration and uncertainty must match.
+  Both records bind `fixture_sha256` to the complete fixture using
+  `hil_plan.digest(hil_plan.encoded(fixture))`. The external record needs
+  integer `observations` for every field in the procedure's `observes`.
   The independent reviewer must establish applicability of the observations.
   A campaign summary cannot fill this slot. Exclusion blocks dependents.
 * REVIEW binds `candidate_sha256` of FREEZE, `verified_revision`,
@@ -255,6 +258,7 @@ and [reset guard](prompts/COMMON.md#current-bench-rules) remain separate.
 * The fixture also binds both specimen labels, firmware, eight raw identity
   fields in S2 order, modes, stored address, spare, rates, settings, both
   95-word communication images in `communication_fields()` order, peer IDs,
+  both nine-word input baselines (`baseline.io` and `peer_io`),
   node bindings, timing, travel, error and save budgets and the exact return
   target. [Validation](../scripts/hil_campaign.py) checks the selected
   steps and reserves room for restoration against the existing S2 ledger.
@@ -298,7 +302,10 @@ monitor, mode, fault, signed native position, velocity, stationary and
 pending. Pre-action facts also cover protection, reference validity, travel
 limits and any special prerequisites from `check_start`. After-action
 records include `safe_to_continue`, `restored`, `observed` keyed by
-the exact frozen ranges and the independent capture. Boolean observations
+the exact frozen ranges and the independent capture. Each step requires
+verified cleanup to its declared `after` state, including any temporary
+setting. Each procedure also requires return to the initial settings
+and modes. A failed cleanup inhibits the next step. Boolean observations
 in ranges use 1 for confirmed. Measurements carry units in the field names.
 Keep the underlying photos, calibrated traces, incident and field comparison
 records with the private fixture evidence. A failed or missing observation
@@ -314,10 +321,21 @@ value] and replies, native S2 SDO transcript and independent readings.
 Never infer physical motion, a remote stop or internal cycle identity
 from timestamps or acknowledgements alone.
 
+The timer observation covers three or more matching TPDO1 samples after
+the reviewed change from 0 to 100 ms. Its return checks 0 ms and the full
+configuration. The changed-ID receiver observation has its own single
+0006, elapsed microseconds and independent expiry witness. That procedure
+and the clocked Shutdown trial both require a witnessed restart and
+verification of the original empty RPDO4 map before peer reconnection.
+Every addressed NMT transition needs its subsequent matching heartbeat.
+
 The run keeps the plan and review, requests, normalized witness copies,
 intent before dispatch, native result, raw adapter files and a
 `summary.json` with trial, report, action, digests, exclusions, uncertainty
-and cleanup. A missing summary or inhibited run stays open. A verified
+and cleanup. `parent_uncertain` preserves the cancelled enable or the
+individual interrupted moves even after a separately verified stop.
+Replay checks the original input files and distinct nonces against the
+recorded holds. A missing summary or inhibited run stays open. A verified
 record still requires independent disposition in its P report. Neither
 the runner nor replay grants hardware qualification.
 

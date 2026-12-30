@@ -4,15 +4,14 @@
 
 ## Next ready
 
-Select **[29 · Implement and rehearse the attended campaign runner](29_campaign_host.md)**
+Select **[18 · Audit the integrated software independently](18_review.md)**
 through the [AgentCore handoff](../START_HERE.md#agentcore-in-vs-code) on
-`main` tracking `origin/main`. Use the
-[timing](../../reports/residual_software_audit.md#17),
-[drive](../../reports/residual_software_audit.md#27) and
-[bus and consumer](../../reports/residual_software_audit.md#28) handoffs,
-including interrupted PDO restoration, dropped diagnostic tails and
-compact watches that span a transfer.
-Keep the rehearsal offline. The attended measurements remain with step 30.
+`main` tracking `origin/main`. Use the [P6 review](../../reports/P6.md#09),
+[consumer integration](../../reports/P8.md#12),
+[timing comparison](../../reports/residual_software_audit.md#17) and
+[campaign rehearsal](../../reports/residual_software_audit.md#29).
+Keep the review offline. Candidate freeze and attended measurements
+remain with steps 19 and 30.
 
 ## Host work
 
@@ -45,7 +44,7 @@ leaves the package's physical and CI requirements open.
 | 17 | [Measure service gaps and queue pressure](17_timing.md) | COMPLETE | [Independent review at `710d53a8`](../../reports/residual_software_audit.md#17) verified both capacities, matched position, soak settlement, compact watch replay and local validator timing. Fixed UART attribution, sequence bounds and the supplemental PDO guard fixture. S41 attribution, loaded image and real position timing, 3 Mbaud behavior and remote CI remain unverified. |
 | 27 | [Drive host closure](27_drive_host.md) | COMPLETE | [Independent review at `29193dfd`](../../reports/residual_software_audit.md#27) verified the four host exits, stop budgets and specimen accounting. Fixed persistence replay and restore backup checks. Physical cases and remote CI remain unverified. |
 | 28 | [Bus and consumer host closure](28_bus_host.md) | COMPLETE | [Review through `d6cf89f6` and nine trial groups](../../reports/residual_software_audit.md#28) cover the PDO request and restore checks, interrupted watches, P6 refusals and relocated consumer. Five compile-only images rechecked. Physical blockers remain and remote CI is deferred and unverified. |
-| 29 | [Campaign rehearsal](29_campaign_host.md) | In progress | [Offline execution and replay](../../reports/residual_software_audit.md#29) cover all 21 groups. Complete local verification and queue checks. |
+| 29 | [Campaign rehearsal](29_campaign_host.md) | COMPLETE | [Offline rehearsal, replay and verification](../../reports/residual_software_audit.md#29) cover 21 groups, 169 actions and 16 explicit exclusions. Both interruption points per action, 215 contracts, packages and Doxygen passed. Physical evidence and remote CI remain unverified. |
 | 18 | [Audit the integrated software independently](18_review.md) | Pending | Reconcile cross-module regressions, evidence and unresolved findings. |
 | 19 | [Prepare the scoped firmware handoff](19_candidate.md) | Pending | P8 work 4–5. Verify the supported subset and identify every deferred check. |
 
@@ -68,7 +67,7 @@ per procedure. P7 below records the completed inventory only.
 | 23 | [P5 · Faults](23_faults.md) | Blocked | [P5 review](../../reports/P5.md#resumed-review) covers the original 11 tests, the conflicting EMCY regression, I04 and the [reset inventory](../../reports/prompt_50_fault_evidence.json). Recheck both driver settings cases at the next exit. [Recovery](../../bench/20261210-attended/runs.zip) required explicit action. [03](../../reports/residual_software_audit.md#03) checked the host path. [Local checks passed](../../reports/P5.md#verification-follow-up). Verify a natural fault, shaft and reference effects, post-loss identity and independent CAN ordering. Remote CI deferred. |
 | 24 | [P4 · PDO and synchronization](24_sync.md) | Blocked | [P4 report](../../reports/P4.md) covers all 89 keys, identifier changes, delayed samples, pulse inhibition and per-axis stops. [Both Shutdown experiments restored](../../bench/20261217-clocked/README.md#second-restoration). Verify the ID change and timers on isolated hardware, remote buffering and withdrawal, sample timing and moving stop skew. Shared quick stop excluded. |
 | 25 | [P6 · Homing and I/O](25_homing_io.md) | Partial | [Input baseline](../../reports/prompt_77.md), [wired stop software](../../reports/residual_software_audit.md#04) and [05–09 host review](../../reports/P6.md#09). Start with a fresh two-node baseline and the [attended checks](../../reports/P6.md#attended-checks-and-p8-exclusions). O2, first retreat and each home method need independent observations. Switch response, mode-6 enable and return, setup and offset, drive enforcement, output mapping and DOCOM measurements, filter timing and motor-specific tuning remain open. |
-| 26 | [P8 · Handoff](26_handoff.md) | Partial | [Step 28](../../reports/residual_software_audit.md#28) revalidated the relocated consumers, installed guard, both fake bindings and the separate ESP32-S3 images. Campaign rehearsal, candidate checks, attended two-drive operation, loss and restoration, and exact-commit CI remain open. |
+| 26 | [P8 · Handoff](26_handoff.md) | Partial | [Step 28](../../reports/residual_software_audit.md#28) revalidated the relocated consumers, installed guard, both fake bindings and the separate ESP32-S3 images. [Step 29](../../reports/residual_software_audit.md#29) rehearsed handover, mode reads and interruption. Candidate checks, attended two-drive operation, loss and restoration, and exact-commit CI remain open. |
 | P7 | [Coverage](../../reports/P7.md#inventory-at-30b976e4) | COMPLETE | [P7 report](../../reports/P7.md) accounts for 202 entries and 53 manual keys. [Node 1](../../bench/20261103T0118Z-identity1/rx.txt) and [node 2](../../bench/20261103T0118Z-identity2-b/rx.txt) returned one-byte versions and count 5. P1 and P5 subsequently added three standalone reads. See [I04](../../backlog.md#identity-and-read-coverage). |
 
 Use the [coverage guide](../../coverage.md), [backlog](../../backlog.md) and

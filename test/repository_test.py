@@ -252,6 +252,9 @@ class RepositoryTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
         self.build = self.root / "isolated build"
+        # Each test owns a fresh tree. Create each parent once instead of
+        # provoking a mkdir failure and stat for every sibling fixture.
+        self.parents = {self.root}
         for relative in FILES:
             self.write(relative, "fixture\n")
         self.metadata = json.loads((ROOT / "library.json").read_text(encoding="utf-8"))
@@ -307,7 +310,9 @@ class RepositoryTests(unittest.TestCase):
 
     def write(self, relative, content):
         path = self.root / relative
-        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.parent not in self.parents:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            self.parents.add(path.parent)
         path.write_text(content, encoding="utf-8")
         return path
 

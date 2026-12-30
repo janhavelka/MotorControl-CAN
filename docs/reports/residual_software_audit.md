@@ -3187,9 +3187,9 @@ required exact-commit checks for merge and release.
 
 ### Campaign runner and evidence boundary
 
-Inspected the full change from `a3146db1` to the interrupted checkpoint
-`52c1ada91e3b0c7f652d7dba8f75b52f4baefe48` on main and the resumed
-working diff. No intervening commit or staged edit. The initial sandbox
+Inspected the full change from `a3146db1` through `52c1ada9` and the
+interrupted checkpoint `c4efcc61e86ddc3ca832f2dd249839d71552b687`
+on main. No intervening commit or staged edit. The initial sandbox
 could not enumerate a leftover candidate directory. The unrestricted
 read-only status check found no additional work. AgentCore owns Git
 writes and synchronization. The run IDs below describe this working
@@ -3205,7 +3205,9 @@ case exits. Earlier measurements remain scoped to those fixtures.
 
 The resumed review found that a console commissioning command needed
 an attached stationary axis and a free record arena. The station uses TX,
-releases the dump, selects the node and releases each console result.
+releases the dump and selects the node. It keeps the original node-setting
+result through the first confirmation and the RPDO result through the
+corresponding submission. Each consumed result is released separately.
 It disarms before rebinding and keeps the S28 baseline. The stored return
 word cannot identify the active route. The second address save is charged
 to the same specimen on the confirmed spare binding before a separate
@@ -3216,6 +3218,15 @@ a previously evidenced cold baseline, explicit restart approval and
 comparison of all three motion parameters after restart. A mismatch
 inhibits the run. The idle release uses the stationary mode 3 halt result,
 with a separate approval and no enable to obtain an idle row.
+
+The paired session copies both move and both stop terminals and releases
+all four handles before the S2 dump. The owner refuses a dump with a
+held result. The tap remains independent of the UART. The step evidence
+retains each interrupted parent's uncertainty even after stop verification.
+Every step checks cleanup to its declared state. Every procedure also
+checks the full return target. Replay verifies original station inputs,
+session expiry at acquisition, distinct nonces and native artifact digests.
+Retained prerequisites bind the complete fixture and observation fields.
 
 The S2 experiments use the ordinary owner and typed settings path.
 Cancellation withdraws the queued 000F and a second check blocks it at
@@ -3239,36 +3250,48 @@ the polarity response and a physical command scale cannot be inferred
 from these pages. They remain measurements. No new firmware behavior
 was established. Keep S57, S58, Q05, Q11, Q14, Q18, Q20 and Q27/Q28 open.
 
+[P4](P4.md) and the [clocked record](../bench/20261217-clocked/README.md)
+identify the specific type-255 TPDO1 with three entries, inhibit 100,
+event timer zero, and initially empty RPDO4. The 100 ms timer experiment
+and changed-ID 0006 each need their own operational interval, transition
+heartbeats and independent evidence. The clocked experiment checks the
+ten SYNCs, Shutdown, 8031 and unchanged position against both the mapped
+181 payload and a later status read. The cold return must recover the
+empty map. These observations cannot establish internal latching or a
+common start. The installed mode check uses both 6041 and 6061 from
+`LichuanAxisProfile` and the STATUS block in `Reads.cpp`.
+
 Read-only comparison on 30 December, both worktrees clean at inspection.
 
 | Source | Decision |
 | --- | --- |
-| MotorControl-RS `cf5cdb005c86f4236d522495d12559929e1e87e9` | `scripts/bench_session.py:run_recorded` creates records exclusively, checks workload success and verifies restoration. Keep those conditions. No serial recovery policy or register numbers transfer. The group-stop, prior-settings and axis seams in 28 had no code delta. |
-| FieldCore-node `eafef97ad1f6fc35db1560e060b0597e81e922b0` | `src/devices/rs485_motor/Rs485MotorModule.cpp` still refuses admission over an unread result in `startMotor` and copies before release in `takeMotorResult`. Keep that order for both axes. No integration change. |
+| MotorControl-RS `52bc1eb0027a64c0517e6d3007484fd258f6b8eb` | `scripts/bench_session.py:run_recorded` unchanged since prompt 29 at `cf5cdb00`. Reserve evidence exclusively before access. Preserve the primary error separately from restoration. No serial recovery policy or register numbers transfer. |
+| FieldCore-node `7b8ac4a0d6e2a76302b3b7bc4df66dcb53275c2e` | `src/devices/rs485_motor/Rs485MotorModule.cpp` unchanged since prompt 29 at `eafef97a`. Keep the refusal over an unread result in `startMotor` and copy before release as in `takeMotorResult` for both axes. No integration change. |
 
 ### Offline transcript and trial coverage
 
 The [runner guide](../runners.md#driver-campaign) specifies the one attended
 form, pinned handoff, connections, file interface, units and return codes.
-The following are the console Python 3.12.10 offline commands. R7 evidence
-is private local output under `.build/ac29`.
+The following are the console Python 3.12.10 offline commands. R12
+evidence under `.build/ac29` supersedes the earlier R7 rehearsal.
 
 ```text
 python -B scripts/hil.py --plan
 python -B scripts/hil.py --preflight
-python -B scripts/hil.py --rehearse --out .build/ac29/r7
-python -B scripts/hil.py --replay .build/ac29/r7
+python -B scripts/hil.py --rehearse --out .build/ac29/r12
+python -B scripts/hil.py --replay .build/ac29/r12
 ```
 
 Plan returned 0 for seven cases and 21 groups. Preflight returned the
-expected 2 before handoff. Rehearsal and replay both returned 0 with
-identical JSON values in `rehearsal-r7.json` and `replay-r7.json`.
-Inventory SHA-256 `ec4af9276b2f483c3b9991b11731878337e455f4da6cf1ae73ed61276b12460e`.
-The synthetic plan in `r7/plan.json` has SHA-256
-`000fe543cd5f6544cdf475a7a8a42ae4525ca11cee529519499b108d57e70bc3`.
+expected 2 with only 18 and 19 pending. See `r13-plan.json` and
+`r13-preflight.json`. Rehearsal and replay both returned 0 with
+identical JSON values in `rehearsal-r12.json` and `replay-r12.json`.
+Manifest and inventory SHA-256 `49b46c94784cf2692f84fec89c895ae2ccff9485697dd2f20a73f8f08a7e0ba9`.
+The synthetic plan in `r12/plan.json` has SHA-256
+`db03f56f141e2eef470a0d737404fda808ac7072dbf6e51c0f82d80d5c955a91`.
 The 37 simulated procedures and 16 exclusions account for 53 dispositions.
-The 164 actions include 63 manual holds, 60 S2 steps, 25 console steps,
-11 PDO steps, one paired run and four installed steps. The 4,451 synthetic
+The 169 actions include 63 manual holds, 60 S2 steps, 30 console steps,
+11 PDO steps, one paired run and four installed steps. The 5,108 synthetic
 frames are deterministic protocol examples. They carry no bench authority.
 The motion and per-case caps reject taking every synthetic case as one live
 plan. A reviewed subset must fit the existing specimen ledger including
@@ -3282,7 +3305,7 @@ The station additionally captures adapter bytes. Native S2 replay and
 the independent tap must agree on ordered SDO data. Retained and excluded
 rows cannot carry new steps. No summary grants qualification.
 
-The ranges below are R7 action numbers. CTest `hil_campaign` exercises
+The ranges below are R12 action numbers. CTest `hil_campaign` exercises
 the whole CLI, every fixed refusal, both interruption points of every
 action, invalid starting and return states, independent witness disagreement,
 changed plan, review, image and instruments, missing approvals, disconnection,
@@ -3303,15 +3326,15 @@ The named additional checks exercise the underlying public paths.
 | [P5-fault](P5.md) | 092–093, `alarm_clear` | Preserve natural FF05 incident, EMCY, LED, one history acquisition, final errors and stationary witness. Never induce or automatically clear a fault. |
 | P5-counter | 094, `counter_clear`, `reference_action` | Nonzero before, zero after, no shaft movement, reference retired. No homing claim. |
 | P5-loss | 095–099, `can_bus_recovery`, `sdo_reconciliation` | Peer heartbeat, observed loss, retirement, independent identification and fresh limits. Keep late or indistinguishable replies unresolved. |
-| [P4-maps](P4.md) | 100–113, `pdo_configuration`, `s2_pdo_contract` | Both complete communication baselines, timer and receiver observations, old-ID disable before change, restore and re-read. |
-| P4-sync | 114–121, `sync_owner`, `sync_watch_contract` | Nine independently measured gaps within tolerance of 10 ms across ten pulses, one 501 Shutdown after disarm, 181 and SDO status. Restore after explicit restart. No common start or implied latching. |
-| P4-group-stop | 122–126, `paired_motion`, `group_stop` | Verify both maps again. Compare two member stop requests and independent shaft times with wire skew. No shared stop claim. |
-| [P6-inputs](P6.md) | 127–148, `input_settings`, `stop_input`, `bench_route` | Both baselines, isolated DI1/2/0 in order, raw and effective inputs, each return, connected and broken levels. Functions 5/6 need separately established wiring and recovery. |
+| [P4-maps](P4.md) | 100–118, `pdo_configuration`, `s2_pdo_contract` | Both complete communication baselines, timer and receiver observations, old-ID disable before change, restore and re-read. |
+| P4-sync | 119–126, `sync_owner`, `sync_watch_contract` | Nine independently measured gaps within tolerance of 10 ms across ten pulses, one 501 Shutdown after disarm, 181 and SDO status. Restore after explicit restart. No common start or implied latching. |
+| P4-group-stop | 127–131, `paired_motion`, `group_stop` | Verify both maps again. Compare two member stop requests and independent shaft times with wire skew. No shared stop claim. |
+| [P6-inputs](P6.md) | 132–153, `input_settings`, `stop_input`, `bench_route` | Both baselines, isolated DI1/2/0 in order, raw and effective inputs, each return, connected and broken levels. Functions 5/6 need separately established wiring and recovery. |
 | P6-home | Four refusals, `homing_owner`, `homing_action` | No prior mode 6 enable, coordinate preservation or return evidence. Keep each [method blocker](P6.md#first-observation-blockers). |
-| P6-limits | 149–150, `motion_limits`, `settings_owner` | Record sign, independent bounds and coordinates. Refuse first retreat without its witness and enforcement without a valid home and selector order. |
-| P6-outputs | 151–154, `probe_settings_app` | Record isolated output levels against DOCOM, filters and ratings. No conflicting assignment, filter or tuning write. |
-| [P8-consumer](P8.md) | 155–159, `common_axis_session`, installed consumer regression | Both settings and labels before exclusive handover, passive S3 and two explicit mode reads. Installed motion remains excluded pending separate qualified cases and board interlock. |
-| P8-interruption | 160–164, `twai_adapter`, installed consumer regression | Peer-only service, controlled interruption, retired evidence and fresh two-axis checks. Re-identify physically even with identical identity tuples. |
+| P6-limits | 154–155, `motion_limits`, `settings_owner` | Record sign, independent bounds and coordinates. Refuse first retreat without its witness and enforcement without a valid home and selector order. |
+| P6-outputs | 156–159, `probe_settings_app` | Record isolated output levels against DOCOM, filters and ratings. No conflicting assignment, filter or tuning write. |
+| [P8-consumer](P8.md) | 160–164, `common_axis_session`, installed consumer regression | Both settings and labels before exclusive handover, passive S3 and two explicit mode reads. Installed motion remains excluded pending separate qualified cases and board interlock. |
+| P8-interruption | 165–169, `twai_adapter`, installed consumer regression | Peer-only service, controlled interruption, retired evidence and fresh two-axis checks. Re-identify physically even with identical identity tuples. |
 
 ### Image and verification evidence
 
@@ -3340,7 +3363,81 @@ and `--temporary-root C:/esp/build`. No global SDK settings changed.
   step 15 shared S3 database passed. See `stackr.log` for both paths and
   incomplete chain bounds. No loaded timing or runtime memory measurement.
 
-These are build outputs, separate from the existing bench installation,
+The SDK and stack checks above used `52c1ada9`. Rechecked the source
+and SDK hashes, both stack layouts, compile databases and all five ELF
+and BIN pairs against `s2r/summary.json`, `busr/summary.json` and the
+stack report. See `.build/ac29/r13-images.json` for the rechecked hashes
+and compile database counts. No firmware, adapter, installed source or build input
+changed between those checks and the resumed work. The separate Arduino
+comparison remains applicable.
+
+### Verification after the interrupted checkpoint
+
+The old full run ended after native contracts. Its incomplete package
+record gives no package or documentation pass. The earlier CLI timeout
+repair in `c4efcc61` keeps separate interpreter processes for invalid
+invocations and the existing deadlines. The first resumed full check
+(`verifier-r10.log`) exposed two more problems.
+
+* `repository_contract` exceeded 90 s during concurrent tests. An
+  isolated profile (`r10-isolated.prof`) passed all 22 tests in 45.16 s
+  and showed 10,597 directory creation attempts and 29,798 stat calls.
+  The fixture now creates each parent once per test. It retains a fresh
+  disposable tree and every individual file deletion check. The next
+  full run passed this test in 24.67 s with the same limit.
+* `s2_trial_transcript` rejected the actual word-seven supplement after
+  upload filtering was tightened. The expected guard read is 2500.
+  Normal release reads the CONTROL pair 2500 and 2501. Checked the
+  `BenchRoute` steps, `DriverReads.cpp` and the guard decoder. Restricted
+  those reads to the matching actions. The focused transcript passed
+  (`r12-transcript.log`). It passes the native limits, DI1 and cancellation
+  records through capture, replay, independent SDO comparison and release.
+
+The R12 full build used console Python and
+`python -B scripts/verify.py --mode full --compiler gcc --jobs 12 --build-dir .build/driver-candidate`
+with `CTEST_PARALLEL_LEVEL=2`. The 215 registered contracts passed in
+199.97 s. See `.build/driver-candidate/20261230T071621634325Z-54352-8_nqwfjl`
+and `.build/ac29/verifier-r12.log`. All 19 checks passed including
+the generated inventories, exported packages, isolated and relocated
+consumers, example builds, dependency refusals and Doxygen. The XML check
+found 58 headers, 7,322 members and 228 free functions. Cross-checked
+the trial table's named tests against `ctest_inventory.json`.
+
+In the native change transcripts for cases 6 and 9, 606C was 5 before
+000B. Only 2100–2102, 6041 and 6061 followed the stop. The decoder
+checks the post-stop order on each route and compares any final feedback
+separately. Earlier velocity cannot prove or disprove later standstill.
+The independent shaft witness remains mandatory. The final regression
+distinguishes an earlier moving sample, a contradictory final velocity
+and a missing post-stop mode. Repeated the R12 rehearsal and replay
+commands with new directory `.build/ac29/r13`. Both returned 0 with
+byte-identical plan and CLI summaries across rehearsals. Each run has
+its own synthetic observations and nonces.
+
+The final focused check used the unchanged native producers in
+`.build/driver-candidate/20261230T070644185483Z-33896-e87ygghr/native`.
+Ran `ctest --test-dir BUILD -N -R TESTS` then the same filter with
+`--no-tests=error --output-on-failure` in place of `-N`. All 17 passed,
+including all 22 `hil_campaign` tests after the stop-sample change.
+The interruption test exercised all 338 before and after points. See the exact
+selection and results in `.build/ac29/r13-list.log` and `r13-focus.log`.
+
+### Host handoff
+
+Step 29 met its offline exit on main at `c4efcc61` plus the working diff.
+With [18 selected next](../prompts/driver/PROGRESS.md#next-ready),
+`python -B scripts/check_promptset.py` and
+`python -B scripts/check_promptset_test.py` passed, including 63 fixtures
+(`.build/ac29/r13-queue.log` and `r13-queue-tests.log`).
+`git diff --check` and `git diff --check a3146db1` passed.
+
+The [independent review](../prompts/driver/18_review.md) should compare
+the runner and the host evidence with the actual checkpoint and pending
+diff. Review the procedure dependencies, stop evidence, retained-result
+lifetimes and exclusions before the scoped freeze. None of the 16
+refusals may be filled from the rehearsal.
+
+The compile-only images remain separate from the existing bench installation,
 synthetic fixture hashes and future frozen images. No port, discovery,
 flash, physical observation or live bus activity. Independent AgentCore
 review and final exact-commit CI remain outstanding. Remote CI is deferred

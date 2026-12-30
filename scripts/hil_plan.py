@@ -99,11 +99,13 @@ PROCEDURES = (
     trial("P5-loss", "loss", 4, "hold:interrupt hold:reconnect hold:retire console:identify s2:limits-snapshot",
           "peer_frames wire_order identity stale_refused reference_retired", "baseline"),
     trial("P4-maps", "maps", 1, "pdo:K1 pdo:K2", "peer_ids mapping_words", "baseline"),
-    trial("P4-maps", "timer", 1, "hold:isolate pdo:E1,0 hold:receiver pdo:E1,100 pdo:K1 hold:wireBack",
-          "receiver_us mapping_words", "maps"),
+    trial("P4-maps", "timer", 1, "hold:isolate pdo:E1,100 console:operational hold:timer "
+          "console:preop pdo:E1,0 pdo:K1 hold:wireBack",
+          "tpdo_interval_us mapping_words", "maps"),
     trial("P4-maps", "changed-id", 1,
-          "hold:isolate console:change-id hold:receiver console:return-id pdo:K1 hold:wireBack",
-          "peer_ids retirement receiver_us mapping_words", "maps"),
+          "hold:isolate console:change-id console:operational console:receiver console:preop "
+          "console:return-id hold:cold pdo:K1 hold:wireBack",
+          "peer_ids retirement receiver_us mapping_words", "maps cold"),
     trial("P4-sync", "shutdown", 2,
           "hold:isolate console:shutdown-map console:operational console:shutdown10 console:preop "
           "hold:cold pdo:K1 hold:wireBack", "sync_gaps_us wire_order disarmed mapping_words", "maps cold"),

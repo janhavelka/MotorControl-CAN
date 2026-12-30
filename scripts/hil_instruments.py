@@ -97,7 +97,8 @@ def commands(key, f, number, position):
         return [f"bitrate reopen {rate}", "useaddr 1", "read identity 1000"]
     if key in ("change-id", "return-id"):
         cob = f["new_id" if key == "change-id" else "old_id"]
-        return [*attach(1), f"rpdo configure 4 cobid={cob} event={f['event']} {review}", "u"]
+        return [*attach(1), f"rpdo configure 4 cobid={cob} event={f['event']} {review} 5000",
+                *(["u"] if key == "return-id" else [])]
     return {
         "identify": ["useaddr 1", "read identity 1000", "read state status 1000"],
         "scale": ["useaddr 1", "driver read driver"],
@@ -109,8 +110,9 @@ def commands(key, f, number, position):
         "restore": [f"node-setting restore {f['stored']} {change}"],
         "original": ["u", "o", "host 0", f"nodes rebind {addr} 1", "useaddr 1", "read identity 1000",
                      "read state status 1000"],
-        "shutdown-map": [*attach(1), f"rpdo shutdown-map 4 cobid=1281 event=1000 {review} trial={record}"],
+        "shutdown-map": [*attach(1), f"rpdo shutdown-map 4 cobid=1281 event=1000 {review} trial={record} 5000"],
         "operational": ["useaddr 1", "nmt start addressed"],
+        "receiver": ["rpdo send 4 0006"],
         "preop": ["nmt preop addressed", "u"],
         "shutdown10": ["sync arm", f"rpdo shutdown10 4 trial={record} released8050={record} 2000"],
     }[key]
@@ -131,7 +133,7 @@ def arm_pair(f, number):
 
 def checked_route(path, key):
     report = s2_evidence.replay_capture(path, manifest=path / "absent.json")
-    require(not (report.errors or report.trace_lost or report.tail_lost or report.malformed or
+    require(not (report.errors or report.trace_lost or report.tail_lost or report.malformed or report.unknown or
                  report.unknown_fields or report.uncertain), "damaged or uncertain native evidence")
     if key == "cancel":
         # The parent stays cancelled. No second release or inference from a CAN ACK.
@@ -182,6 +184,7 @@ class Instruments:
         self.baseline = None
         self.request = self.installed_request = 0
         self.console_open = False
+        self.held = None
 
     def execute(self, action, number, directory):
         tool, key = action.split(":")
@@ -245,7 +248,7 @@ class Instruments:
                     lines = commands(key, f, number, self.position)
                     if not self.console_open:
                         lines = ["o", "host 0", *lines]
-                    return self.console(port, directory, lines)
+                    return self.console(port, directory, lines, key=key)
                 require(tool == "pair", "unknown instrument")
                 if not self.console_open:
                     self.console(port, directory, ["o", "host 0"])
@@ -254,14 +257,24 @@ class Instruments:
                 with (directory / "instrument.bin").open("xb") as stream:
                     stream.write(capture.data)
 
-    def console(self, port, directory, lines, release=False):
+    def console(self, port, directory, lines, release=False, key=None):
         with (directory / "serial.bin").open("xb") as stream:
             session = console.Session(port, time.monotonic, stream, lambda _: None)
             args = SimpleNamespace(baud=self.f["s2"]["baud"], terminal_timeout=30, timeout=5, no_terminal=False)
-            for line in lines:
+            # The original-route confirmation and RPDO submissions borrow a
+            # retained commissioning context. A release would destroy it.
+            keep = {"change-id": "receiver", "shutdown-map": "shutdown10"}.get(key)
+            if key == "set" and self.procedure == "address":
+                keep = "before"
+            consume = key in ("before", "receiver", "shutdown10")
+            if consume:
+                require(self.held and self.held[0] == key, "missing retained commissioning result")
+            sent = []
+            for index, line in enumerate(lines):
                 if not release and line not in console.BYTE_REPLIES and not line.startswith("TX"):
                     self.request += 1
                     line = f"@{self.request} {line}"
+                sent.append(line)
                 console.run_step(session, line, args)
                 session.check_restart()
                 if line.startswith("TX"):
@@ -269,17 +282,28 @@ class Instruments:
                         session.until(lambda _: True if not session.record_open else None, args.terminal_timeout)
                 if line in ("o", "u"):
                     self.console_open = line == "o"
-                require(not session.pending and not session.record_open, "unsettled console output")
+                require(not session.pending and not session.record_open and not port.in_waiting, "unsettled console output")
                 if line.startswith("@") and self.request in session.terminals:
                     terminal = session.terminals[self.request]
-                    require(not terminal.get("uncertain") and terminal.get("ok") is True, "uncertain console terminal")
+                    require(terminal.get("uncertain") is False and terminal.get("ok") is True and
+                            session.operations == [terminal.get("operation_id")],
+                            "uncertain or mismatched console terminal")
+                if index == len(lines) - 1 and (keep or consume):
+                    require(len(session.operations) == 1 and self.request in session.terminals,
+                            "commissioning result not retained")
+                    if keep:
+                        require(self.held is None, "unreleased commissioning result")
+                        self.held = (keep, session.operations.pop())
+                    else:
+                        session.operations.insert(0, self.held[1])
+                        self.held = None
                 if session.operations:
-                    # The next acquisition can require the same arena, even in a single recipe.
+                    sent.extend(f"@{self.request + i} release {op}" for i, op in enumerate(session.operations, 1))
                     console.run_step(session, "release-all", args)
                     self.request = session.highest
                     session.check_restart()
                     require(not session.pending and not port.in_waiting, "unsettled release")
-            return dict(lines=lines, results=session.terminals)
+            return dict(lines=sent, results=session.terminals, held=self.held)
 
     def installed(self, port, key, directory):
         require(not port.in_waiting, "unexpected S3 console prefix")
@@ -320,6 +344,9 @@ class Instruments:
                 console.run_step(session, arm_pair(f, number), opts)
                 require(session.pair == (str(number), ["1", "2"]) and not session.pending, "pair not armed")
                 paired_motion.run_pair(client, record, campaign=self.ledger, **plan)
+                # run_pair copies the two move and two stop terminals without
+                # freeing them. The firmware refuses d with any result held.
+                release_pair(client, record)
                 console.run_step(session, "d", opts)
                 session.until(lambda line: True if line.startswith("END trial ") else None, 30)
                 require(not session.pending and not session.record_open, "pair capture unsettled")
@@ -328,11 +355,23 @@ class Instruments:
 
         # Borrow the already identified connection. The session owns all read and stop handoffs.
         def client(connection, **kwargs):
-            return bench_session.probe.Console(connection, first_id=self.request + 1, **kwargs)
+            self.pair_client = bench_session.probe.Console(connection, first_id=self.request + 1, **kwargs)
+            return self.pair_client
 
-        bench_session.run_recorded(port=f["s2"]["port"], baud=f["s2"]["baud"], out=directory / "pair",
-                                   scenario="paired-position", inputs=plan, run=run, profile="lichuan_c",
-                                   node=1, can_bitrate=f["bitrate"], expected_version=f["version"],
-                                   fixture=settings["fixture"], timeout_s=30, trace_raw=True,
-                                   port_opener=lambda *args: closing(port), console_factory=client)
-        return dict(pair="pair.json")
+        record = bench_session.run_recorded(
+            port=f["s2"]["port"], baud=f["s2"]["baud"], out=directory / "pair",
+            scenario="paired-position", inputs=plan, run=run, profile="lichuan_c",
+            node=1, can_bitrate=f["bitrate"], expected_version=f["version"],
+            fixture=settings["fixture"], timeout_s=30, trace_raw=False,
+            port_opener=lambda *args: closing(port), console_factory=client)
+        self.request = self.pair_client.next_id - 1
+        return dict(pair="pair.json", axes=record["paired_axes"])
+
+
+def release_pair(client, record):
+    handles = list(client.operations.values())
+    require(len(handles) == 4 and len(record["paired_axes"]) == 2 and
+            all("stop" in row and "move" in row for row in record["paired_axes"].values()) and
+            all(h.terminal is not None for h in handles), "missing paired result")
+    for handle in handles:
+        require(client.release(handle)["ok"] is True, "paired result release refused")

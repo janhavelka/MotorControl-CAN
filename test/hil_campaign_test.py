@@ -61,6 +61,11 @@ class CampaignTest(unittest.TestCase):
             self.assertEqual(row["verdict"], "excluded" if p.exclusion else "observed")
             self.assertEqual([s["action"] for s in row["steps"]], list(p.actions))
             self.assertEqual(row["report"], "docs/reports/" + p.package + ".md")
+            for entry in row["steps"]:
+                if entry["action"] == "s2:cancel":
+                    self.assertTrue(entry["evidence"]["parent_uncertain"])
+                if entry["action"] == "pair:fast":
+                    self.assertEqual(entry["evidence"]["parent_uncertain"], {"1": True, "2": True})
         self.assertEqual(self.cli("--rehearse", "--out", self.run)[0], 1)
         self.assertEqual(campaign.document(self.run / "summary.json")[1], original)
         for relative in ("001-baseline/native.json", "001-baseline/intent.json", "001-baseline/after.json",
@@ -133,7 +138,9 @@ class CampaignTest(unittest.TestCase):
                 job.clear()
                 job.update(name=name, exclude=reason)
         f = plan["fixture"]
+        f.update(operator="operator", fixture_id="station")
         for name in ("s2", "installed"):
+            f[name]["install_record"] = "test-install-" + name
             f[name]["port"] = s2.FIXTURE["port"] if name == "s2" else "double"
             for key in ("elf", "binary"):
                 raw = (name + key).encode()
@@ -268,7 +275,7 @@ class CampaignTest(unittest.TestCase):
             result = campaign.execute(self.plan, self.cases, run, fake, {})
             self.assertEqual(result["status"], "inhibited", problem)
             self.assertEqual(result["cleanup"], "unverified")
-            self.assertEqual(fake.sent, list(PROCEDURES[0].actions) if problem == "cleanup" else ["s2:start"])
+            self.assertEqual(fake.sent, ["s2:start"])
             if problem == "cleanup":
                 self.assertTrue(result["uncertain"])
             self.assertEqual(self.cli("--replay", run)[0], 1)
@@ -332,11 +339,85 @@ class CampaignTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "tap"):
             campaign.settle(PROCEDURES[0], step, self.plan["fixture"], data, data["state"], {"sdo": "bad"})
 
+    def test_wire_disagreements(self):
+        # A plausible frame with the right length and a complete capture can still be wrong.
+        f = self.plan["fixture"]
+        for action, addr, prefix, changed in (
+                ("hold:timer", 0x181, "", "50800102000000"),
+                ("console:shutdown10", 0x181, "", "31800102000000"),
+                ("console:receiver", f["new_id"], "", "1f00"),
+                ("console:operational", 0x701, "", "7f"),
+                ("console:preop", 0x701, "", "05"),
+                ("pdo:E1,100", 0x581, "4b001805", "4b00180564000000"),
+                ("console:change-id", 0x581, "43031401", "4303140103050000"),
+                ("s2:di1", 0x581, "4b002402", "4b00240202000000"),
+                ("installed:both", 0x582, "4b416000", "4b41600031800000")):
+            p, step = next((p, s) for p, job in zip(PROCEDURES, self.plan["jobs"])
+                           for s in job.get("steps", []) if s["action"] == action)
+            before = self.fake.hold(dict(board="s2", phase="before"), step, self.root)["state"]
+            data = self.fake.hold(dict(board="s2", phase="after"), step, self.root)
+            campaign.check_readings(p, action, step, f, data, before)
+            row = next(r for r in data["frames"] if r[2] == addr and r[3].startswith(prefix))
+            self.assertNotEqual(row[3], changed)
+            row[3] = changed
+            with self.subTest(action=action), self.assertRaises(ValueError):
+                campaign.check_readings(p, action, step, f, data, before)
+
+    def test_change_stop_separates_moving_feedback_from_final_status(self):
+        f = self.plan["fixture"]
+        p = next(p for p in PROCEDURES if p.name == "replacement")
+        step = self.plan["jobs"][PROCEDURES.index(p)]["steps"][-1]
+        before = self.fake.hold(dict(board="s2", phase="before"), step, self.root)["state"]
+        data = self.fake.hold(dict(board="s2", phase="after"), step, self.root)
+        frames = data["frames"]
+        # A nonzero 606C after the stop contradicts the stationary witness.
+        velocity = next(row for row in frames if row[3].startswith("436c6000"))
+        velocity[3] = "436c600005000000"
+        with self.assertRaisesRegex(ValueError, "velocity"):
+            campaign.check_readings(p, step["action"], step, f, data, before)
+        stop = next(i for i, row in enumerate(frames) if row[3] == "2b4060000b000000")
+
+        def place_before_stop(n):
+            samples = frames[-n:]
+            del frames[-n:]
+            frames[stop:stop] = samples
+            for i, row in enumerate(frames):
+                row[:2] = [i, 100*i]
+
+        # The native formatter can finish with just monitors and status.
+        place_before_stop(4)
+        campaign.check_readings(p, step["action"], step, f, data, before)
+        # A current mode must still be observed after the stop.
+        place_before_stop(2)
+        with self.assertRaisesRegex(ValueError, "post-stop"):
+            campaign.check_readings(p, step["action"], step, f, data, before)
+
+    def test_retained_evidence_binding(self):
+        f = self.plan["fixture"]
+        p = next(p for p in PROCEDURES if p.name == "maps")
+        prior = dict(kind="independent-observation", reviewer="reviewer", scope="two baselines",
+                     procedure=p.name, package=p.package, fixture_id=f["fixture_id"], drives=f["drives"],
+                     fixture_sha256=digest(encoded(f)), settings=f["baseline"], restored=True, uncertain=False)
+        observation = dict(prior, observations=dict(peer_ids=3, mapping_words=190))
+        sha = digest(encoded(observation))
+        job = dict(name=p.name, retained=dict(prior, sha256=sha))
+        campaign.retained(job, p, f)
+        campaign.check_retained(job, observation, sha)
+        with self.assertRaisesRegex(ValueError, "independent evidence"):
+            campaign.retained(job, p, dict(f, operator="someone else"))
+        for change in (dict(observations=dict(peer_ids=3)), dict(synthetic=True), dict(uncertain=True)):
+            altered = dict(observation, **change)
+            sha = digest(encoded(altered))
+            job["retained"]["sha256"] = sha
+            with self.assertRaisesRegex(ValueError, "retained observations"):
+                campaign.check_retained(job, altered, sha)
+
     def test_station_console_and_pdo(self):
         f = deepcopy(self.plan["fixture"])
         f["s2"]["port"] = Item().device
         station = devices.Instruments.__new__(devices.Instruments)
         station.f, station.request, station.clock = f, 0, Clock()
+        station.held = None
         board = pdo_test.Board()
         board.queue.clear()
         station.backend = pdo_test.Backend(board)
@@ -381,6 +462,66 @@ class CampaignTest(unittest.TestCase):
         recipe = devices.commands("requested", f, 18, 0)
         self.assertEqual(recipe[:2], ["u", "nodes rebind 1 5"])
         self.assertEqual(recipe[-2:], ["read identity 1000", "node-setting confirm requested 800"])
+
+    def test_commissioning_result_lifetime(self):
+        board = pdo_test.Board()
+        board.queue.clear()
+        wrong = False
+
+        def write(data):
+            board.writes.append(data)
+            identity, command = data[1:].decode().split(" ", 1)
+            idx = int(identity)
+            row = dict(schema=devices.console.SCHEMA, id=idx, ok=True)
+            if command.startswith("release "):
+                board.queue.extend(encoded(dict(row, type="reply", result="released")) + b"\n")
+            else:
+                board.queue.extend(encoded(dict(row, type="reply", result="accepted", operation_id=idx+100)) + b"\n")
+                board.queue.extend(encoded(dict(row, type="terminal", uncertain=False,
+                                                operation_id=idx+100+wrong)) + b"\n")
+            return len(data)
+
+        board.write = write
+        f = self.plan["fixture"]
+        for keep, consume in (("set", "before"), ("change-id", "receiver"), ("shutdown-map", "shutdown10")):
+            board.writes.clear()
+            with patch.object(s2, "RealBackend", return_value=pdo_test.Backend(board)):
+                station = devices.Instruments(f, self.root, None)
+            station.procedure = "address"
+
+            def submit(key, name):
+                directory = self.root / (keep + name)
+                directory.mkdir()
+                lines = devices.commands(key, f, 1, 0)
+                return station.console(board, directory, [lines[-1]], key=key)
+
+            with self.assertRaisesRegex(ValueError, "missing retained"):
+                submit(consume, "missing")
+            self.assertFalse(board.writes)
+            self.assertEqual(submit(keep, "keep")["held"], (consume, 101))
+            self.assertEqual(len(board.writes), 1)
+            self.assertIsNone(submit(consume, "use")["held"])
+            self.assertEqual(board.writes[2:], [b"@3 release 101\n", b"@4 release 102\n"])
+        wrong = True
+        with self.assertRaisesRegex(ValueError, "mismatched console"):
+            submit(keep, "crossed")
+        self.assertIsNone(station.held)
+
+    def test_pair_dump_requires_all_results(self):
+        from paired_motion_test import PairedTests
+        client, port, _, record, error = PairedTests().run_fixture(self.root)
+        self.assertIsNone(error)
+        before = len(port.writes)
+        with self.assertRaisesRegex(ValueError, "missing paired"):
+            devices.release_pair(client, dict(paired_axes={}))
+        self.assertEqual(len(port.writes), before)
+        devices.release_pair(client, record)
+        self.assertEqual([line.split()[1:] for line in port.writes[before:]],
+                         [[b"release", str(i).encode()] for i in range(1, 5)])
+        self.assertFalse(client.operations)
+        for axis in record["paired_axes"].values():
+            self.assertTrue(axis["move"]["uncertain"])
+            self.assertFalse(axis["stop"]["uncertain"])
 
     def test_lost_save_never_repeated(self):
         def lose(request, step, directory):
@@ -453,6 +594,11 @@ class CampaignTest(unittest.TestCase):
             adapter.installed(port, "peer", self.run)
 
     def test_tap_refuses_forbidden_traffic(self):
+        for idx in ("3412", "0123", "0223", "5d60"):
+            with self.assertRaises(ValueError):
+                wire(dict(frames=[[0, 0, 0x601, "40" + idx + "0000000000"],
+                                  [1, 1, 0x581, "4b" + idx + "0000000000"]],
+                          count=2, dropped=0, complete=True), self.plan["fixture"], "fast")
         for can_id, raw in ((0x80, ""), (0x501, "1f00"), (0x581, "6040600000000000"),
                             (0x601, "2b4060000f000000"), (0, "0100"), (0x181, "00"), (0x811, "00")):
             with self.assertRaises(ValueError):

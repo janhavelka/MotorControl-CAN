@@ -420,6 +420,63 @@ def check_trial_transcript(path, every=False):
             counts = [w["actual"] for w in report.widths if w["object"] == "607d:00"]
             if counts != [2, 2]:
                 problems.append("%s: 607D:00 widths %s" % (line, counts))
+    if every:
+        problems += campaign_transcripts(parts)
+    return problems
+
+
+def campaign_transcripts(parts):
+    """Run the campaign's signed routes through the actual capture and replay adapters."""
+    import hil_instruments as devices
+    import hil_rehearsal as simulation
+    import hil_observations as observations
+
+    replies = {head: body for head, _, body in (part.partition(b"\n") for part in parts)}
+    problems = []
+
+    class StationBoard(Board):
+        def write(self, data):
+            if data.startswith(b"T!r"):
+                self.writes.append(data)
+                self.queue.extend(f"RELEASED trial node=1 trial={self.trial_number}\n".encode())
+                self.trial = 0
+                self.records = None
+                return len(data)
+            if data.startswith(b"T"):
+                line = data[1:].split(b",K")[0]
+                self.answer = replies[line].decode("ascii")
+                self.trial_number = int(line.split(b",")[1])
+                self.trial = 1
+                self.records = "1:" + str(self.trial_number)
+            return super().write(data)
+
+    with tempfile.TemporaryDirectory() as temp:
+        root = Path(temp)
+        ledger = root / "ledger.jsonl"
+        ledger.touch()
+        f = simulation.fixture()
+        f["s2"].update(port=Item().device, elf="b" * 64)
+        f.update(target=5000, speed_target=6)
+        board = StationBoard()
+        board.queue.clear()
+        with patch.object(bench, "RealBackend", return_value=Backend(board)):
+            station = devices.Instruments(f, root, bench.Campaign(ledger, False, True).load())
+        station.clock = Clock()
+        for key, number in (("limits-snapshot", 1), ("di1", 3), ("cancel", 7)):
+            directory = root / key
+            directory.mkdir()
+            result = station.execute("s2:" + key, number, directory)
+            report = evidence.replay_capture(directory / "native", manifest=root / "absent")
+            frames = [(r.values["id"], r.values["data"]) for r in report.records
+                      if r.kind == "TRAFFIC" and r.values["k"] in (0, 1)]
+            tap = dict(count=len(frames), dropped=0, complete=True,
+                       frames=[[i, 100*i, addr, raw] for i, (addr, raw) in enumerate(frames)])
+            _, writes, _ = observations.wire(tap, f, key)
+            if (result["sdo"] != devices.sdo_digest(frames) or writes != simulation.effects("s2:" + key, f)
+                    or board.trial or result != devices.checked_route(directory / "native", key)):
+                problems.append(key + ": campaign did not preserve the checked native result")
+        if not result["cancelled"]["enableUncertain"] or result["guard"]["uncertain"]:
+            problems.append("cancel: parent and guard uncertainty mixed")
     return problems
 
 

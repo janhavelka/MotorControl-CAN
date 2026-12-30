@@ -15,7 +15,7 @@ import s2_bench as s2
 import s2_evidence
 from hil_instruments import Instruments, arm_pair, checked_route, route, sdo_digest
 from hil_observations import check_readings, check_state, communication_fields, integer, label
-from hil_plan import DRIVER, ROOT, digest, encoded, inventory, order, require
+from hil_plan import DRIVER, PROCEDURES, ROOT, digest, encoded, inventory, order, require
 
 LIVE = "attended-v1"
 FAKE = "synthetic-v1"
@@ -64,8 +64,9 @@ def retained(job, procedure, f):
     item = job["retained"]
     require(set(job) == {"name", "retained"} and procedure.name in ("words", "quick", "absolute", "maps")
             and item["procedure"] == procedure.name and item["package"] == procedure.package
-            and item["fixture_id"] == f["fixture_id"] and item["drives"] == f["drives"]
-            and item["settings"] == f["baseline"] and item["restored"] is True and item["uncertain"] is False
+            and item["fixture_id"] == f["fixture_id"] and encoded(item["drives"]) == encoded(f["drives"])
+            and encoded(item["settings"]) == encoded(f["baseline"]) and item["restored"] is True and item["uncertain"] is False
+            and item["fixture_sha256"] == digest(encoded(f))
             and item["kind"] == "independent-observation" and item["reviewer"] != f["operator"]
             and label(item["reviewer"]) and label(item["scope"]) and re.fullmatch("[a-f0-9]{64}", item["sha256"]),
             "retained precedent lacks independent evidence for this scope")
@@ -77,7 +78,7 @@ def observations(proc, action):
     if key in TRAVEL:
         result.update(("travel_um", "direction", "stopped_us", "speed_mrpm"))
     if key == "fast":
-        result.update(("stop_one_us", "stop_two_us", "wire_skew_us"))
+        result.update(("stop_one_us", "stop_two_us", "wire_skew_us", "shaft_one_um", "shaft_two_um"))
     if key == "cold":
         result.update(("reference_retired", "power_cycle"))
     if key in ("peer", "interrupt"):
@@ -88,6 +89,10 @@ def observations(proc, action):
         result.update(("disarmed", "sync_gaps_us"))
     if key == "receiver":
         result.update(("receiver_us", "receiver_expired"))
+    if key == "timer":
+        result.add("tpdo_interval_us")
+    if key in ("dip125", "dip250", "dipBack"):
+        result.update(("dip_photo", "power_cycle", "reference_retired"))
     if key in ("connected", "broken"):
         result.update(("dicom_mv", "edges", "stationary"))
     if key == "handover":
@@ -108,6 +113,7 @@ def observations(proc, action):
         result.update(("do0_mv", "do1_mv", "do2_mv"))
     if key in ("replace", "ramp"):
         result.update(("initial_mrpm", "changed_mrpm", "after_us"))
+        result.add("ramp_ms" if key == "ramp" else "replacement")
     if key in ("absolute", "relative"):
         result.update(("endpoint", "scale", "shaft_mdeg"))
     return result
@@ -190,9 +196,9 @@ def next_settings(action, before, f):
         after["route"] = f["spare"] if key == "requested" else 1
     if action in ("s2:first", "s2:original"):
         after["scale"] = f["scales"][key]
-    if key in ("change-id", "shutdown-map", "E1,0"):
+    if key in ("change-id", "shutdown-map", "E1,100", "return-id"):
         after["mappings"] = key
-    if key in ("return-id", "E1,100", "cold"):
+    if key in ("E1,0", "cold"):
         after["mappings"] = f["baseline"]["mappings"]
     if key in ("ramp", "cold"):
         after["up_ms"] = f["change_ms"] if key == "ramp" else f["up_ms"]
@@ -243,8 +249,9 @@ def validate(plan, cases, kind, run):
     require(integer(f["trial_base"], 0, 0xffffffff - 500) and
             re.fullmatch(r"[a-f0-9]{64}", f["backup_sha256"]), "missing trial range or backup")
     if kind == LIVE:
-        require(plan["session"] != "simulated" and not any(f[board]["port"].startswith("fake-")
-                for board in ("s2", "installed")), "synthetic fixture")
+        require(plan["session"] != "simulated" and f["operator"] != "simulated" and f["fixture_id"] != "fake"
+                and all(not f[b]["port"].startswith("fake-") and not f[b]["install_record"].startswith("simulated-")
+                        for b in ("s2", "installed")), "synthetic fixture")
     require(integer(f["change_ms"], 1, 2000) and f["change_ms"] != f["up_ms"] and
             all(integer(f[name], -2**31, 2**31 - 1) for name in
                 ("start", "end", "delta", "replacement", "target", "speed_target")) and
@@ -256,10 +263,13 @@ def validate(plan, cases, kind, run):
             all(f["baseline"][k] == f[k] for k in ("up_ms", "down_ms", "rpm")) and
             len(f["baseline"]["io"]) == 9 and all(integer(v, 0, 65535) for v in f["baseline"]["io"]),
             "baseline does not match fixture")
+    require(len(f["peer_io"]) == 9 and all(integer(v, 0, 65535) for v in f["peer_io"]), "missing peer settings")
     require(len(f["communication"]) == 2 and all(len(row) == 95 and all(
             integer(value, 0, (1 << (8 * size)) - 1) for value, (_, _, size) in zip(row, communication_fields()))
             for row in f["communication"]), "incomplete communication baselines")
     maps = [{(idx, sub): v for (idx, sub, _), v in zip(communication_fields(), row)} for row in f["communication"]]
+    require(maps[0][0x2203, 0] == f["stored"] and maps[0][0x1017, 0] == f["baseline"]["heartbeat_ms"],
+            "inconsistent address or heartbeat in communication backup")
     routes = [{value & 0x7ff for (idx, sub), value in row.items()
                if sub == 1 and (0x1400 <= idx <= 0x1403 or 0x1800 <= idx <= 0x1803) and value & 0x7ff}
               for row in maps]
@@ -276,13 +286,17 @@ def validate(plan, cases, kind, run):
         if "retained" in job:
             retained(job, p, f)
             continue
+        if p.name in ("changed-id", "shutdown", "timer"):
+            require(all(maps[0][i, s] == v for i, s, v in (
+                (0x1800, 1, 0x181), (0x1800, 2, 255), (0x1800, 3, 100), (0x1800, 5, 0),
+                (0x1a00, 0, 3), (0x1a00, 1, 0x60410010), (0x1a00, 2, 0x60610008),
+                (0x1a00, 3, 0x60640020), (0x1a00, 4, 0))), "unsupported TPDO1 baseline")
         if p.name in ("changed-id", "shutdown"):
             require(routes[1] <= set(f["peer_ids"]) and f["new_id"] not in routes[0] and
+                    f["event"] > 0 and
                     all(maps[0][field] == value for field, value in (
                         ((0x1403, 1), f["old_id"]), ((0x1403, 2), 255), ((0x1403, 5), f["event"]),
-                        ((0x1603, 0), 1), ((0x1603, 1), 0x60400010))), "unsupported return map")
-        if p.name == "timer":
-            require(maps[0][0x1800, 5] == 100, "timer has no reviewed return")
+                        ((0x1603, 0), 0))), "unsupported return map")
         if p.name in ("absolute", "relative"):
             require(label(f["shaft_calibration"]) and integer(f["pulses_per_turn"], 1, 2**31 - 1) and
                     integer(f["angle_error_mdeg"], 0, 359999), "missing independent shaft calibration")
@@ -319,7 +333,8 @@ def validate(plan, cases, kind, run):
             if tool == "pair":
                 arm_pair(f, number + f["trial_base"])
                 pair = f["pair"]
-                require([axis["node"] for axis in pair["axes"]] == [1, 2], "wrong paired binding")
+                require([(axis["axis_id"], axis["node"]) for axis in pair["axes"]] == [(1, 1), (2, 2)],
+                        "wrong paired binding for the two S2 slots")
                 paired_motion.validate_plan(pair["axes"], trial=number, stop_kind="fast",
                                             stop_after_ms=pair["stop_after_ms"], timeout_s=30)
                 paired_motion.validate_fixture(pair["fixture"], pair["axes"], "fast")
@@ -433,9 +448,12 @@ def attended(args, cases, pending):
 
 def check_retained(job, prior, sha):
     item = job["retained"]
-    require(sha == item["sha256"] and prior["observations"] and
+    procedure = next(p for p in PROCEDURES if p.name == job["name"])
+    require(sha == item["sha256"] and type(prior["observations"]) is dict and prior["observations"] and
+            all(integer(prior["observations"].get(k), -2**63) for k in procedure.observes.split()) and
+            not prior.get("synthetic") and not prior.get("simulated") and
             all(encoded(prior[k]) == encoded(item[k]) for k in ("procedure", "package", "fixture_id",
-                "drives", "settings", "reviewer", "scope", "restored", "uncertain", "kind")),
+                "fixture_sha256", "drives", "settings", "reviewer", "scope", "restored", "uncertain", "kind")),
             "missing or changed retained observations")
 
 
@@ -484,7 +502,8 @@ def check_start(key, data, step, f):
                 data["no_pending_target"] is True, "stale reference, active input or pending command")
     if key in ("di1", "di2", "di0", "save", "save-return", "set", "restore", "shutdown10", "change-id", "cold",
                "return-id", "shutdown-map", "first", "original", "dip125", "dip250", "dipBack", "open",
-               "E1,0", "E1,100", "before", "requested", "operational", "preop", "125000", "250000", "rateBack"):
+               "E1,0", "E1,100", "timer", "receiver", "before", "requested", "operational", "preop",
+               "125000", "250000", "rateBack"):
         require(data["isolated"] is True and data["power_available"] is True, "isolation missing")
     if key in ("di1", "di2", "di0"):
         require(data["open"] is True, "O2 terminals not open")
@@ -496,15 +515,17 @@ def check_start(key, data, step, f):
     if key in ("change-id", "return-id", "shutdown-map", "E1,0", "E1,100"):
         require(data["preop"] is True and data["buffer_empty"] is True and data["no_collision"] is True,
                 "mapping prerequisites missing")
-    if key in ("save", "save-return", "set", "restore", "cold"):
+    if key in ("save", "save-return", "set", "restore", "cold", "dip125", "dip250", "dipBack",
+               "change-id", "shutdown-map", "ramp"):
         require(data["backup_sha256"] == f["backup_sha256"] and data["return_verified"] is True,
                 "no usable backup and route back")
     if key in ("save", "save-return"):
         require(step["before"]["route"] == (f["spare"] if key == "save-return" else 1),
                 "save on an unconfirmed binding")
-    if key == "shutdown10":
+    if key in ("shutdown10", "receiver"):
         require(before[0]["status"] == 0x8050 and before[0]["monitor"] == 0x11 and
-                before[0]["mode"] == 1 and data["sync_exclusive"] is True, "unsafe SYNC start")
+                before[0]["mode"] == 1 and data["sync_exclusive"] is True and data["operational"] is True and
+                data["buffer_empty"] is True, "unsafe Shutdown start")
     require(before[0]["mode"] == (3 if key == "enabled-idle" else step["before"]["mode"]), "wrong start mode")
     if key in ("absolute", "relative", "replace", "ramp", "fast"):
         require(before[0]["position"] == f["start"] and
@@ -520,11 +541,17 @@ def board_for(proc, action):
 
 
 def settle(proc, step, f, data, before, native):
-    require(data["safe_to_continue"] is True, "cleanup failed or safety unresolved")
+    require(data["safe_to_continue"] is True and data["restored"] is True,
+            "step cleanup failed or safety unresolved")
     result = check_readings(proc, step["action"], step, f, data, before)
     if "sdo" in native:
         require(native["sdo"] == sdo_digest((addr, raw) for _, _, addr, raw in data["frames"]),
                 "S2 and independent tap SDO evidence differ")
+    # A verified release or stop cannot retroactively settle the interrupted parent.
+    if step["action"] == "s2:cancel":
+        result["parent_uncertain"] = native["cancelled"]["enableUncertain"]
+    if step["action"] == "pair:fast":
+        result["parent_uncertain"] = {axis: row["move"]["uncertain"] for axis, row in native["axes"].items()}
     return result
 
 
@@ -579,6 +606,7 @@ def execute(plan, cases, run, station, decision):
                     require(now < station.expires * 1000, "expired session")
                     if phase == "before":
                         before = check_start(key, data, step, f)
+                        station.procedure = p.name
                         station.position = before[0]["position"]
                         report["uncertain"] = True
                         started = time.monotonic()
@@ -632,6 +660,7 @@ def replay(run, cases):
     if plan["kind"] == LIVE:
         check_decision(plan, summary["plan_sha256"], decision)
     number = 0
+    nonces = set()
     f = plan["fixture"]
     for p, job, trial in zip(procedures, plan["jobs"], summary["procedures"], strict=True):
         require(trial["name"] == p.name and trial["trial"] == p.group and
@@ -670,6 +699,13 @@ def replay(run, cases):
                         request["step_sha256"] == digest(encoded(step)) and
                         request["approval"] == step["approval"], "capture changed or misbound")
                 check_hold(data, request, f, entry[phase + "_ms"])
+                require(re.fullmatch("[0-9a-f]{32}", request["nonce"]) and request["nonce"] not in nonces,
+                        "missing or repeated hold identity")
+                nonces.add(request["nonce"])
+                if plan["kind"] == LIVE:
+                    original, _ = document(directory / (phase + ".input.json"))
+                    require(encoded(original) == encoded(data) and entry[phase + "_ms"] < decision["expires"] * 1000,
+                            "changed source observation or expired session")
                 if phase == "before":
                     before = check_start(step["action"].split(":")[1], data, step, f)
                 else:
