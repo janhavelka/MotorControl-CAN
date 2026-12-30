@@ -139,6 +139,7 @@ class CampaignTest(unittest.TestCase):
                 job.update(name=name, exclude=reason)
         f = plan["fixture"]
         f.update(operator="operator", fixture_id="station")
+        f["instruments"] = {name: "test-" + name for name in f["instruments"]}
         for name in ("s2", "installed"):
             f[name]["install_record"] = "test-install-" + name
             f[name]["port"] = s2.FIXTURE["port"] if name == "s2" else "double"
@@ -184,6 +185,12 @@ class CampaignTest(unittest.TestCase):
             self.assertEqual(attempts, ["open"])
             self.assertEqual(campaign.document(self.run / "summary.json")[0]["error"], "ConnectionError")
             self.assertEqual(invoke(self.root / "resume"), 1)
+            # A different document hash must not reopen an interrupted session.
+            frozen.write_bytes(frozen.read_bytes() + b"\n")
+            amended = dict(json.loads(review.read_bytes()), candidate_sha256=digest(frozen.read_bytes()))
+            review.write_bytes(encoded(amended))
+            args[5] = digest(review.read_bytes())
+            self.assertEqual(invoke(self.root / "amended"), 1)
             self.assertEqual(attempts, ["open"])
 
     def test_physical_readings_and_cleanup(self):
@@ -210,30 +217,36 @@ class CampaignTest(unittest.TestCase):
                     campaign.check_readings(p, step["action"], step, f, data, before["state"])
 
     def test_every_hold(self):
-        # Slice the already validated itinerary at each action. A following action is a sentinel.
+        # Replay every predecessor within this procedure. The clear needs the
+        # actual incident, and a partial procedure must keep its uncertainty.
         procedures = campaign.validate(self.plan, self.cases, campaign.FAKE, self.run)
         hits = 0
         with patch.object(Path, "mkdir", lambda *_a, **_kw: None), patch.object(campaign, "save", lambda *_: "hash"), \
                 patch.object(campaign, "artifacts", lambda *_: {}):
             for p, job in zip(procedures, self.plan["jobs"]):
-                for step in job.get("steps", []):
-                    plan = dict(self.plan, jobs=[dict(job, steps=[step, step])])
+                for index, step in enumerate(job.get("steps", [])):
+                    plan = dict(self.plan, jobs=[dict(job, steps=job["steps"] + [step])])
                     for phase in ("before", "after"):
+                        self.fake = simulation.Fake(plan, self.run)
                         calls = []
 
                         def stop(request, *args):
-                            if phase == request["phase"]:
+                            if phase == request["phase"] and request["approval"] == step["approval"]:
                                 raise KeyboardInterrupt
                             return simulation.Fake.hold(self.fake, request, *args)
 
+                        def dispatch(action, *args):
+                            calls.append(action)
+                            return simulation.Fake.execute(self.fake, action, *args)
+
                         self.fake.hold = stop
-                        self.fake.execute = lambda action, *_: calls.append(action)
+                        self.fake.execute = dispatch
                         with patch.object(campaign, "validate", return_value=[p]):
                             result = campaign.execute(plan, self.cases, self.run, self.fake, {})
                         self.assertEqual(result["error"], "KeyboardInterrupt", (step["approval"], phase))
                         self.assertEqual(result["status"], "inhibited")
-                        self.assertEqual(result["uncertain"], phase == "after")
-                        self.assertEqual(calls, [] if phase == "before" else [step["action"]])
+                        self.assertEqual(result["uncertain"], index > 0 or phase == "after")
+                        self.assertEqual(calls, list(p.actions[:index + int(phase == "after")]))
                         hits += 1
         self.assertEqual(hits, 2 * sum(len(p.actions) for p in PROCEDURES))
 
@@ -308,7 +321,7 @@ class CampaignTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             campaign.check_effects("save-return", [[1, 0x2300, 0, 2, 2]], f)
         record = self.fake.hold(dict(board="s2", phase="after"), step, self.root)
-        self.assertEqual([frame[2] for frame in record["frames"]], [0x605, 0x585] * 3)
+        self.assertEqual([frame[2] for frame in record["frames"]], [0x605, 0x585] * 20)
         with self.assertRaises(ValueError):
             wire(record, f, "save")
         with self.assertRaises(ValueError):
@@ -317,6 +330,52 @@ class CampaignTest(unittest.TestCase):
         ledger.entries.append(dict(event="send", persistence_specimen=args.persistence_specimen))
         with self.assertRaisesRegex(ValueError, "save budget"):
             campaign.check_budget(dict(self.plan, jobs=[job], fixture=dict(f, save_budget=2)), ledger)
+
+    def test_dependency_budgets(self):
+        ledger = s2.Campaign(self.root / "ledger", False, True)
+        for goal in PROCEDURES:
+            if goal.exclusion:
+                continue
+            with self.subTest(goal=goal.name):
+                selected = {goal.name}
+                for p in reversed(PROCEDURES):
+                    if p.name in selected:
+                        selected.update(p.needs)
+                plan = deepcopy(self.plan)
+                f = plan["fixture"]
+                number = 0
+                for p, job in zip(PROCEDURES, plan["jobs"], strict=True):
+                    if p.exclusion:
+                        continue
+                    if p.name not in selected:
+                        job.clear()
+                        job.update(name=p.name, exclude="outside subset")
+                    elif goal.name == "pair" and p.name in ("quick", "absolute"):
+                        values = {k: v[0] for s in job["steps"] for k, v in s["ranges"].items()}
+                        prior = dict(kind="independent-observation", reviewer="reviewer", scope=p.name,
+                                     procedure=p.name, package=p.package, fixture_id=f["fixture_id"],
+                                     drives=f["drives"], settings=f["baseline"], restored=True, uncertain=False,
+                                     fixture_sha256=digest(encoded(f)))
+                        observation = dict(prior, observations=values)
+                        sha = digest(encoded(observation))
+                        job.clear()
+                        job.update(name=p.name, retained=dict(prior, sha256=sha))
+                        campaign.check_retained(job, observation, sha, f)
+                        outside = deepcopy(observation)
+                        name = "brake_um" if p.name == "quick" else "travel_um"
+                        outside["observations"][name] = f["travel_um"] + 1
+                        sha = digest(encoded(outside))
+                        bad = dict(job, retained=dict(job["retained"], sha256=sha))
+                        with self.assertRaisesRegex(ValueError, "retained"):
+                            campaign.check_retained(bad, outside, sha, f)
+                    else:
+                        for step in job["steps"]:
+                            number += 1
+                            step["approval"] = f"{p.name}/{number}/{step['action']}"
+                campaign.validate(plan, self.cases, campaign.FAKE, self.run)
+                campaign.check_budget(plan, ledger)
+        self.assertEqual(ledger.entries, [])
+        self.assertFalse(ledger.path.exists())
 
     def test_witness_disagreement(self):
         for name, action, field in (("quick", "s2:quick", "speed_mrpm"),
@@ -345,6 +404,13 @@ class CampaignTest(unittest.TestCase):
         for action, addr, prefix, changed in (
                 ("hold:timer", 0x181, "", "50800102000000"),
                 ("console:shutdown10", 0x181, "", "31800102000000"),
+                ("console:shutdown10", 0x581, "4f616000", "4f61600003000000"),
+                ("s2:enable", 0x581, "4b002000", "4b002000ff000000"),
+                ("s2:save", 0x581, "4b012000", "4b012000aa000000"),
+                ("s2:quick", 0x581, "4b012200", "4b01220010000000"),
+                ("s2:counter-zero", 0x581, "43646000", "4364600000000000"),
+                ("s2:clear-alarm", 0x581, "4b416000", "4b41600050800000"),
+                ("console:set", 0x581, "4b032200", "4b03220005000000"),
                 ("console:receiver", f["new_id"], "", "1f00"),
                 ("console:operational", 0x701, "", "7f"),
                 ("console:preop", 0x701, "", "05"),
@@ -363,12 +429,98 @@ class CampaignTest(unittest.TestCase):
             with self.subTest(action=action), self.assertRaises(ValueError):
                 campaign.check_readings(p, action, step, f, data, before)
 
+    def test_acquisition_windows(self):
+        # Preserve frame pairings, values, loss counters and the declared effects.
+        # Moving the evidence across the action must still invalidate the result.
+        f = self.plan["fixture"]
+        for action in ("console:shutdown10", "console:change-id", "s2:absolute", "s2:relative",
+                       "pdo:E1,100", "console:parameters", "hold:incident", "s2:cancel"):
+            p, step = next((p, deepcopy(s)) for p, job in zip(PROCEDURES, self.plan["jobs"])
+                           for s in job.get("steps", []) if s["action"] == action)
+            before = self.fake.hold(dict(board="s2", phase="before"), step, self.root)["state"]
+            data = self.fake.hold(dict(board="s2", phase="after"), step, self.root)
+            frames = data["frames"]
+            if action == "hold:incident":
+                frames[0][3] = "3412000000000000"
+                data["observed"]["emcy"] = 0x1234
+                step["ranges"]["emcy"] = [1, 65535]
+            elif action == "console:parameters":
+                frames.extend([[0, 0, 0x601, "4001100000000000"], [0, 0, 0x581, "4f01100000000000"]])
+            elif action == "console:shutdown10":
+                frames[:] = frames[-4:-2] + frames[:-4] + frames[-2:]
+            elif action == "console:change-id":
+                start = next(i for i, row in enumerate(frames) if row[3].startswith("23031401"))
+                frames[:] = frames[:start] + frames[-10:] + frames[start:-10]
+            elif action.startswith("pdo:"):
+                frames[:] = frames[:18] + frames[20:] + frames[18:20]
+            elif action == "s2:cancel":
+                row = next(r for r in frames if r[3] == "4b41600033800000")
+                row[3] = "4b41600037800000"
+            else:
+                frames[:] = frames[-4:] + frames[:-4]
+            for i, frame in enumerate(frames):
+                frame[:2] = [i, i * (10000 if action == "console:shutdown10" else 100)]
+            data["count"] = len(frames)
+            with self.subTest(action=action), self.assertRaises(ValueError):
+                campaign.check_readings(p, action, step, f, data, before)
+
+    def test_local_nmt_confirmation_still_needs_independent_state(self):
+        # ProbeConsole copies transmissionPossible into uncertain for confirmed NMT.
+        # Only the following state heartbeat can provide the remote observation.
+        terminal = dict(operation_id=11, ok=True, outcome="TRANSMITTED", uncertain=True, command="nmt")
+        for line in ("@17 nmt start addressed", "@18 nmt preop addressed"):
+            devices.check_terminal(line, terminal, [11])
+            for change in (dict(uncertain=False), dict(outcome="TIMEOUT"), dict(ok=False),
+                           dict(command="rpdo"), dict(operation_id=12)):
+                with self.assertRaises(ValueError):
+                    devices.check_terminal(line, dict(terminal, **change), [11])
+        for line in ("@17 rpdo send 4 0006", "@17 nmt start broadcast", "@17 node-setting confirm before 500"):
+            with self.assertRaises(ValueError):
+                devices.check_terminal(line, terminal, [11])
+        for action in ("console:operational", "console:preop"):
+            p, step = next((p, s) for p, job in zip(PROCEDURES, self.plan["jobs"])
+                           for s in job.get("steps", []) if s["action"] == action)
+            data = self.fake.hold(dict(board="s2", phase="after"), step, self.root)
+            data["frames"].pop()
+            data["count"] -= 1
+            with self.assertRaisesRegex(ValueError, "heartbeat"):
+                campaign.check_readings(p, action, step, self.plan["fixture"], data, data["state"])
+
+    def test_stale_ff05_cannot_authorize_clear(self):
+        f = self.plan["fixture"]
+        p = next(p for p in PROCEDURES if p.name == "natural")
+        event, clear = self.plan["jobs"][PROCEDURES.index(p)]["steps"]
+        incident = self.fake.hold(dict(board="s2", phase="after"), event, self.root)
+        before = self.fake.hold(dict(board="s2", phase="before"), clear, self.root)
+        campaign.check_start("clear-alarm", before, clear, f, incident)
+        for flashes in (0, 1, 2, 3, 4, 6):
+            step = dict(event, ranges=dict(event["ranges"], led=[flashes, flashes]))
+            data = dict(incident, observed=dict(incident["observed"], led=flashes))
+            with self.assertRaisesRegex(ValueError, "incident"):
+                campaign.check_readings(p, step["action"], step, f, data, before["state"])
+        for change in (dict(natural=False), dict(position_deviation_confirmed=False), dict(fault_review="")):
+            with self.assertRaisesRegex(ValueError, "incident"):
+                campaign.check_readings(p, event["action"], event, f, dict(incident, **change), before["state"])
+        moved = deepcopy(before["state"])
+        moved[0]["position"] += 11
+        for change in (dict(reset_permitted=False), dict(clear_method="other"), dict(state=moved),
+                       dict(fault_review="different")):
+            with self.assertRaisesRegex(ValueError, "incident"):
+                campaign.check_start("clear-alarm", dict(before, **change), clear, f, incident)
+        with self.assertRaisesRegex(ValueError, "incident"):
+            campaign.check_start("clear-alarm", before, clear, f)
+
     def test_change_stop_separates_moving_feedback_from_final_status(self):
         f = self.plan["fixture"]
         p = next(p for p in PROCEDURES if p.name == "replacement")
         step = self.plan["jobs"][PROCEDURES.index(p)]["steps"][-1]
         before = self.fake.hold(dict(board="s2", phase="before"), step, self.root)["state"]
         data = self.fake.hold(dict(board="s2", phase="after"), step, self.root)
+        changed = deepcopy(data)
+        changed["observed"]["endpoint"] += 1
+        wider = dict(step, ranges=dict(step["ranges"], endpoint=[0, 1000]))
+        with self.assertRaisesRegex(ValueError, "trajectory"):
+            campaign.check_readings(p, step["action"], wider, f, changed, before)
         frames = data["frames"]
         # A nonzero 606C after the stop contradicts the stationary witness.
         velocity = next(row for row in frames if row[3].startswith("436c6000"))
@@ -402,7 +554,7 @@ class CampaignTest(unittest.TestCase):
         sha = digest(encoded(observation))
         job = dict(name=p.name, retained=dict(prior, sha256=sha))
         campaign.retained(job, p, f)
-        campaign.check_retained(job, observation, sha)
+        campaign.check_retained(job, observation, sha, f)
         with self.assertRaisesRegex(ValueError, "independent evidence"):
             campaign.retained(job, p, dict(f, operator="someone else"))
         for change in (dict(observations=dict(peer_ids=3)), dict(synthetic=True), dict(uncertain=True)):
@@ -410,7 +562,7 @@ class CampaignTest(unittest.TestCase):
             sha = digest(encoded(altered))
             job["retained"]["sha256"] = sha
             with self.assertRaisesRegex(ValueError, "retained observations"):
-                campaign.check_retained(job, altered, sha)
+                campaign.check_retained(job, altered, sha, f)
 
     def test_station_console_and_pdo(self):
         f = deepcopy(self.plan["fixture"])
@@ -450,6 +602,28 @@ class CampaignTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "image or session"):
             station.execute("pdo:K1", 3, bad)
         self.assertEqual(board.writes[-2:], [b"r", b"p"])
+
+    def test_restore_baseline_survives_disarm(self):
+        board = pdo_test.Board()
+        board.queue.clear()
+        with patch.object(s2, "RealBackend", return_value=pdo_test.Backend(board)):
+            station = devices.Instruments(self.plan["fixture"], self.root, None)
+
+        def write(data):
+            board.writes.append(data)
+            board.queue.extend(f"DISARM freed node1=freed node2=none console={status} free=1\n".encode())
+            return len(data)
+
+        board.write = write
+        for status in ("closed", "kept:runtime", "closed console=kept:baseline"):
+            path = self.root / str(len(board.writes))
+            path.mkdir()
+            with self.assertRaisesRegex(ValueError, "restore baseline"):
+                station.console(board, path, ["u", "nodes rebind 1 5"], key="requested")
+        status = "kept:baseline"
+        station.console(board, self.root, ["u"], key="requested")
+        self.assertTrue(station.console_open)
+        self.assertEqual(board.writes, [b"u"] * 4)
 
     def test_stationary_commissioning(self):
         f = self.plan["fixture"]

@@ -67,7 +67,7 @@ def retained(job, procedure, f):
             and item["fixture_id"] == f["fixture_id"] and encoded(item["drives"]) == encoded(f["drives"])
             and encoded(item["settings"]) == encoded(f["baseline"]) and item["restored"] is True and item["uncertain"] is False
             and item["fixture_sha256"] == digest(encoded(f))
-            and item["kind"] == "independent-observation" and item["reviewer"] != f["operator"]
+            and item["kind"] == "independent-observation" and item["reviewer"].casefold() != f["operator"].casefold()
             and label(item["reviewer"]) and label(item["scope"]) and re.fullmatch("[a-f0-9]{64}", item["sha256"]),
             "retained precedent lacks independent evidence for this scope")
 
@@ -102,9 +102,23 @@ def observations(proc, action):
     if key == "torque":
         result.add("torque_mNm")
     if key == "incident":
-        result.update(("emcy", "led"))
+        result.update(("emcy", "led", "fault_before", "stationary"))
+    if key == "clear-alarm":
+        result.update(("fault_after", "stationary"))
+    if key in ("quick", "halt"):
+        result.update(("brake_um", "stationary"))
+    if key == "open":
+        result.add("open_terminals")
+    if key == "interrupt":
+        result.add("reference_retired")
+    if key in ("both", "peer"):
+        result.add("service_gap_us")
     if key in ("enable", "peer-enable", "cancel"):
         result.update(("word6_um", "word7_um"))
+        if proc.name == "words":
+            result.update(("displacement_um", "word_positions"))
+        if key == "cancel":
+            result.update(("guard_terminal", "word_positions"))
         if key in ("enable", "peer-enable"):
             result.add("word15_um")
     if key in ("di1", "di2", "di0"):
@@ -113,7 +127,7 @@ def observations(proc, action):
         result.update(("do0_mv", "do1_mv", "do2_mv"))
     if key in ("replace", "ramp"):
         result.update(("initial_mrpm", "changed_mrpm", "after_us"))
-        result.add("ramp_ms" if key == "ramp" else "replacement")
+        result.update(("ramp_ms",) if key == "ramp" else ("replacement", "endpoint"))
     if key in ("absolute", "relative"):
         result.update(("endpoint", "scale", "shaft_mdeg"))
     return result
@@ -212,7 +226,7 @@ def validate(plan, cases, kind, run):
     require(all(label(f[name]) for name in ("fixture_id", "operator", "wiring", "cutoff_plan", "return_route",
                                            "controller", "transceiver", "version")), "unidentified fixture")
     require(set(f["instruments"]) == set(WITNESSES) and all(label(n) for n in f["instruments"].values())
-            and len(set(f["instruments"].values())) == len(WITNESSES), "missing or shared witness")
+            and len({n.casefold() for n in f["instruments"].values()}) == len(WITNESSES), "missing or shared witness")
     for name in ("s2", "installed"):
         board = f[name]
         require(label(board["port"]) and label(board["serial"]) and integer(board["baud"], 1, 4000000) and
@@ -221,7 +235,7 @@ def validate(plan, cases, kind, run):
     require(f["s2"]["serial"] == s2.FIXTURE["usb_serial"] and
             all(f["s2"][k] != f["installed"][k] for k in ("serial", "port", "elf", "binary")),
             "boards must match their distinct images")
-    require(len(f["drives"]) == 2 and f["drives"][0]["label"] != f["drives"][1]["label"] and
+    require(len(f["drives"]) == 2 and f["drives"][0]["label"].casefold() != f["drives"][1]["label"].casefold() and
             all(s2._valid_persistence_specimen(d["label"]) and label(d["firmware"]) and
                 d["model"] == "CL86-C" and len(d["identity"]) == 8 and
             all(integer(v, 0, (1 << bits) - 1) for v, bits in
@@ -244,12 +258,15 @@ def validate(plan, cases, kind, run):
     require(f["clear_method"] in ("2301", "controlword") and f["natural_fault"] == 0xff05,
             "unreviewed clear")
     board = f["installed"]
+    require(all(integer(board[k], 0, 65535) for k in ("vid", "pid")), "missing installed USB identity")
     require(all(integer(board[k], 0, 48) and board[k] not in (19, 20, 43, 44) and not 26 <= board[k] <= 37
                 for k in ("tx", "rx")) and board["tx"] != board["rx"], "invalid installed pins")
     require(integer(f["trial_base"], 0, 0xffffffff - 500) and
             re.fullmatch(r"[a-f0-9]{64}", f["backup_sha256"]), "missing trial range or backup")
     if kind == LIVE:
-        require(plan["session"] != "simulated" and f["operator"] != "simulated" and f["fixture_id"] != "fake"
+        require(not plan.get("synthetic") and not plan.get("simulated") and
+                plan["session"] != "simulated" and f["operator"] != "simulated" and f["fixture_id"] != "fake"
+                and all(not n.startswith("fake-") for n in f["instruments"].values())
                 and all(not f[b]["port"].startswith("fake-") and not f[b]["install_record"].startswith("simulated-")
                         for b in ("s2", "installed")), "synthetic fixture")
     require(integer(f["change_ms"], 1, 2000) and f["change_ms"] != f["up_ms"] and
@@ -319,9 +336,11 @@ def validate(plan, cases, kind, run):
                 require(integer(lo, -2**63) and integer(hi, lo), "invalid physical acceptance interval")
                 if name in CONFIRMATIONS or name in ("duplicates", "late_replies"):
                     require(lo == hi == int(name in CONFIRMATIONS), "unsafe acceptance for " + name)
+                if key == "incident" and name == "led":
+                    require(lo == hi == 5, "unreviewed LED class")
             if key in ("enable", "peer-enable", "cancel"):
                 require(all(-f["travel_um"] <= lo <= hi <= f["travel_um"] for name, (lo, hi)
-                            in step["ranges"].items() if name.startswith("word") and name.endswith("_um")),
+                            in step["ranges"].items() if name.endswith("_um")),
                         "unbounded enable displacement")
             if key in ("di1", "di2", "di0"):
                 s2_evidence.input_trial_candidate(f["baseline"]["io"], int(key[-1]), 2, 1)
@@ -335,6 +354,10 @@ def validate(plan, cases, kind, run):
                 pair = f["pair"]
                 require([(axis["axis_id"], axis["node"]) for axis in pair["axes"]] == [(1, 1), (2, 2)],
                         "wrong paired binding for the two S2 slots")
+                require(pair["stop_after_ms"] <= f["travel_ms"] and all(
+                    (axis["rpm"], axis["ramp_up_ms"], axis["ramp_down_ms"]) ==
+                    (f["rpm"], f["up_ms"], f["down_ms"]) for axis in pair["axes"]),
+                    "paired travel window or restored parameters differ")
                 paired_motion.validate_plan(pair["axes"], trial=number, stop_kind="fast",
                                             stop_after_ms=pair["stop_after_ms"], timeout_s=30)
                 paired_motion.validate_fixture(pair["fixture"], pair["axes"], "fast")
@@ -383,8 +406,8 @@ def check_decision(plan, fingerprint, decision):
     require(decision["candidate_sha256"] == fingerprint and decision["stage"] == "19" and
             decision["independent_review"] == "18" and decision["approved"] is True and
             decision["verified_revision"] == plan["revision"] and integer(decision["expires"]) and
-            not decision.get("synthetic") and
-            decision["reviewer"] != plan["fixture"]["operator"] and label(decision["reviewer"]),
+            not decision.get("synthetic") and not decision.get("simulated") and
+            label(decision["reviewer"]) and decision["reviewer"].casefold() != plan["fixture"]["operator"].casefold(),
             "independent review and frozen candidate required")
 
 
@@ -411,7 +434,7 @@ def attended(args, cases, pending):
     for job in plan["jobs"]:
         if "retained" in job:
             prior, sha = document(root / (job["name"] + ".observation.json"))
-            check_retained(job, prior, sha)
+            check_retained(job, prior, sha, plan["fixture"])
             prior_records[job["name"]] = prior
     import serial
     require(serial.VERSION == "3.5", "pyserial 3.5 required")
@@ -423,7 +446,8 @@ def attended(args, cases, pending):
     fixture = None
     try:
         lock.acquire(s2.RealClock())
-        require(ledger.stat().st_size <= 16 * 1024 * 1024 and digest(ledger.read_bytes()) == decision["ledger_sha256"],
+        require(ledger.is_file() and not ledger.is_symlink() and ledger.stat().st_size <= 16 * 1024 * 1024
+                and digest(ledger.read_bytes()) == decision["ledger_sha256"],
                 "specimen ledger changed")
         campaign = s2.Campaign(ledger, False, True).load()
         check_budget(plan, campaign)
@@ -432,7 +456,10 @@ def attended(args, cases, pending):
         require(input("Present throughout this reviewed session with independent cutoff and visible marks? ").strip().lower()
                 in ("yes", "y"), "attendance absent")
         require(time.time() < decision["expires"], "expired decision")
-        save(lock_root / (fingerprint + ".used"), dict(session=plan["session"], revision=rev))
+        # A re-serialized or amended document must not reopen an interrupted session.
+        used = dict(session=plan["session"], revision=rev, plan_sha256=fingerprint)
+        save(lock_root / (digest(encoded(plan["session"])) + ".session"), used)
+        save(lock_root / (fingerprint + ".used"), used)
         fixture = Station(plan, args.out, campaign, decision["expires"])
         # Preserve the reviewed bytes, including whitespace, for independent re-hashing.
         fixture.originals = [(args.attended, "plan.json", fingerprint), (args.review, "review.json", pin)]
@@ -446,7 +473,7 @@ def attended(args, cases, pending):
         owner.release()
 
 
-def check_retained(job, prior, sha):
+def check_retained(job, prior, sha, f):
     item = job["retained"]
     procedure = next(p for p in PROCEDURES if p.name == job["name"])
     require(sha == item["sha256"] and type(prior["observations"]) is dict and prior["observations"] and
@@ -455,6 +482,20 @@ def check_retained(job, prior, sha):
             all(encoded(prior[k]) == encoded(item[k]) for k in ("procedure", "package", "fixture_id",
                 "fixture_sha256", "drives", "settings", "reviewer", "scope", "restored", "uncertain", "kind")),
             "missing or changed retained observations")
+    values = prior["observations"]
+    if procedure.name == "words":
+        require(values["word_positions"] > 0 and abs(values["displacement_um"]) <= f["travel_um"],
+                "incomplete retained enable observations")
+    if procedure.name == "quick":
+        require(values["stationary"] == 1 and 0 <= values["brake_um"] <= f["travel_um"] and
+                0 < values["stopped_us"] <= 1000 * f["travel_ms"],
+                "retained stop lacks standstill or timing")
+    if procedure.name == "absolute":
+        require(values["direction"] in (-1, 1) and 0 < values["direction"] * values["travel_um"] <= f["travel_um"] and
+                values["endpoint"] == f["end"] and (f["end"] - f["start"]) * values["direction"] > 0 and
+                values["scale"] == item["settings"]["scale"], "retained endpoint lacks signed travel or scale")
+    if procedure.name == "maps":
+        require(values["mapping_words"] == 190 and values["peer_ids"] > 0, "incomplete retained mapping")
 
 
 class Station(Instruments):
@@ -476,7 +517,8 @@ class Station(Instruments):
 
 
 def check_hold(data, request, f, now):
-    require(encoded(data["request"]) == encoded(request) and data["present"] is True and data["exclusive"] is True
+    require(not data.get("synthetic") and not data.get("simulated") and
+            encoded(data["request"]) == encoded(request) and data["present"] is True and data["exclusive"] is True
             and data["cutoff_ready"] is True and data["ready"] is True and data["operator"] == f["operator"]
             and data["instruments"] == f["instruments"] and data["fixture"] == f["fixture_id"]
             and data["elf"] == f[request["board"]]["elf"] and data["approved"] is True and
@@ -488,7 +530,7 @@ def check_hold(data, request, f, now):
             "stale hold, missing approval or changed instrument")
 
 
-def check_start(key, data, step, f):
+def check_start(key, data, step, f, incident=None):
     before = data["state"]
     check_state(before, f, released=key not in ("absolute", "relative", "replace", "ramp",
                 "motor-release", "idle", "halt-release", "enabled-idle", "peer-enable", "fast"),
@@ -532,6 +574,13 @@ def check_start(key, data, step, f):
                 (key != "fast" or before[1]["position"] == f["start"]), "position changed")
     if key in ("incident", "clear-alarm"):
         require(before[0]["fault"] == f["natural_fault"], "unreviewed fault")
+    if key == "clear-alarm":
+        # A stale 603F can name a different alarm. Require the reviewed incident
+        # from this procedure and a separate, current approval for this method.
+        require(incident and data.get("reset_permitted") is True and
+                data.get("fault_review") == incident["fault_review"] and
+                data.get("clear_method") == f["clear_method"] and
+                encoded(before[0]) == encoded(incident["state"][0]), "incident or reset approval changed")
     return before
 
 
@@ -582,6 +631,7 @@ def execute(plan, cases, run, station, decision):
             if "retained" in job:
                 trial.update(verdict="retained", basis=job["retained"], cleanup="prior verified")
                 continue
+            incident = None
             for step in job["steps"]:
                 report["actions"] += 1
                 number = report["actions"]
@@ -605,13 +655,17 @@ def execute(plan, cases, run, station, decision):
                     check_hold(data, request, f, now)
                     require(now < station.expires * 1000, "expired session")
                     if phase == "before":
-                        before = check_start(key, data, step, f)
+                        before = check_start(key, data, step, f, incident)
                         station.procedure = p.name
                         station.position = before[0]["position"]
                         report["uncertain"] = True
                         started = time.monotonic()
                         save(directory / "intent.json", dict(step=step, number=number, trial=f["trial_base"] + number,
                                                            specimens=[d["label"] for d in f["drives"]]))
+                        if station.kind == LIVE:
+                            now = time.time_ns() // 1000000
+                            check_hold(data, request, f, now)
+                            require(now + f["action_ms"] < station.expires * 1000, "decision expires during action")
                         result = station.execute(action, f["trial_base"] + number, directory)
                         entry["artifacts"] = artifacts(directory)
                         if tool != "hold" and station.kind == LIVE:
@@ -621,6 +675,8 @@ def execute(plan, cases, run, station, decision):
                         require(time.monotonic() - started < f["action_ms"] / 1000, "instrument deadline")
                     else:
                         entry["evidence"] = settle(p, step, f, data, before, result)
+                        if key == "incident":
+                            incident = data
                         entry["verdict"] = "observed"
             require(data["restored"] is True and data["settings"] == job["restore"] and
                     all(row["mode"] == drive["mode"] for row, drive in zip(data["state"], f["drives"])),
@@ -666,7 +722,7 @@ def replay(run, cases):
         require(trial["name"] == p.name and trial["trial"] == p.group and
                 trial["report"] == "docs/reports/" + p.package + ".md", "crossed trial")
         if "retained" in job:
-            check_retained(job, *document(run / (job["name"] + ".observation.json")))
+            check_retained(job, *document(run / (job["name"] + ".observation.json")), f)
             require(trial["verdict"] == "retained" and trial["basis"] == job["retained"] and not trial["steps"],
                     "retained observation changed")
             continue
@@ -675,6 +731,7 @@ def replay(run, cases):
                     not trial["steps"], "exclusion changed")
             continue
         require(trial["verdict"] == "observed" and trial["cleanup"] == "verified", "trial incomplete")
+        incident = None
         for step, entry in zip(job["steps"], trial["steps"], strict=True):
             number += 1
             directory = run / ("%03d-" % number + p.name)
@@ -707,10 +764,12 @@ def replay(run, cases):
                     require(encoded(original) == encoded(data) and entry[phase + "_ms"] < decision["expires"] * 1000,
                             "changed source observation or expired session")
                 if phase == "before":
-                    before = check_start(step["action"].split(":")[1], data, step, f)
+                    before = check_start(step["action"].split(":")[1], data, step, f, incident)
                 else:
                     require(settle(p, step, f, data, before, native) == entry["evidence"],
                             "changed verdict")
+                    if step["action"] == "hold:incident":
+                        incident = data
         require(data["restored"] is True and data["settings"] == job["restore"] and
                 all(row["mode"] == drive["mode"] for row, drive in zip(data["state"], f["drives"])),
                 "cleanup missing")

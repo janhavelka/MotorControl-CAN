@@ -3439,9 +3439,134 @@ refusals may be filled from the rehearsal.
 
 The compile-only images remain separate from the existing bench installation,
 synthetic fixture hashes and future frozen images. No port, discovery,
-flash, physical observation or live bus activity. Independent AgentCore
-review and final exact-commit CI remain outstanding. Remote CI is deferred
-and unverified. Keep all merge and release requirements.
+flash, physical observation or live bus activity. The review below checks
+this handoff. Final exact-commit CI remains deferred and unverified.
+
+### Independent review at 66223498
+
+Reviewed `a3146db1d5d82ea716f13b5c790269037c30e04b..66223498135e515b73217e2af28df6f7b54c9351`
+and the working changes on main. The review checkpoint and
+`2ec79ce758c99274a3335ec78b29186062e45040` have the same tree.
+The initial index and working tree were clean, including the unrestricted
+untracked-file check. No unrelated edits or new secrets found. The
+independent auditor worked alone with the available model. AgentCore
+owns commits, synchronization and queue advancement.
+
+Rechecked the seven case exits and the inputs from [17](#17), [27](#27)
+and [28](#28). The firmware, stack and build inputs remain unchanged
+since `52c1ada9`. Rechecked the six S2 and fourteen installed IDF steps,
+the five ELF/BIN pairs and compile databases against `r13-images.json`,
+both stack databases, 247 source hashes and 33 TWAI and 10 platform
+SDK inputs. See `.build/ac29/audit2-inputs.log` and the image records
+above. The compile-only results still apply. No image was installed.
+
+Both sibling worktrees were clean. The relevant behavior is unchanged
+since prompt 29 at the earlier revisions in the source table.
+
+| Source checked again | Decision |
+| --- | --- |
+| MotorControl-RS `4aff18cc786378e68c5ee3864965ccfb155ff3d3` | `scripts/bench_session.py:run_recorded` reserves a new evidence location before access. Preserve failure separately from cleanup. Do not retry commands. |
+| FieldCore-node `c74dfdbb7a91d4d27b418f2f7c48390e21ef31fa` | `src/devices/rs485_motor/Rs485MotorModule.cpp` protects unread results in `startMotor`. Keep the copy before release from `takeMotorResult` on both axes. |
+
+#### Reproductions and repairs
+
+* The successful native addressed NMT terminal still has
+  `transmissionPossible`. The old runner rejected it. The native
+  `bench_console` assertion and Python check require the matched,
+  successful `TRANSMITTED` result. Only the subsequent tap heartbeat
+  supplies remote state. Missing terminals, a previous heartbeat and
+  ordinary uncertain results remain failures.
+* Reordered RPDO readback before the edit, moved endpoint feedback before
+  the trigger, added an unrelated settings upload, changed the enabling
+  drive identity and contradicted the Shutdown mode. These passed the old
+  decoder. The new checks bind the acquisitions, routes and ordering
+  to the action. Timer reads bracket the edit. The restore baseline must
+  survive disarm before rebind. A changed trajectory endpoint must agree
+  with the independent observation. The synthetic tap now generates
+  these acquisitions in order.
+* In the first focused run, the native transcript check rejected B4
+  cases 4 and 5, which additionally read 2202, 2400 and 607D. The test
+  now requires refusal of those traces for ordinary velocity and checks
+  the eight ordinary route types against the native producer. The
+  separate B4 tests still apply. The corrected seven-test selection
+  passed in `.build/ac29/audit-focus.log`.
+* A different EMCY and a one-flash LED record could pass alongside
+  FF05. Rechecked EN86 and ZH86 pp. 16 and 20, OP86, all four original
+  hashes, the 202 EDS entries, `Actions.cpp` and the [P5 incident
+  evidence](P5.md#december-and-coordinates). One to three flashes require
+  restart. Four names a memory error. The case now requires the five
+  flashes per five seconds observation and an independent review of a
+  natural position deviation. FF05 alone cannot identify the incident.
+  The clear requires the same axis state and review plus fresh method
+  approval. A lost reply still inhibits all continuation.
+* Reformatting the same session can no longer bypass one-use admission.
+  The disconnected fake exercises this with a newly hashed review.
+  Retained observations must respect fixture bounds. The 37 executable
+  subsets now have tests with prerequisites and return budgets. The pair
+  subset uses independently scoped quick-stop and absolute precedents.
+  The full itinerary remains inadmissible under the physical caps.
+
+#### Offline recheck
+
+Used console Python 3.12.10. The plan returned 0 and passive preflight
+returned the expected 2 with only 18 and 19 pending. The new rehearsal
+and replay both returned 0 with matching summaries.
+
+```text
+python -B scripts/hil.py --plan
+python -B scripts/hil.py --preflight
+python -B scripts/hil.py --rehearse --out .build/ac29/audit1
+python -B scripts/hil.py --replay .build/ac29/audit1
+```
+
+See `.build/ac29/audit1-*.json` and `audit1/summary.json`.
+The inventory digest and all action numbers, exclusions and report
+keys in the [trial table](#offline-transcript-and-trial-coverage) are
+unchanged. All 39 named tests in the table are registered. Synthetic
+plan SHA-256 `eaaa52421c35130183afeed2244a8888f6a5e96e5be8f71d6f1621c69bb32b02`
+binds the checkpoint ID and the synthetic images. The 21 groups have
+37 observed procedures, 16 exclusions, 169 actions, 338 distinct
+requests and 6,362 frames. The [evidence fields](../runners.md#connections-and-holds)
+and restoration rules apply on replay. Cleanup verified in simulation.
+Hardware qualification remains false.
+
+The first full run (`.build/ac29/audit-full.log`, build
+`20261230T121024159261Z-38056-ny8z9i2s`) passed 214 of 215 contracts.
+The interruption test isolated the clear without the incident. The
+runner correctly inhibited it before the intended interruption.
+The test now runs every predecessor within each procedure and checks
+all 338 interruption points, including exact dispatch counts and
+uncertainty after a partial procedure. The focused interruption and
+stale FF05 regressions both passed.
+
+The fresh full build used `CTEST_PARALLEL_LEVEL=2` and
+`python -B scripts/verify.py --mode full --compiler gcc --jobs 12 --build-dir .build/driver-candidate`.
+All 19 stages passed, including all 215 contracts in 116.90 s, generated
+files, exported package consumers, examples and Doxygen. The XML check
+found 58 headers, 7,322 members and 228 free functions. See
+`.build/ac29/audit2-full.log` and the verifier and package summaries in
+`.build/driver-candidate/20261230T121425363401Z-42984-scevf_cx`.
+With `BUILD` set to its `native` directory, the following commands
+selected and passed 19 tests, including the 27 campaign regressions.
+See `.build/ac29/audit2-list.log` and `audit2-focus.log`.
+
+```text
+TESTS=^(bench_console|bench_route|bench_route_transcript|s2_trial_transcript|hil_campaign|position_change_transcript|s2_changes_transcript|probe_commissioning_app|s2_pdo_contract|sync_watch_contract|paired_motion|s2_bench_contract|alarm_clear|node_setting|sdo_reconciliation|group_stop|bench_campaign_plans|bench_campaign_adversarial|bench_session)$
+ctest --test-dir BUILD -N -R TESTS
+ctest --test-dir BUILD -R TESTS --no-tests=error --output-on-failure -j 2
+```
+
+With [18 selected next](../prompts/driver/PROGRESS.md#next-ready),
+`python -B scripts/check_promptset.py` and
+`python -B scripts/check_promptset_test.py` passed, including all 63
+fixtures. See `.build/ac29/audit2-queue.log` and `audit2-queue-tests.log`.
+Both `git diff --check` and `git diff --check a3146db1` passed.
+
+Step 18 should check these dependencies, holds and exclusions against
+the integrated candidate. Step 19 owns the scoped freeze. No discovery,
+port, flash, bus activity or physical observation took place. Keep all
+seven case exits open for step 30. Remote CI is deferred and unverified.
+The lead retains the exact-commit, merge and release requirements.
 
 ## Bench grants
 

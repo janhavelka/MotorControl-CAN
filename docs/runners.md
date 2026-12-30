@@ -245,6 +245,10 @@ and [reset guard](prompts/COMMON.md#current-bench-rules) remain separate.
   Both records bind `fixture_sha256` to the complete fixture using
   `hil_plan.digest(hil_plan.encoded(fixture))`. The external record needs
   integer `observations` for every field in the procedure's `observes`.
+  The enable record needs word positions and bounded displacement. A
+  quick stop needs standstill and braking distance and time within the
+  fixture limits. Absolute travel needs the reviewed endpoint, sign,
+  scale and bounded distance. Maps need both 95-word records and peer IDs.
   The independent reviewer must establish applicability of the observations.
   A campaign summary cannot fill this slot. Exclusion blocks dependents.
 * REVIEW binds `candidate_sha256` of FREEZE, `verified_revision`,
@@ -253,7 +257,8 @@ and [reset guard](prompts/COMMON.md#current-bench-rules) remain separate.
   `ledger.jsonl`, `backup.json`, `s2.elf`, `s2.binary`, `installed.elf`
   and `installed.binary`. The binaries are the corresponding app BIN files.
   The fixture binds all four SHA-256 values, installation records and
-  `backup_sha256`. An interrupted admission consumes the plan. Preserve
+  `backup_sha256`. Admission consumes both the plan fingerprint and the
+  session ID, even on interruption or if the JSON is reformatted. Preserve
   the private evidence, ledger and any stale locks for review.
 * The fixture also binds both specimen labels, firmware, eight raw identity
   fields in S2 order, modes, stored address, spare, rates, settings, both
@@ -311,6 +316,18 @@ Keep the underlying photos, calibrated traces, incident and field comparison
 records with the private fixture evidence. A failed or missing observation
 ends execution. No automatic retry, recovery write or resume is available.
 
+The [natural fault case](prompts/driver/23_faults.md) covers a single
+independently identified position deviation incident. The after record
+for `hold:incident` needs the private review identifier `fault_review`,
+`natural=true`, `position_deviation_confirmed=true`, stationary position,
+the raw EMCY and a matching fault witness. Here `observed.led` counts
+flashes per five seconds. Only the five-flash class is in scope. See
+[P5](reports/P5.md) and EN86 and ZH86 p. 20. FF05 alone can be stale.
+The next before record needs the same review identifier and axis state,
+the frozen `clear_method` and fresh `reset_permitted=true`. Keep unknown,
+contradictory and restart-only incidents inhibited. The action retains
+the initial errors, one history acquisition and the final errors.
+
 The tap records `frames` as [zero-based sequence, relative microseconds,
 standard CAN ID, data hex] in increasing timestamp order with `count`,
 `complete=true` and `dropped=0`. It must flag unknown, extended, remote,
@@ -318,6 +335,13 @@ truncated or overflowed traffic as incomplete. Maximum 8,192 frames per
 action and 1 MiB per JSON document. The decoder compares the ordered
 expedited downloads [node, index, subindex, width, unsigned little-endian
 value] and replies, native S2 SDO transcript and independent readings.
+It checks which reads belong to each action and their order. The
+stationary checks precede any live COB-ID scan. Mapping readback follows
+the edit. Timer values bracket the change. The node rebind needs
+`console=kept:baseline` before using the restore record. Position feedback
+must follow the trigger. A replacement observation must agree with the
+final independent position. Earlier moving feedback cannot establish
+standstill after a stop.
 Never infer physical motion, a remote stop or internal cycle identity
 from timestamps or acknowledgements alone.
 
@@ -327,7 +351,10 @@ configuration. The changed-ID receiver observation has its own single
 0006, elapsed microseconds and independent expiry witness. That procedure
 and the clocked Shutdown trial both require a witnessed restart and
 verification of the original empty RPDO4 map before peer reconnection.
-Every addressed NMT transition needs its subsequent matching heartbeat.
+The addressed NMT terminal must match the request and report local
+`TRANSMITTED`. The console keeps `uncertain=true` because remote execution
+has no acknowledgement. Each transition still needs its own subsequent
+matching heartbeat on the tap.
 
 The run keeps the plan and review, requests, normalized witness copies,
 intent before dispatch, native result, raw adapter files and a

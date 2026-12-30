@@ -160,6 +160,20 @@ def sdo_digest(frames):
                            if 0x580 < address < 0x600 or 0x600 < address < 0x680]))
 
 
+def check_terminal(line, terminal, operations):
+    """Keep local NMT transmission distinct from the independent remote observation."""
+    command = line.split(" ", 1)[1]
+    require(terminal.get("ok") is True and operations == [terminal.get("operation_id")],
+            "uncertain or mismatched console terminal")
+    if command in ("nmt start addressed", "nmt preop addressed"):
+        # ProbeConsole reports transmissionPossible even after confirmed NMT TX.
+        # There is no remote ACK. check_readings still needs the fresh heartbeat.
+        require(terminal.get("command") == "nmt" and terminal.get("outcome") == "TRANSMITTED"
+                and terminal.get("uncertain") is True, "missing local NMT transmission")
+    else:
+        require(terminal.get("uncertain") is False, "uncertain or mismatched console terminal")
+
+
 def consumer_requests(f, key):
     board = f["installed"]
     if key == "start":
@@ -259,7 +273,14 @@ class Instruments:
 
     def console(self, port, directory, lines, release=False, key=None):
         with (directory / "serial.bin").open("xb") as stream:
-            session = console.Session(port, time.monotonic, stream, lambda _: None)
+            disarm = []
+
+            def observe(line):
+                reply = line.partition(" ")[2]
+                if reply.startswith("DISARM freed "):
+                    disarm.append(s2.record_fields(reply).get("console"))
+
+            session = console.Session(port, time.monotonic, stream, observe)
             args = SimpleNamespace(baud=self.f["s2"]["baud"], terminal_timeout=30, timeout=5, no_terminal=False)
             # The original-route confirmation and RPDO submissions borrow a
             # retained commissioning context. A release would destroy it.
@@ -280,14 +301,18 @@ class Instruments:
                 if line.startswith("TX"):
                     if session.record_open:
                         session.until(lambda _: True if not session.record_open else None, args.terminal_timeout)
-                if line in ("o", "u"):
-                    self.console_open = line == "o"
+                if line == "u":
+                    # The restore baseline survives the rebind only in this console.
+                    if key == "requested":
+                        require(disarm == ["kept:baseline"], "lost node restore baseline")
+                    self.console_open = disarm != ["closed"]
+                if line == "o":
+                    self.console_open = True
                 require(not session.pending and not session.record_open and not port.in_waiting, "unsettled console output")
-                if line.startswith("@") and self.request in session.terminals:
-                    terminal = session.terminals[self.request]
-                    require(terminal.get("uncertain") is False and terminal.get("ok") is True and
-                            session.operations == [terminal.get("operation_id")],
-                            "uncertain or mismatched console terminal")
+                if line.startswith("@"):
+                    asynchronous = line.split()[1] in ("read", "driver", "nmt", "node-setting", "rpdo")
+                    if asynchronous or session.operations or self.request in session.terminals:
+                        check_terminal(line, session.terminals.get(self.request, {}), session.operations)
                 if index == len(lines) - 1 and (keep or consume):
                     require(len(session.operations) == 1 and self.request in session.terminals,
                             "commissioning result not retained")

@@ -128,6 +128,9 @@ def check_trial_transcript(path, every=False):
     data = Path(path).read_bytes()
     problems = []
     baselines = {}
+    from hil_observations import check_sequence
+    checked = set()
+    campaign_routes = {"enable", "first", "absolute", "relative", "clear-alarm", "mode1", "mode3", "velocity"}
     parts = data.split(b"=== ")[1:]
     wanted_count = 52 if every else 26
     if len(parts) < wanted_count:
@@ -147,6 +150,22 @@ def check_trial_transcript(path, every=False):
         meta = {"command": NAMES[line[0]], "node": int(fields[0]), "trial": int(fields[1]),
                 "line": bench.sign_line("T" + line), "status": "captured", "route_protocol": bench.ROUTE_PROTOCOL}
         report = evidence.replay_bytes(body, meta)
+        # Exercise the acquisition rules against the producer. B4 velocity trials
+        # deliberately read extra limit settings outside this campaign's scope.
+        key = {"position": "absolute", "subdivision": "first"}.get(meta["command"], meta["command"])
+        if every and report.verdict == "complete" and key in campaign_routes:
+            frames = [[0, 0, r.values["id"], r.values["data"]] for r in report.records
+                      if r.kind == "TRAFFIC" and r.values["k"] in (0, 1)]
+            travel = b"TRIAL_TRAVEL " in body
+            try:
+                check_sequence("s2:" + key, frames)
+            except ValueError as exc:
+                if not travel or str(exc) != "unapproved acquisition on S2 route":
+                    raise
+            else:
+                if travel:
+                    problems.append("%s: B4 evidence accepted for ordinary velocity" % line)
+                checked.add(key)
         if b"TRIAL_TRAVEL " in body:
             if report.verdict != "complete":
                 problems.append("%s: B4 firmware record %s %s" % (line, report.verdict, report.errors[:3]))
@@ -421,6 +440,8 @@ def check_trial_transcript(path, every=False):
             if counts != [2, 2]:
                 problems.append("%s: 607D:00 widths %s" % (line, counts))
     if every:
+        if checked != campaign_routes:
+            problems.append("campaign native acquisition coverage: " + repr(sorted(checked)))
         problems += campaign_transcripts(parts)
     return problems
 
@@ -433,7 +454,6 @@ def campaign_transcripts(parts):
 
     replies = {head: body for head, _, body in (part.partition(b"\n") for part in parts)}
     problems = []
-
     class StationBoard(Board):
         def write(self, data):
             if data.startswith(b"T!r"):
@@ -472,6 +492,7 @@ def campaign_transcripts(parts):
             tap = dict(count=len(frames), dropped=0, complete=True,
                        frames=[[i, 100*i, addr, raw] for i, (addr, raw) in enumerate(frames)])
             _, writes, _ = observations.wire(tap, f, key)
+            observations.check_sequence("s2:" + key, tap["frames"])
             if (result["sdo"] != devices.sdo_digest(frames) or writes != simulation.effects("s2:" + key, f)
                     or board.trial or result != devices.checked_route(directory / "native", key)):
                 problems.append(key + ": campaign did not preserve the checked native result")

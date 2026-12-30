@@ -40,6 +40,8 @@ def identity(reads, f, node):
         entries = reads[node, index, sub]
         widths = (1, 2) if index in (0x1009, 0x100a) else (2,) if index in (0x2000, 0x2001) else (4,)
         require(entries and all(w in widths and v == value for w, v in entries), "wire identity differs")
+    counts = reads[node, 0x1018, 0]
+    require(counts and counts[0][0] == 1 and len(set(counts)) == 1, "identity count missing or changed")
 
 
 def integer(value, low=0, high=2**63 - 1):
@@ -47,7 +49,98 @@ def integer(value, low=0, high=2**63 - 1):
 
 
 def label(value):
-    return type(value) is str and 0 < len(value.strip()) <= 256 and value.lower() not in ("unknown", "none")
+    return (type(value) is str and value == value.strip() and value.isprintable()
+            and 0 < len(value) <= 256 and value.casefold() not in ("unknown", "none"))
+
+
+IDENTITY = {(i, sub) for i, sub, _ in INVENTORIES["identity"][0]}
+STATUS = {(0x6041, 0), (0x6061, 0)}
+MONITORS = {(0x2100, 0), (0x2101, 0), (0x2102, 0)}
+STATE = {(i, sub) for i, sub, _ in INVENTORIES["trial_actions"][0][:9]}
+PARAMETERS = {(i, 0) for i in (0x6081, 0x6083, 0x6084)}
+SCALE = {(0x2200, 0), (0x2201, 0)}
+TIMER = {(0x1800, s) for s in (1, 2, 3, 5)} | {(0x1a00, s) for s in range(5)}
+LIVE_IDS = [(base + n, 1) for base in (0x1400, 0x1800) for n in range(4)]
+RPDO_CHECK = [(0x1403, 1), (0x1403, 2), (0x1403, 5), (0x1603, 0), (0x1603, 1)]
+
+
+def check_sequence(action, frames):
+    """Verify the acquisition window as well as each value. wire() already paired each reply."""
+    tool, key = action.split(":")
+    requests = [bytes.fromhex(raw) for _, _, addr, raw in frames if 0x600 < addr < 0x680]
+    sequence = [tuple(sdo_mux(data)) if data[0] == 0x40 else None for data in requests]
+    uploads = [field for field in sequence if field is not None]
+    if tool == "s2" and key not in SNAPSHOTS:
+        # A reviewed object in one route is not permission to sample it in another.
+        allowed = set()
+        if key in ("enable", "peer-enable", "cancel", "mode1", "mode3", "motor-release", "halt-release",
+                   "save", "save-return", "quick", "halt", "velocity", "di0", "di1", "di2"):
+            allowed.update(IDENTITY)
+        if key not in ("start", "counter-zero", "save", "save-return", "first", "original"):
+            allowed.update(STATE)
+        elif key != "start":
+            allowed.update(STATUS | MONITORS)
+            if key == "counter-zero":
+                allowed.update(((0x6064, 0), (0x606c, 0)))
+        if key in ("first", "original", "absolute", "relative", "replace", "ramp", "quick", "halt", "velocity"):
+            allowed.update(SCALE)
+        if key in ("mode1", "save", "save-return", "absolute", "relative", "replace", "ramp"):
+            allowed.update(PARAMETERS)
+        if key == "mode1":
+            allowed.add((0x1017, 0))
+        if key in ("di0", "di1", "di2"):
+            allowed.update((0x2400, s) for s in range(9))
+            allowed.add((0x60fd, 0))
+        # wire() separately gates these reads by route, subindex and count.
+        require(all(pair in allowed or pair[0] in (0x607a, 0x60ff, 0x2500, 0x2501, 0x2300, 0x1003)
+                    for pair in uploads), "unapproved acquisition on S2 route")
+    if tool == "pair":
+        require(set(uploads) <= IDENTITY | STATE | SCALE | PARAMETERS, "unexpected paired acquisition")
+    if key in ("change-id", "return-id", "shutdown-map"):
+        # TX acquires two complete stationary cycles before the eight live COB-IDs.
+        first = sequence.index(None)
+        require(Counter(sequence[:first-8]) == Counter(list(STATE) * 2) and
+                sequence[first-8:first] == LIVE_IDS and sequence[-5:] == RPDO_CHECK and
+                not any(sequence[first:-5]), "missing live route, misplaced write or stale RPDO readback")
+    elif key.startswith("E1,"):
+        require(len(sequence) == 19 and set(sequence[:9]) == set(sequence[10:]) == TIMER
+                and sequence[9] is None, "timer reads must bracket the one edit")
+    elif key in ("set", "restore"):
+        prior = Counter(STATUS | MONITORS)
+        if key == "set":
+            prior.update(list(STATE) * 2)
+        require(Counter(sequence[:-3]) == prior and sequence[-3:] == [(0x2203, 0), None, (0x2203, 0)],
+                "missing released-state acquisition or unbracketed node edit")
+    elif tool == "console":
+        expected = {
+            "parameters": PARAMETERS, "scale": SCALE, "before": {(0x2203, 0)},
+            "identify": IDENTITY | STATUS, "original": IDENTITY | STATUS,
+            "requested": IDENTITY | {(0x2203, 0)}, "125000": IDENTITY, "250000": IDENTITY,
+            "rateBack": IDENTITY, "shutdown10": STATUS,
+        }
+        counts = Counter(expected.get(key, ()))
+        if key == "requested":
+            counts.update(list(STATE) * 2)
+            require(sequence[-1:] == [(0x2203, 0)], "confirmation before identification")
+        require(Counter(uploads) == counts, "unexpected or missing console acquisition")
+    elif key in ("enable", "peer-enable", "cancel"):
+        require(Counter(sequence[:sequence.index(None)]) == Counter(IDENTITY | STATE | {(0x607a, 0), (0x60ff, 0)}),
+                "missing or late enable prerequisites")
+        if key == "cancel":
+            second = sequence.index(None, sequence.index(None) + 1)
+            last = len(sequence) - 1 - sequence[::-1].index(None)
+            require(STATE | {(0x2500, 0)} <= set(sequence[second+1:last]), "incomplete word seven cycle")
+    elif key in ("absolute", "relative", "replace", "ramp"):
+        trigger = next(i for i, tx in enumerate(requests) if tx[0] == 0x2b and tx[1:3] == b"\x40\x60")
+        require({(0x6064, 0), (0x606c, 0)} <= set(sequence[trigger+1:]), "no feedback after position trigger")
+    elif key in ("first", "original"):
+        require(sequence.count((0x2201, 0)) == 3 and sequence.index((0x2201, 0)) < sequence.index(None)
+                and sequence[sequence.index(None)+1:].count((0x2201, 0)) == 2, "subdivision acquisition order")
+    elif key == "clear-alarm":
+        require(sequence[:3] == [(0x1001, 0), (0x603f, 0), (0x1003, 0)] and
+                sequence[-2:] == [(0x1001, 0), (0x603f, 0)] and
+                not any(field and field[0] == 0x1003 for field in sequence[sequence.index(None):]),
+                "alarm incident or final errors out of order")
 
 
 def wire(record, f, key):
@@ -176,6 +269,7 @@ def check_readings(proc, action, step, f, record, before):
         require(integer(value, low, high), "outside reviewed acceptance for " + name)
     reads, writes, times = wire(record, f, key)
     require(encoded(writes) == encoded(step["writes"]), "unexpected, missing or repeated download")
+    check_sequence(action, record["frames"])
     # A reply on a different SDO channel cannot identify this operation.
     routes = ({1, 2} if key in ("both", "fast") else {2} if key in ("peer", "peer-snapshot", "peer-enable", "K2")
               else {f["spare"]} if key in ("requested", "restore", "save-return") else {1})
@@ -241,19 +335,25 @@ def check_readings(proc, action, step, f, record, before):
                 require(reads[1, i, s][:1] == [(4, old if i == 0x1403 else v)], "live prior COB-ID differs")
         for _, idx, sub, width, value in writes[-5:]:
             require(reads[1, idx, sub][-1:] == [(width, value)], "RPDO verification missing")
-    if key in ("parameters", "readiness-actions"):
+    if key in ("parameters", "readiness-actions", "save", "save-return"):
+        node = step["before"]["route"]
         for idx, value in ((0x6081, f["rpm"]), (0x6083, step["after"]["up_ms"]), (0x6084, f["down_ms"])):
-            require(reads[1, idx, 0][-1:] == [(4, value)], "ramp readback differs")
+            require(reads[node, idx, 0] == [(4, value)], "ramp readback differs")
     if key == "scale":
         require(reads[1, 0x2201, 0] == [(2, step["after"]["scale"])], "cold subdivision differs")
     if key in ("save", "save-return"):
         # BenchRoute's two scoped acquisitions bracket the one save. The
         # raw values are retained without assigning a completion meaning.
-        require([width for width, _ in reads[step["before"]["route"], 0x2300, 0]] == [2, 2],
+        identity(reads, f, node)
+        require([width for width, _ in reads[node, 0x2300, 0]] == [2, 2],
                 "missing save evidence")
     if key in ("set", "before", "requested", "restore"):
         node = f["spare"] if key in ("requested", "restore") else 1
+        if key in ("set", "restore"):
+            require(reads[node, 0x2203, 0][:1] == [(2, step["before"]["stored"])], "node baseline differs")
         require(reads[node, 0x2203, 0][-1:] == [(2, step["after"]["stored"])], "node setting differs")
+    if key in ("mode1", "mode3", "quick", "halt", "velocity"):
+        identity(reads, f, 1)
     if key in ("mode1", "mode3"):
         expected = int(key[-1])
         require(primary["mode"] == expected and reads[1, 0x6061, 0][-1:] == [(1, expected)], "display differs")
@@ -278,11 +378,13 @@ def check_readings(proc, action, step, f, record, before):
                         "final " + field + " differs from the tap")
     if key in ("enable", "peer-enable", "cancel"):
         node = 2 if key == "peer-enable" else 1
+        identity(reads, f, node)
         require(all(len(reads[node, idx, 0]) == 1 for idx in (0x607a, 0x60ff)), "target read missing or repeated")
         require(reads[node, 0x607a, 0][0] == (4, f["target"] & 0xffffffff) and
                 reads[node, 0x60ff, 0][0] == (4, f["speed_target"] & 0xffffffff), "target mismatch")
         if key == "cancel":
-            require((2, 0x8033) in reads[1, 0x6041, 0] and (2, 1) in reads[1, 0x2100, 0] and
+            require(all(reads[1, i, 0][-2:-1] == [(w, value)] for i, w, value in (
+                        (0x6041, 2, 0x8033), (0x2100, 2, 1), (0x6061, 1, 1), (0x606c, 4, 0))) and
                     [width for width, _ in reads[1, 0x2500, 0]] == [2],
                     "missing word seven evidence")
     if key in ("motor-release", "halt-release"):
@@ -290,6 +392,7 @@ def check_readings(proc, action, step, f, record, before):
         require(all([width for width, _ in reads[1, idx, 0]] == [2] for idx in (0x2500, 0x2501)),
                 "release lacks the prior control group")
     if key in ("absolute", "relative", "velocity", "halt", "quick", "replace", "ramp"):
+        require(reads[1, 0x2201, 0] == [(2, step["before"]["scale"])], "motion scale changed")
         require(values["direction"] in (-1, 1) and 0 < abs(values["travel_um"]) <= f["travel_um"] and
                 (values["travel_um"] > 0) == (values["direction"] == 1) and
                 0 < values["stopped_us"] <= f["travel_ms"] * 1000, "travel or stop limit")
@@ -304,13 +407,14 @@ def check_readings(proc, action, step, f, record, before):
                     displacement * values["direction"] > 0 and values["shaft_mdeg"] * values["direction"] > 0 and
                     abs(error) <= f["angle_error_mdeg"] * f["pulses_per_turn"], "endpoint or direction")
         if key in ("halt", "quick", "velocity"):
-            require(values["speed_mrpm"] > 0 and abs(values["speed_mrpm"] - f["rpm"] * 1000) <= f["error_mrpm"],
+            require(values["direction"] == 1 and values["speed_mrpm"] > 0 and
+                    abs(values["speed_mrpm"] - f["rpm"] * 1000) <= f["error_mrpm"],
                     "speed outside calibrated error")
         if key in ("ramp", "replace"):
             require(0 < values["after_us"] < values["stopped_us"] and
                     values["initial_mrpm"] != values["changed_mrpm"] and
                     (values["ramp_ms"] == f["change_ms"] if key == "ramp" else
-                     values["replacement"] == f["replacement"]), "no matching measured trajectory change")
+                     values["replacement"] == f["replacement"] and values["endpoint"] == primary["position"]), "no matching measured trajectory change")
     if key == "cadence":
         ticks = times[0x701]
         require(len(ticks) >= 3 and values["heartbeat_us"] == ticks[-1] - ticks[-2]
@@ -334,12 +438,13 @@ def check_readings(proc, action, step, f, record, before):
                 any(us > times[0x501][0] and addr == 0x181 and bytes.fromhex(raw) ==
                     b"\x31\x80\x01" + primary["position"].to_bytes(4, "little", signed=True)
                     for _, us, addr, raw in record["frames"]) and
-                reads[1, 0x6041, 0] == [(2, primary["status"])] and values["disarmed"] == 1 and
-                times[0x601] and times[0x581] and times[0x501][0] < times[0x601][-1] and
+                reads[1, 0x6041, 0] == [(2, primary["status"])] and reads[1, 0x6061, 0] == [(1, 1)] and
+                values["disarmed"] == 1 and times[0x601] and times[0x501][0] < times[0x601][0] and
                 all(abs(b - a - 10000) <= f["jitter_us"] for a, b in zip(pulses, pulses[1:])),
                 "independent cycle incomplete")
     if key in ("first", "original") and action.startswith("s2:"):
-        require(reads[1, 0x2201, 0][-1:] == [(2, f["scales"][key])], "scale readback")
+        require(reads[1, 0x2201, 0] == [(2, step["before"]["scale"])] + [(2, f["scales"][key])] * 2,
+                "scale baseline or readback differs")
     if key in ("di1", "di2", "di0"):
         identity(reads, f, 1)
         for s, value in enumerate(f["baseline"]["io"]):
@@ -353,18 +458,39 @@ def check_readings(proc, action, step, f, record, before):
                 reads[1, 0x2101, 0][2] == (2, values["effective"]) and
                 reads[1, 0x60fd, 0][2] == (4, values["raw"]), "O2 raw fields differ")
     if key == "incident":
-        require(reads["emcy"] == [values["emcy"]] and primary["fault"] == f["natural_fault"], "unknown fault")
+        # EN86 and ZH86 p.20 distinguish five flashes in five seconds from
+        # restart-only classes. Neither LED nor FF05 identifies this incident alone.
+        require(values["led"] == 5 and label(record.get("fault_review")) and
+                record.get("natural") is True and record.get("position_deviation_confirmed") is True and
+                primary["position"] == before[0]["position"], "unidentified or changed incident")
+        require(reads["emcy"] == [values["emcy"]] and
+                values["emcy"] == primary["fault"] == values["fault_before"] == f["natural_fault"],
+                "unknown fault")
     if key == "clear-alarm":
+        require(values["fault_after"] == primary["fault"] == 0 and
+                primary["position"] == before[0]["position"] and
+                all(len(reads[1, idx, 0]) >= 2 and
+                    reads[1, idx, 0][0] == (width, before[0][field]) and
+                    reads[1, idx, 0][-1] == (width, primary[field]) for idx, width, field in (
+                        (0x6041, 2, "status"), (0x2100, 2, "monitor"), (0x6061, 1, "mode"))),
+                "fault state or stationary witness differs")
         count = reads[1, 0x1003, 0]
         require(len(count) == 1 and count[0][0] == 1 and count[0][1] <= 4 and
                 [s for node, idx, s in reads if idx == 0x1003] == list(range(count[0][1] + 1)) and
                 reads[1, 0x603f, 0] == [(2, f["natural_fault"]), (2, 0)] and
-                len(reads[1, 0x1001, 0]) == 2 and reads[1, 0x1001, 0][-1] == (1, 0),
+                all(len(reads[1, 0x1003, s]) == 1 and reads[1, 0x1003, s][0][0] == 4
+                    for s in range(1, count[0][1] + 1)) and
+                len(reads[1, 0x1001, 0]) == 2 and reads[1, 0x1001, 0][0][0] == 1 and
+                reads[1, 0x1001, 0][-1] == (1, 0),
                 "fault history or final errors")
     if key == "counter-zero":
         require(before[0]["position"] == values["coordinate_before"] != 0 and primary["position"] == 0
+                and reads[1, 0x6064, 0][:1] == [(4, before[0]["position"] & 0xffffffff)]
                 and values["reference_retired"] == 1, "counter change not observed")
     if key == "fast":
+        for node in routes:
+            identity(reads, f, node)
+            require(reads[node, 0x2201, 0] == [(2, step["before"]["scale"])], "paired scale differs")
         stops = {address: us for _, us, address, raw in record["frames"] if address in (0x601, 0x602)
                  and raw.lower() == "2b4060000b000000"}
         require(len(stops) == 2 and abs(stops[0x601] - stops[0x602]) == values["wire_skew_us"] and
@@ -374,6 +500,8 @@ def check_readings(proc, action, step, f, record, before):
     if key in ("interrupt", "peer"):
         require(times[0x702] and not times[0x701] and values["peer_frames"] == len(times[0x702]),
                 "peer loss or interrupted axis still present")
+    if key in ("quick", "halt"):
+        require(0 <= values["brake_um"] <= f["travel_um"], "stop distance outside travel limit")
     if key in ("both", "peer"):
         # LichuanAxisProfile::READ_MODE uses the two fields of StateBlock::STATUS.
         require(len(reads) == 2 * len(routes), "unexpected installed read")
@@ -386,4 +514,7 @@ def check_readings(proc, action, step, f, record, before):
                 and values["reference_retired"] == values["power_cycle"] == 1, "cold evidence missing")
     if key in ("identify", "requested", "125000", "250000", "rateBack") or action == "console:original":
         identity(reads, f, f["spare"] if key == "requested" else 1)
+        if key in ("identify", "original"):
+            require(reads[1, 0x6041, 0] == [(2, primary["status"])] and
+                    reads[1, 0x6061, 0] == [(1, primary["mode"])], "restored route status differs")
     return dict(count=record["count"], writes=writes, values=values)

@@ -2437,6 +2437,9 @@ void testRuntimeLanesAfterRpdoSetting() {
     if (!has(reply, "\"id\":4,\"command\":\"nmt\",\"ok\":true"))
         std::fprintf(stderr, "%s\n", reply.c_str());
     CHECK(has(reply, "\"id\":4,\"command\":\"nmt\",\"ok\":true") && !has(reply, "runtime_axis_lane_unavailable"));
+    // The campaign needs the transmitted terminal plus a later, independently
+    // observed state. The local terminal retains transmissionPossible.
+    CHECK(has(reply, "\"outcome\":\"TRANSMITTED\",\"uncertain\":true"));
     unsigned starts = 0;
     for (size_t i = first; i < r->driver.requests.size(); ++i)
         starts += r->driver.requests[i].id == 0 && r->driver.requests[i].data[0] == 1 &&

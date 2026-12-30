@@ -9,7 +9,7 @@ through the [AgentCore handoff](../START_HERE.md#agentcore-in-vs-code) on
 `main` tracking `origin/main`. Use the [P6 review](../../reports/P6.md#09),
 [consumer integration](../../reports/P8.md#12),
 [timing comparison](../../reports/residual_software_audit.md#17) and
-[campaign rehearsal](../../reports/residual_software_audit.md#29).
+[campaign review at `66223498`](../../reports/residual_software_audit.md#independent-review-at-66223498).
 Keep the review offline. Candidate freeze and attended measurements
 remain with steps 19 and 30.
 
@@ -44,7 +44,7 @@ leaves the package's physical and CI requirements open.
 | 17 | [Measure service gaps and queue pressure](17_timing.md) | COMPLETE | [Independent review at `710d53a8`](../../reports/residual_software_audit.md#17) verified both capacities, matched position, soak settlement, compact watch replay and local validator timing. Fixed UART attribution, sequence bounds and the supplemental PDO guard fixture. S41 attribution, loaded image and real position timing, 3 Mbaud behavior and remote CI remain unverified. |
 | 27 | [Drive host closure](27_drive_host.md) | COMPLETE | [Independent review at `29193dfd`](../../reports/residual_software_audit.md#27) verified the four host exits, stop budgets and specimen accounting. Fixed persistence replay and restore backup checks. Physical cases and remote CI remain unverified. |
 | 28 | [Bus and consumer host closure](28_bus_host.md) | COMPLETE | [Review through `d6cf89f6` and nine trial groups](../../reports/residual_software_audit.md#28) cover the PDO request and restore checks, interrupted watches, P6 refusals and relocated consumer. Five compile-only images rechecked. Physical blockers remain and remote CI is deferred and unverified. |
-| 29 | [Campaign rehearsal](29_campaign_host.md) | COMPLETE | [Offline rehearsal, replay and verification](../../reports/residual_software_audit.md#29) cover 21 groups, 169 actions and 16 explicit exclusions. Both interruption points per action, 215 contracts, packages and Doxygen passed. Physical evidence and remote CI remain unverified. |
+| 29 | [Campaign rehearsal](29_campaign_host.md) | COMPLETE | [Offline rehearsal and replay](../../reports/residual_software_audit.md#29) cover 21 groups, 169 actions and 16 exclusions. [Independent review](../../reports/residual_software_audit.md#independent-review-at-66223498) checked acquisition order, NMT, restoration, incident approval and all 338 interruptions. All 215 contracts, packages and Doxygen passed. Physical evidence and remote CI remain unverified. |
 | 18 | [Audit the integrated software independently](18_review.md) | Pending | Reconcile cross-module regressions, evidence and unresolved findings. |
 | 19 | [Prepare the scoped firmware handoff](19_candidate.md) | Pending | P8 work 4–5. Verify the supported subset and identify every deferred check. |
 
